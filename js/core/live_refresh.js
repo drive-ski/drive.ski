@@ -11,6 +11,368 @@ export const RECEIPTS_CACHE_TTL_MS = 300_000;
 export const LIVE_REFRESH_INTERVAL_MS = 60_000;
 export const VISIBILITY_REFRESH_MIN_AGE_MS = 45_000;
 export const SW_UPDATE_CHECK_INTERVAL_MS = 1_800_000;
+export const PREVIEW_CACHE_MAX_AGE_MS = 20 * 60 * 1000;
+
+const ANALYTICS_STORAGE_KEY = 'drive_ski_analytics_v1';
+const SESSION_STORAGE_KEY = 'drive_ski_session_v1';
+const EARLY_SESSION_IDLE_MS = 30 * 60 * 1000;
+const EARLY_BOT_UA_RE =
+  /bot|crawl|spider|slurp|headless|lighthouse|pagespeed|playwright|puppeteer|phantom|facebookexternalhit|whatsapp|slackbot|discordbot|twitterbot|telegrambot|linkedinbot|applebot|imessagelinkpreview|curl\/|wget\/|python-requests/i;
+const EARLY_GEOHASH_RE = /^[0-9b-hjkmnp-z]+$/i;
+
+export function isFreshPreviewFeed(feed, nowMs = Date.now(), maxAgeMs = PREVIEW_CACHE_MAX_AGE_MS) {
+  const genMs = Date.parse(String(feed?.generated_at_utc || ''));
+  if (!Number.isFinite(genMs)) return false;
+  const ageMs = nowMs - genMs;
+  return Number.isFinite(ageMs) && ageMs >= 0 && ageMs <= maxAgeMs;
+}
+
+export async function readCachedJson(url, cacheStorage = globalThis.caches) {
+  if (!cacheStorage || typeof cacheStorage.match !== 'function') return null;
+  try {
+    const hit = await cacheStorage.match(url);
+    if (!hit || !hit.ok) return null;
+    return await hit.json();
+  } catch {
+    return null;
+  }
+}
+
+export function consumeBootPrefetch(win = globalThis.window) {
+  const boot = win?.__dsBoot || null;
+  if (win && '__dsBoot' in win) {
+    try { delete win.__dsBoot; } catch { win.__dsBoot = undefined; }
+  }
+  return boot;
+}
+
+export function adoptOrFetchJson(prefetchedPromise, fallbackFetch) {
+  if (!prefetchedPromise) return fallbackFetch();
+  return Promise.resolve(prefetchedPromise).then((data) => (data || fallbackFetch()));
+}
+
+export async function hydrateBootFeeds({
+  resort,
+  resortCache,
+  boot,
+  fetchJson,
+  onIndex,
+  onPreview,
+  onLive,
+  onError,
+  cacheStorage = globalThis.caches,
+  nowMs = () => Date.now(),
+}) {
+  let resortLiveDone = false;
+  let liveSettled = false;
+  let previewGen = null;
+  let previewHadFeeders = false;
+
+  const resortPrefetch = boot && boot.slug === resort ? boot.resort : null;
+  const resortLivePromise = resortCache
+    .load(
+      resort,
+      () => adoptOrFetchJson(resortPrefetch, () => fetchJson(`api/v1/resorts/${resort}.json`)),
+      { force: true, fallbackToStale: true },
+    )
+    .then((data) => {
+      resortLiveDone = true;
+      return data;
+    });
+  const feedersLivePromise = adoptOrFetchJson(
+    boot?.feeders,
+    () => fetchJson('api/v1/feeders.json', { cache: 'default' }),
+  ).catch(() => null);
+  const indexPromise = adoptOrFetchJson(boot?.index, () => fetchJson('api/v1/index.json'))
+    .then((idx) => {
+      if (idx) onIndex?.(idx);
+      return idx;
+    })
+    .catch(() => null);
+
+  void Promise.all([
+    readCachedJson(`api/v1/resorts/${resort}.json`, cacheStorage),
+    readCachedJson('api/v1/feeders.json', cacheStorage),
+  ]).then(([cachedResort, cachedFeeders]) => {
+    if (resortLiveDone || liveSettled || !cachedResort || !isFreshPreviewFeed(cachedResort, nowMs())) return;
+    resortCache.set(resort, cachedResort);
+    previewGen = cachedResort.generated_at_utc || null;
+    previewHadFeeders = Boolean(cachedFeeders);
+    onPreview?.({ resortData: cachedResort, feedersData: cachedFeeders });
+  }).catch(() => {});
+
+  try {
+    const [resortData, feedersData] = await Promise.all([resortLivePromise, feedersLivePromise]);
+    liveSettled = true;
+    if (resortData) resortCache.set(resort, resortData);
+    onLive?.({ resortData, feedersData, previewGen, previewHadFeeders });
+  } catch (err) {
+    liveSettled = true;
+    onError?.(err, { previewGen });
+  }
+  return { indexPromise };
+}
+
+export function wireDeferredErrorAndLifecycle({
+  win,
+  analyticsBridge,
+  trackClientError,
+  getTripProps,
+}) {
+  const onEarlyError = (ev) => {
+    trackClientError(
+      'runtime',
+      ev?.error || { name: 'Error' },
+      ev?.filename || 'js/app.js',
+      Number.isFinite(ev?.lineno) ? ev.lineno : null,
+    );
+  };
+  const onEarlyRejection = (ev) => {
+    const r = ev?.reason;
+    trackClientError('unhandled_rejection', r instanceof Error ? r : { name: typeof r === 'object' ? (r?.name || 'Rejection') : 'Rejection' });
+  };
+  win.addEventListener('error', onEarlyError);
+  win.addEventListener('unhandledrejection', onEarlyRejection);
+  win.addEventListener('pagehide', () => analyticsBridge.flushEarlyBounce());
+  analyticsBridge.onLoaded((m) => {
+    win.removeEventListener('error', onEarlyError);
+    win.removeEventListener('unhandledrejection', onEarlyRejection);
+    m.bindAppLinkAndErrorTracking(m.analytics, () => getTripProps(m));
+  });
+}
+
+export function bindShareAndInstallControls({
+  win,
+  doc,
+  nav,
+  getShareUrl,
+  getShareText,
+  onShared,
+  onInstalled,
+  showToast,
+}) {
+  doc.getElementById('ds-share-btn')?.addEventListener('click', async () => {
+    const url = getShareUrl();
+    const text = getShareText();
+    if (nav?.share) {
+      try {
+        await nav.share({ title: 'drive.ski', text, url });
+        onShared('native_share');
+        return;
+      } catch { /* cancelled */ }
+    }
+    onShared('clipboard_share');
+    try {
+      await nav.clipboard.writeText(url);
+      showToast('Copied share link');
+    } catch {
+      showToast(url);
+    }
+  });
+
+  const installBtn = doc.getElementById('ds-install-btn');
+  const installSep = doc.getElementById('ds-install-sep');
+  const setInstallVisible = (show) => {
+    if (installBtn) installBtn.hidden = !show;
+    if (installSep) installSep.hidden = !show;
+  };
+  let deferredPrompt = null;
+  win.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredPrompt = e;
+    setInstallVisible(true);
+  });
+  installBtn?.addEventListener('click', async () => {
+    if (!deferredPrompt) return;
+    deferredPrompt.prompt();
+    const choice = await deferredPrompt.userChoice;
+    onInstalled(choice?.outcome || 'unknown');
+    deferredPrompt = null;
+    setInstallVisible(false);
+  });
+}
+
+function makeEarlyId(prefix = 'ev') {
+  if (globalThis.crypto && typeof globalThis.crypto.randomUUID === 'function') {
+    return `${prefix}_${globalThis.crypto.randomUUID().replace(/-/g, '')}`;
+  }
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export function buildEarlyBouncePayload({
+  events = [],
+  nowMs = Date.now(),
+  pathname = '/',
+  localStore = globalThis.localStorage,
+  sessionStore = globalThis.sessionStorage,
+  userAgent = globalThis.navigator?.userAgent || '',
+  webdriver = Boolean(globalThis.navigator?.webdriver),
+  innerWidth = Number(globalThis.window?.innerWidth || 0),
+  standalone = Boolean(globalThis.navigator?.standalone),
+} = {}) {
+  if (!Array.isArray(events) || events.length === 0) return null;
+  if (webdriver || EARLY_BOT_UA_RE.test(String(userAgent || ''))) return null;
+  let prevV = {};
+  try {
+    const raw = localStore?.getItem?.(ANALYTICS_STORAGE_KEY);
+    if (raw) prevV = JSON.parse(raw) || {};
+  } catch { prevV = {}; }
+  if (prevV?.optOut) return null;
+
+  let prevS = null;
+  try {
+    const rawS = sessionStore?.getItem?.(SESSION_STORAGE_KEY);
+    if (rawS) prevS = JSON.parse(rawS);
+  } catch { prevS = null; }
+  const sid =
+    prevS?.sid && nowMs - Number(prevS.lastAt || 0) <= EARLY_SESSION_IDLE_MS
+      ? String(prevS.sid)
+      : makeEarlyId('ses');
+  try {
+    sessionStore?.setItem?.(
+      SESSION_STORAGE_KEY,
+      JSON.stringify({ sid, startedAt: prevS?.startedAt || nowMs, lastAt: nowMs }),
+    );
+  } catch { /* private mode */ }
+
+  const vid = prevV?.vid ? String(prevV.vid) : makeEarlyId('vis');
+  if (!prevV?.vid) {
+    let lastVisitDay = new Date(nowMs).toISOString().split('T')[0];
+    try {
+      const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Denver', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(nowMs));
+      const y = parts.find((p) => p.type === 'year')?.value;
+      const m = parts.find((p) => p.type === 'month')?.value;
+      const d = parts.find((p) => p.type === 'day')?.value;
+      if (y && m && d) lastVisitDay = `${y}-${m}-${d}`;
+    } catch { /* fallback to UTC date */ }
+    try {
+      localStore?.setItem?.(
+        ANALYTICS_STORAGE_KEY,
+        JSON.stringify({ vid, optOut: false, firstSeenAt: nowMs, lastSeenAt: nowMs, lastVisitDay, visitCount: 1, activeDays: 1 }),
+      );
+    } catch { /* private mode */ }
+  }
+
+  const cleanPath = String(pathname || '/').split(/[?#]/, 1)[0].trim() || '/';
+  const safePath = cleanPath.startsWith('/') && cleanPath.length <= 64 ? cleanPath : '/';
+  const vp = !innerWidth ? 'unknown' : innerWidth < 640 ? 'sm' : innerWidth < 1024 ? 'md' : 'lg';
+  const iso = new Date(nowMs).toISOString();
+
+  const batch = [];
+  for (const item of events) {
+    if (!item?.event) continue;
+    const props = {
+      $insert_id: makeEarlyId('ev'),
+      $session_id: sid,
+      $lib: 'drive-ski-beacon',
+      app_version: '2.2',
+      page_path: safePath,
+      is_pwa: Boolean(standalone),
+      viewport_bucket: vp,
+    };
+    for (const [k, v] of Object.entries(item.properties || {})) {
+      if (v === undefined || v === null) continue;
+      if (k === 'origin_zone') {
+        const clean = String(v).trim().toLowerCase();
+        if (clean.length >= 4 && EARLY_GEOHASH_RE.test(clean)) props.origin_zone = clean.slice(0, 4);
+      } else {
+        props[k] = v;
+      }
+    }
+    batch.push({ event: String(item.event), distinct_id: vid, timestamp: iso, properties: props });
+  }
+  return batch.length > 0 ? { batch } : null;
+}
+
+export function createDeferredAnalyticsBridge({
+  loadModule = () => import('../analytics.js'),
+  sendBeacon = (url, body) => {
+    if (typeof navigator === 'undefined' || typeof navigator.sendBeacon !== 'function' || typeof Blob === 'undefined') {
+      return false;
+    }
+    try {
+      return navigator.sendBeacon(url, new Blob([body], { type: 'text/plain' }));
+    } catch {
+      return false;
+    }
+  },
+  getEnv = () => ({
+    nowMs: Date.now(),
+    pathname: typeof window !== 'undefined' ? window.location.pathname : '/',
+    localStore: typeof localStorage !== 'undefined' ? localStorage : null,
+    sessionStore: typeof sessionStorage !== 'undefined' ? sessionStorage : null,
+    userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
+    webdriver: Boolean(typeof navigator !== 'undefined' && navigator.webdriver),
+    innerWidth: typeof window !== 'undefined' ? Number(window.innerWidth || 0) : 0,
+    standalone: Boolean(typeof navigator !== 'undefined' && navigator.standalone),
+  }),
+} = {}) {
+  let mod = null;
+  let loadPromise = null;
+  let earlyFlushed = false;
+  const pendingOps = [];
+  const earlyEvents = [];
+  const onLoadHooks = [];
+
+  function defer(op, earlyEvent = null) {
+    if (mod) { op(mod); return; }
+    if (earlyFlushed) return;
+    if (pendingOps.length >= 60) pendingOps.shift();
+    pendingOps.push(op);
+    if (earlyEvent) {
+      if (earlyEvents.length >= 60) earlyEvents.shift();
+      earlyEvents.push(earlyEvent);
+    }
+  }
+
+  function flushEarlyBounce() {
+    if (mod || earlyFlushed || earlyEvents.length === 0) return false;
+    earlyFlushed = true;
+    const records = earlyEvents.splice(0, earlyEvents.length);
+    pendingOps.length = 0;
+    const payload = buildEarlyBouncePayload({ events: records, ...getEnv() });
+    if (!payload) return false;
+    return sendBeacon('/_p', JSON.stringify(payload));
+  }
+
+  function load() {
+    if (mod) return Promise.resolve(mod);
+    if (loadPromise) return loadPromise;
+    loadPromise = Promise.resolve()
+      .then(() => loadModule())
+      .then((loaded) => {
+        mod = loaded;
+        for (const hook of onLoadHooks.splice(0, onLoadHooks.length)) hook(loaded);
+        if (!earlyFlushed) {
+          for (const op of pendingOps.splice(0, pendingOps.length)) op(loaded);
+        } else {
+          pendingOps.length = 0;
+        }
+        earlyEvents.length = 0;
+        return loaded;
+      })
+      .catch(() => {
+        loadPromise = null;
+        return null;
+      });
+    return loadPromise;
+  }
+
+  function onLoaded(fn) {
+    if (mod) fn(mod);
+    else onLoadHooks.push(fn);
+  }
+
+  return {
+    defer,
+    flushEarlyBounce,
+    load,
+    onLoaded,
+    isLoaded: () => Boolean(mod),
+    getModule: () => mod,
+    isEarlyFlushed: () => earlyFlushed,
+  };
+}
 
 export function createTtlFeedCache({ ttlMs = RESORT_CACHE_TTL_MS, now = () => Date.now() } = {}) {
   const entries = new Map();

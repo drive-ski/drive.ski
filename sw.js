@@ -1,5 +1,5 @@
 /* drive.ski service worker: network-first HTML/data/analytics, cache-first versioned shell */
-const ASSET_VERSION = '32';
+const ASSET_VERSION = '33';
 const SHELL_CACHE = `drive-ski-shell-v${ASSET_VERSION}`;
 const DATA_CACHE = `drive-ski-data-v${ASSET_VERSION}`;
 const VER_QS = `?v=${ASSET_VERSION}`;
@@ -57,9 +57,27 @@ async function offlineFallback(req, isNavigate) {
   throw new Error(`Offline and uncached: ${req.url}`);
 }
 
-async function networkFirst(event, req, cacheName, { bypassHttpCache = false, cacheKey = req } = {}) {
+async function networkFirst(
+  event,
+  req,
+  cacheName,
+  { bypassHttpCache = false, cacheKey = req, preloadResponse = null } = {},
+) {
   const isNavigate = req.mode === 'navigate';
   try {
+    if (preloadResponse) {
+      if (typeof event.waitUntil === 'function') {
+        event.waitUntil(Promise.resolve(preloadResponse).catch(() => {}));
+      }
+      const preloaded = await preloadResponse;
+      if (preloaded && preloaded.ok && !preloaded.redirected) {
+        saveToCache(event, cacheName, cacheKey, preloaded);
+        return preloaded;
+      }
+      if (preloaded && preloaded.type === 'opaqueredirect') {
+        return preloaded;
+      }
+    }
     const fetchReq = bypassHttpCache ? new Request(req, { cache: 'no-cache' }) : req;
     const res = await fetch(fetchReq);
     if (res.ok && !res.redirected) {
@@ -89,13 +107,18 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
-        keys
-          .filter((k) => k !== SHELL_CACHE && k !== DATA_CACHE)
-          .map((k) => caches.delete(k)),
+    Promise.all([
+      caches.keys().then((keys) =>
+        Promise.all(
+          keys
+            .filter((k) => k !== SHELL_CACHE && k !== DATA_CACHE)
+            .map((k) => caches.delete(k)),
+        ),
       ),
-    ).then(() => self.clients.claim()),
+      self.registration?.navigationPreload?.enable
+        ? self.registration.navigationPreload.enable().catch(() => {})
+        : Promise.resolve(),
+    ]).then(() => self.clients.claim()),
   );
 });
 
@@ -126,6 +149,7 @@ self.addEventListener('fetch', (event) => {
     networkFirst(event, req, SHELL_CACHE, {
       bypassHttpCache: req.mode === 'navigate' || !url.searchParams.has('v'),
       cacheKey,
+      preloadResponse: req.mode === 'navigate' ? event.preloadResponse : null,
     }),
   );
 });

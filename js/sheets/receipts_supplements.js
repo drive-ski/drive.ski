@@ -217,3 +217,53 @@ export function buildReceiptsPlotSvg(errorsMin, rangeKey) {
     .join('');
   return { mode: 'dots', svg: wrapPlotSvg(62, 'Forecast accuracy dot plot', 38, 26, dotsMarkup) };
 }
+
+function escHtml(str) {
+  return String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+export function renderReceiptsSupplementsHtml(receipts) {
+  const { horizons, horizonsAreArchive, closureNotice, dailySummaries, dailyAreArchive } = buildReceiptsSupplements(receipts);
+
+  const horizonPills = horizons
+    .map((h) => {
+      const parts = [];
+      if (Number.isFinite(h.within15Pct)) parts.push(`${h.within15Pct}% within 15m`);
+      if (Number.isFinite(h.maeMin)) parts.push(`±${h.maeMin}m`);
+      return (
+        `<div class="ds-rc-horizon-pill">` +
+        `<span class="ds-rc-horizon-lbl">${escHtml(h.label)}</span>` +
+        `<strong class="ds-rc-horizon-val">${escHtml(parts.join(' · ') || `${h.count} graded`)}</strong>` +
+        `</div>`
+      );
+    })
+    .join('');
+
+  const horizonHtml =
+    horizons.length > 0
+      ? (horizonsAreArchive
+          ? `<div><div class="ds-sec-lbl"><span>Pre-Fix Archive · By Horizon</span></div><div class="ds-rc-horizons">${horizonPills}</div></div>`
+          : `<div class="ds-rc-horizons">${horizonPills}</div>`)
+      : '';
+
+  const closureHtml = closureNotice
+    ? `<div class="ds-note-box ds-rc-closure">${escHtml(closureNotice)}</div>`
+    : '';
+
+  const dailyHeading = dailyAreArchive ? 'Pre-Fix Archive · Daily Summary' : 'Daily Summary';
+  const dailyHtml =
+    dailySummaries.length > 0
+      ? `<div>` +
+        `<div class="ds-sec-lbl"><span>${escHtml(dailyHeading)}</span></div>` +
+        dailySummaries
+          .map((d) =>
+            `<div class="ds-rc-row ds-rc-daily-row">` +
+            `<div class="ds-rc-left">${d.title ? `<strong>${escHtml(d.title)}</strong>` : ''}<span>${escHtml(d.sentence)}</span></div>` +
+            `</div>`,
+          )
+          .join('') +
+        `</div>`
+      : '';
+
+  return { horizonHtml, closureHtml, dailyHtml };
+}

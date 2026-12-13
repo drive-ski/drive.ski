@@ -1,4 +1,5 @@
 /* drive.ski - Pure Paper + Bare Interactive Curve (Hybrid A, Sans-Serif) */
+/* critical:start */
 :root {
   --paper: #faf9f6;
   --sheet: #ffffff;
@@ -302,7 +303,11 @@ html, body {
 .ds-zone-foot a:hover,
 .ds-foot-link:hover { color: var(--ink); text-decoration: underline; }
 .ds-foot-link[hidden],
-#ds-install-sep[hidden] { display: none; }
+#ds-install-sep[hidden],
+[popover]:not(:popover-open),
+dialog:not([open]),
+.ds-toast[hidden] { display: none; }
+/* critical:end */
 
 .ds-sheet {
   margin: auto auto 14px;

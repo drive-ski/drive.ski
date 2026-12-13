@@ -20,7 +20,6 @@ import {
 import {
   CANONICAL_HUBS,
   DEFAULT_HUB_GEOHASH,
-  buildReceiptsSupplements,
   buildReliabilityMeter,
   buildTripViewModel,
   formatHeroBounds,
@@ -31,33 +30,51 @@ import {
   resolveHourAlert,
 } from './view_model.js';
 import { attachCurveScrub, renderWaveCurve } from './curve.js';
-import { looksLikeStreetQuery, searchLocalPlaces } from './places_search.js';
-import { renderWhySheetContent } from './why_sheet.js';
-import { renderReceiptsSheetContent } from './sheets/receipts.js';
 import {
   LIVE_REFRESH_INTERVAL_MS,
   RECEIPTS_CACHE_TTL_MS,
   RESORT_CACHE_TTL_MS,
   VISIBILITY_REFRESH_MIN_AGE_MS,
   bindLiveRefreshLifecycle,
+  bindShareAndInstallControls,
+  consumeBootPrefetch,
+  createDeferredAnalyticsBridge,
   createTtlFeedCache,
+  hydrateBootFeeds,
   isPickerPopoverOpen,
   isPopoverOpen,
+  wireDeferredErrorAndLifecycle,
 } from './core/live_refresh.js';
-import {
-  analytics,
-  bindAppLinkAndErrorTracking,
-  buildTripEventProps,
-  isOriginOutsideGrid,
-  sanitizeErrorSource,
-  toCoarseOriginZone,
-  trackDebouncedSearchMiss,
-} from './analytics.js';
 
 const STORAGE_KEY = 'drive_ski_state_v2';
 
+let whyMod = null;
+let whyModPromise = null;
+let receiptsModPromise = null;
+let placesMod = null;
+let placesModPromise = null;
+let placesReadyPromise = null;
+
+const loadWhySheet = () =>
+  whyMod
+    ? Promise.resolve(whyMod)
+    : (whyModPromise ||= import('./why_sheet.js')
+      .then((m) => { whyMod = m; return m; })
+      .catch((err) => { whyModPromise = null; throw err; }));
+const loadReceiptsSheet = () =>
+  (receiptsModPromise ||= import('./sheets/receipts.js').catch((err) => { receiptsModPromise = null; throw err; }));
+const loadPlacesSearch = () =>
+  placesMod
+    ? Promise.resolve(placesMod)
+    : (placesModPromise ||= import('./places_search.js')
+      .then((m) => { placesMod = m; return m; })
+      .catch((err) => { placesModPromise = null; throw err; }));
+
+const analyticsBridge = createDeferredAnalyticsBridge({ loadModule: () => import('./analytics.js') });
+
 const state = {
   index: null,
+  indexPromise: null,
   feeders: null,
   places: null,
   resortCache: createTtlFeedCache({ ttlMs: RESORT_CACHE_TTL_MS }),
@@ -70,7 +87,6 @@ const state = {
   selectedHour: null,
   receiptsRange: 'today',
   receiptsPickerOpen: false,
-  deferredPrompt: null,
   vm: null,
   curvePoints: [],
   pendingTripTrigger: 'initial',
@@ -84,61 +100,54 @@ const state = {
   swRegistration: null,
 };
 
-function buildTripProps(vm, activePt = null) {
-  if (!vm) return {};
+function buildTripProps(m, vm, activePt = null) {
+  if (!vm || !m) return {};
   const defHr = resolveDefaultActiveHour(vm);
   const pt = activePt || (defHr !== null ? vm.hourly.find((h) => h.hour === defHr) : vm.hourly[0]) || null;
-  return buildTripEventProps({
-    vm,
-    activePt: pt,
-    feeders: state.feeders,
-    resortFeed: state.resortCache.get(state.resort),
-    fallbackResort: state.resort,
-    fallbackDir: state.dir,
-    fallbackGeohash: state.geohash,
-    detourActive: Boolean(pt && resolveDetourNotice(vm, pt)),
-    hasAlert: Boolean(resolveHourAlert(vm, pt).headline),
+  return m.buildTripEventProps({
+    vm, activePt: pt, feeders: state.feeders, resortFeed: state.resortCache.get(state.resort),
+    fallbackResort: state.resort, fallbackDir: state.dir, fallbackGeohash: state.geohash,
+    detourActive: Boolean(pt && resolveDetourNotice(vm, pt)), hasAlert: Boolean(resolveHourAlert(vm, pt).headline),
   });
 }
 
 function trackOriginChoice(method) {
-  analytics.track('origin_selected', {
-    method,
-    origin_zone: toCoarseOriginZone(state.geohash),
-    origin_hub_id: state.vm?.origin?.hubId || null,
-    origin_snapped: Boolean(state.vm?.origin?.snapped),
-    origin_outside_grid: isOriginOutsideGrid(state.vm?.origin, state.feeders),
-  });
+  const { geohash, feeders } = state;
+  const origin = state.vm?.origin || null;
+  analyticsBridge.defer((m) => m.analytics.track('origin_selected', {
+    method, origin_zone: m.toCoarseOriginZone(geohash), origin_hub_id: origin?.hubId || null,
+    origin_snapped: Boolean(origin?.snapped), origin_outside_grid: m.isOriginOutsideGrid(origin, feeders),
+  }));
 }
 
 function trackClientError(errorKind, err, sourceFile = 'js/app.js', line = null) {
-  analytics.track('client_error', {
-    error_kind: errorKind,
-    error_name: err?.name || 'Error',
-    source_file: sanitizeErrorSource(sourceFile),
-    line,
-    resort: state.resort,
-  });
+  const errName = err?.name || 'Error';
+  const resort = state.resort;
+  analyticsBridge.defer(
+    (m) => m.analytics.track('client_error', { error_kind: errorKind, error_name: errName, source_file: m.sanitizeErrorSource(sourceFile), line, resort }),
+    { event: 'client_error', properties: { error_kind: errorKind, error_name: errName, resort } },
+  );
 }
 
 function trackTripView(vm, activePt) {
   const trigger = state.pendingTripTrigger;
   if (!trigger || !vm) return;
   state.pendingTripTrigger = null;
-  const props = buildTripProps(vm, activePt);
-  const key = `${props.resort}|${props.dir}|${props.target_date}|${props.origin_zone}|${trigger}`;
+  const resort = vm.resort?.slug || state.resort;
+  const dir = vm.dir || state.dir;
+  const targetDate = vm.date?.date || null;
+  const originZone = String(state.geohash || '').slice(0, 4).toLowerCase() || null;
+  const key = `${resort}|${dir}|${targetDate}|${originZone}|${trigger}`;
   if (key === state.lastTripEventKey && trigger !== 'initial') return;
   state.lastTripEventKey = key;
-  analytics.track('trip_viewed', { ...props, trigger });
+  analyticsBridge.defer(
+    (m) => m.analytics.track('trip_viewed', { ...buildTripProps(m, vm, activePt), trigger }),
+    { event: 'trip_viewed', properties: { resort, dir, target_date: targetDate, origin_zone: originZone, trigger } },
+  );
 }
 
 function esc(str) {
-  return String(str ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
+  return String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
 function showToast(msg) {
@@ -162,18 +171,12 @@ function loadSavedState() {
     const raw = localStorage.getItem(STORAGE_KEY);
     const parsed = raw ? JSON.parse(raw) : {};
     return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return {};
-  }
+  } catch { return {}; }
 }
 
 function persistState() {
-  try {
-    localStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify({ resort: state.resort, dir: state.dir, geohash: state.geohash }),
-    );
-  } catch { /* private mode */ }
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ resort: state.resort, dir: state.dir, geohash: state.geohash })); }
+  catch { /* private mode */ }
 }
 
 async function fetchJson(url, { cache = 'no-cache' } = {}) {
@@ -182,51 +185,28 @@ async function fetchJson(url, { cache = 'no-cache' } = {}) {
   return res.json();
 }
 
-async function getResortFeed(slug, { force = false, fallbackToStale = true } = {}) {
-  return state.resortCache.load(
-    slug,
-    () => fetchJson(`api/v1/resorts/${slug}.json`),
-    { force, fallbackToStale },
-  );
-}
+const getResortFeed = (slug, { force = false, fallbackToStale = true } = {}) =>
+  state.resortCache.load(slug, () => fetchJson(`api/v1/resorts/${slug}.json`), { force, fallbackToStale });
 
 async function ensureReceiptsFeed({ force = false } = {}) {
-  try {
-    return await state.receiptsCache.load(
-      'receipts',
-      () => fetchJson('api/v1/receipts.json'),
-      { force, fallbackToStale: true },
-    );
-  } catch {
-    return state.receiptsCache.get('receipts');
-  }
+  try { return await state.receiptsCache.load('receipts', () => fetchJson('api/v1/receipts.json'), { force, fallbackToStale: true }); }
+  catch { return state.receiptsCache.get('receipts'); }
 }
 
 function updateFreshnessIndicator(vm) {
   const freshEl = document.getElementById('ds-fresh');
   if (!freshEl || !vm) return;
-  const fresh = resolveFeedFreshness({
-    generatedAtUtc: vm.generatedAtUtc,
-    localTime: vm.localTime,
-  });
+  const fresh = resolveFeedFreshness({ generatedAtUtc: vm.generatedAtUtc, localTime: vm.localTime });
   freshEl.hidden = !fresh.isStale;
   freshEl.classList.toggle('ds-fresh--stale', fresh.isStale);
   freshEl.textContent = fresh.isStale ? fresh.text : '';
 }
 
 function syncBrowserUrl(vm) {
-  const shortPath = buildShortPath({
-    resort: state.resort,
-    dir: state.dir,
-    geohash: state.geohash,
-    date: vm.date.date,
-    includeDate: vm.date.key === 'outlook',
-  });
+  const shortPath = buildShortPath({ resort: state.resort, dir: state.dir, geohash: state.geohash, date: vm.date.date, includeDate: vm.date.key === 'outlook' });
   const shortEl = document.getElementById('ds-short-display');
   if (shortEl) shortEl.textContent = `drive.ski/${shortPath}`;
-  try {
-    window.history.replaceState(null, '', `./${shortPath}`);
-  } catch { /* ignore */ }
+  try { window.history.replaceState(null, '', `./${shortPath}`); } catch { /* ignore */ }
 }
 
 function renderMadlib(vm) {
@@ -355,22 +335,71 @@ function renderConfidence(vm, activePt) {
 }
 
 function renderWhySheet(vm, activePt) {
-  renderWhySheetContent({
-    titleEl: document.getElementById('ds-why-title'),
-    subEl: document.getElementById('ds-why-sub'),
-    bodyEl: document.getElementById('ds-why-body'),
-    vm,
-    activePt,
-    onJumpHour: (hr) => {
-      const fromHour = state.selectedHour !== null ? state.selectedHour : (state.vm?.bestHour ?? null);
-      analytics.track('why_hour_jumped', {
-        ...buildTripProps(state.vm, activePt),
-        from_hour: fromHour,
-        to_hour: hr,
-      });
-      hidePopover('ds-why-pop');
-      selectHour(hr);
-    },
+  if (!vm) return;
+  const apply = (m) => {
+    m.renderWhySheetContent({
+      titleEl: document.getElementById('ds-why-title'),
+      subEl: document.getElementById('ds-why-sub'),
+      bodyEl: document.getElementById('ds-why-body'),
+      vm,
+      activePt,
+      onJumpHour: (hr) => {
+        const fromHour = state.selectedHour !== null ? state.selectedHour : (state.vm?.bestHour ?? null);
+        const curVm = state.vm;
+        analyticsBridge.defer((am) => {
+          am.analytics.track('why_hour_jumped', {
+            ...buildTripProps(am, curVm, activePt),
+            from_hour: fromHour,
+            to_hour: hr,
+          });
+        });
+        hidePopover('ds-why-pop');
+        selectHour(hr);
+      },
+    });
+  };
+  if (whyMod) {
+    apply(whyMod);
+    return;
+  }
+  void loadWhySheet().then((m) => {
+    if (m && state.vm === vm) apply(m);
+  });
+}
+
+function renderResortPicker() {
+  const resortGrid = document.getElementById('ds-resort-grid');
+  if (!resortGrid || !state.index?.resorts) return;
+  resortGrid.innerHTML = state.index.resorts
+    .map(
+      (r) =>
+        `<button type="button" class="ds-choice" data-slug="${esc(r.slug)}" aria-pressed="${r.slug === state.resort}">${esc(r.name)}</button>`,
+    )
+    .join('');
+  resortGrid.querySelectorAll('.ds-choice').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const nextSlug = btn.dataset.slug;
+      const prevSlug = state.resort;
+      const prevVm = state.vm;
+      state.resort = nextSlug;
+      state.selectedHour = null;
+      state.pendingTripTrigger = 'resort_pick';
+      if (nextSlug && nextSlug !== prevSlug && prevVm) {
+        const prevPt = prevVm.bestHour !== null ? prevVm.hourly.find((h) => h.hour === prevVm.bestHour) : prevVm.hourly[0];
+        analyticsBridge.defer((m) => {
+          m.analytics.track('resort_switched', {
+            ...buildTripProps(m, prevVm, prevPt),
+            from_resort: prevSlug,
+            to_resort: nextSlug,
+            from_verdict: prevVm.verdict || null,
+            from_detour_active: Boolean(prevPt && resolveDetourNotice(prevVm, prevPt)),
+          });
+        });
+      }
+      persistState();
+      hidePopover('ds-resort-pop');
+      await loadAndRender();
+    });
   });
 }
 
@@ -394,38 +423,7 @@ function renderPickers(vm) {
     });
   }
 
-  const resortGrid = document.getElementById('ds-resort-grid');
-  if (resortGrid && state.index?.resorts) {
-    resortGrid.innerHTML = state.index.resorts
-      .map(
-        (r) =>
-          `<button type="button" class="ds-choice" data-slug="${esc(r.slug)}" aria-pressed="${r.slug === state.resort}">${esc(r.name)}</button>`,
-      )
-      .join('');
-    resortGrid.querySelectorAll('.ds-choice').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const nextSlug = btn.dataset.slug;
-        const prevSlug = state.resort;
-        const prevVm = state.vm;
-        state.resort = nextSlug;
-        state.selectedHour = null;
-        state.pendingTripTrigger = 'resort_pick';
-        if (nextSlug && nextSlug !== prevSlug && prevVm) {
-          const prevPt = prevVm.bestHour !== null ? prevVm.hourly.find((h) => h.hour === prevVm.bestHour) : prevVm.hourly[0];
-          analytics.track('resort_switched', {
-            ...buildTripProps(prevVm, prevPt),
-            from_resort: prevSlug,
-            to_resort: nextSlug,
-            from_verdict: prevVm.verdict || null,
-            from_detour_active: Boolean(prevPt && resolveDetourNotice(prevVm, prevPt)),
-          });
-        }
-        persistState();
-        hidePopover('ds-resort-pop');
-        await loadAndRender();
-      });
-    });
-  }
+  renderResortPicker();
 
   const dateGrid = document.getElementById('ds-date-grid');
   if (dateGrid) {
@@ -448,61 +446,22 @@ function renderPickers(vm) {
   }
 }
 
-export function renderReceiptsSupplementsHtml(receipts) {
-  const { horizons, horizonsAreArchive, closureNotice, dailySummaries, dailyAreArchive } = buildReceiptsSupplements(receipts);
-
-  const horizonPills = horizons
-    .map((h) => {
-      const parts = [];
-      if (Number.isFinite(h.within15Pct)) parts.push(`${h.within15Pct}% within 15m`);
-      if (Number.isFinite(h.maeMin)) parts.push(`±${h.maeMin}m`);
-      return (
-        `<div class="ds-rc-horizon-pill">` +
-        `<span class="ds-rc-horizon-lbl">${esc(h.label)}</span>` +
-        `<strong class="ds-rc-horizon-val">${esc(parts.join(' · ') || `${h.count} graded`)}</strong>` +
-        `</div>`
-      );
-    })
-    .join('');
-
-  const horizonHtml =
-    horizons.length > 0
-      ? (horizonsAreArchive
-          ? `<div><div class="ds-sec-lbl"><span>Pre-Fix Archive · By Horizon</span></div><div class="ds-rc-horizons">${horizonPills}</div></div>`
-          : `<div class="ds-rc-horizons">${horizonPills}</div>`)
-      : '';
-
-  const closureHtml = closureNotice
-    ? `<div class="ds-note-box ds-rc-closure">${esc(closureNotice)}</div>`
-    : '';
-
-  const dailyHeading = dailyAreArchive ? 'Pre-Fix Archive · Daily Summary' : 'Daily Summary';
-  const dailyHtml =
-    dailySummaries.length > 0
-      ? `<div>` +
-        `<div class="ds-sec-lbl"><span>${esc(dailyHeading)}</span></div>` +
-        dailySummaries
-          .map((d) =>
-            `<div class="ds-rc-row ds-rc-daily-row">` +
-            `<div class="ds-rc-left">${d.title ? `<strong>${esc(d.title)}</strong>` : ''}<span>${esc(d.sentence)}</span></div>` +
-            `</div>`,
-          )
-          .join('') +
-        `</div>`
-      : '';
-
-  return { horizonHtml, closureHtml, dailyHtml };
-}
-
 async function renderReceiptsSheet() {
   const body = document.getElementById('ds-receipts-body');
   if (!body) return;
-  const receipts = await ensureReceiptsFeed();
-  if (!receipts) {
+  let mod;
+  let receipts;
+  try {
+    [mod, receipts] = await Promise.all([loadReceiptsSheet(), ensureReceiptsFeed()]);
+  } catch {
     body.textContent = 'Accuracy data unavailable right now.';
     return;
   }
-  renderReceiptsSheetContent({
+  if (!mod || !receipts) {
+    body.textContent = 'Accuracy data unavailable right now.';
+    return;
+  }
+  mod.renderReceiptsSheetContent({
     rangeBtn: document.getElementById('ds-receipts-range'),
     subEl: document.getElementById('ds-receipts-sub'),
     bodyEl: body,
@@ -530,16 +489,19 @@ function selectHour(hr) {
     clearTimeout(state.scrubTimer);
     state.scrubTimer = setTimeout(() => {
       if (!state.vm) return;
-      const scrubbedPt = state.vm.hourly.find((h) => h.hour === hr);
+      const curVm = state.vm;
+      const scrubbedPt = curVm.hourly.find((h) => h.hour === hr);
       if (!scrubbedPt) return;
-      const baseProps = buildTripProps(state.vm, scrubbedPt);
-      analytics.track('curve_scrubbed', {
-        ...baseProps,
-        scrub_hour: hr,
-        hour_offset: Number.isFinite(state.vm.bestHour) ? hr - state.vm.bestHour : null,
-        scrub_duration_s: Number.isFinite(scrubbedPt.durationS) ? Math.round(scrubbedPt.durationS) : null,
-        is_past_observed: Boolean(scrubbedPt.past && (Number.isFinite(scrubbedPt.actualS) || scrubbedPt.actualClosed)),
-        scrub_confidence_pct: Number.isFinite(scrubbedPt.confidence) ? Math.round(scrubbedPt.confidence) : null,
+      analyticsBridge.defer((m) => {
+        const baseProps = buildTripProps(m, curVm, scrubbedPt);
+        m.analytics.track('curve_scrubbed', {
+          ...baseProps,
+          scrub_hour: hr,
+          hour_offset: Number.isFinite(curVm.bestHour) ? hr - curVm.bestHour : null,
+          scrub_duration_s: Number.isFinite(scrubbedPt.durationS) ? Math.round(scrubbedPt.durationS) : null,
+          is_past_observed: Boolean(scrubbedPt.past && (Number.isFinite(scrubbedPt.actualS) || scrubbedPt.actualClosed)),
+          scrub_confidence_pct: Number.isFinite(scrubbedPt.confidence) ? Math.round(scrubbedPt.confidence) : null,
+        });
       });
     }, 400);
   }
@@ -581,7 +543,9 @@ function renderAll() {
   });
   renderConfidence(vm, activePt);
   renderPickers(vm);
-  renderWhySheet(vm, activePt);
+  if (isPopoverOpen('ds-why-pop')) {
+    renderWhySheet(vm, activePt);
+  }
   syncBrowserUrl(vm);
   document.title = `${vm.origin.displayLabel} -> ${vm.resort.short} | drive.ski`;
   trackTripView(vm, activePt);
@@ -646,6 +610,19 @@ async function refreshLiveData() {
   return true;
 }
 
+function ensurePlacesReady() {
+  if (placesMod && state.places) return Promise.resolve({ mod: placesMod, places: state.places });
+  placesReadyPromise ||= Promise.all([
+    loadPlacesSearch().catch(() => null),
+    state.places ? Promise.resolve(state.places) : fetchJson('api/v1/places.json', { cache: 'default' }).catch(() => null),
+  ]).then(([mod, places]) => {
+    if (places) state.places = places;
+    if (!mod || !state.places) placesReadyPromise = null;
+    return { mod, places: state.places };
+  });
+  return placesReadyPromise;
+}
+
 function wireOriginSearch() {
   const input = document.getElementById('ds-address-input');
   const suggest = document.getElementById('ds-suggest');
@@ -668,6 +645,11 @@ function wireOriginSearch() {
 
   let latestTopChoice = null;
 
+  document.getElementById('ds-origin-pop')?.addEventListener('beforetoggle', (e) => {
+    if (e.newState === 'open') void ensurePlacesReady();
+  });
+  input.addEventListener('focus', () => { void ensurePlacesReady(); });
+
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && latestTopChoice) {
       e.preventDefault();
@@ -675,28 +657,11 @@ function wireOriginSearch() {
     }
   });
 
-  input.addEventListener('input', () => {
-    const q = input.value.trim();
-    latestTopChoice = null;
-    if (q.length < 2) {
-      suggest.hidden = true;
-      suggest.innerHTML = '';
-      return;
-    }
-
-    const direct = parseLatLonString(q);
-    if (direct) {
-      const gh = encodeGeohash(direct.lat, direct.lon, 6);
-      latestTopChoice = { gh, method: 'coords' };
-      suggest.innerHTML = `<button type="button" class="ds-suggest__item" role="option"><span>Use coordinates</span><span class="ds-suggest__sub">${esc(gh)}</span></button>`;
-      suggest.hidden = false;
-      suggest.querySelector('button').addEventListener('click', () => selectZone(gh, 'coords'));
-      return;
-    }
-
-    const matches = searchLocalPlaces(state.places, q, 6);
-    if (matches.length === 0 && q.length >= 3) {
-      trackDebouncedSearchMiss(analytics, state.searchMissTimer, state.lastSearchMissKey, {
+  const renderSuggestions = (q) => {
+    const matches = placesMod ? placesMod.searchLocalPlaces(state.places, q, 6) : [];
+    const am = analyticsBridge.getModule();
+    if (matches.length === 0 && q.length >= 3 && am) {
+      am.trackDebouncedSearchMiss(am.analytics, state.searchMissTimer, state.lastSearchMissKey, {
         query: q, hasStreetOptIn: false, resort: state.resort,
       });
     } else {
@@ -718,7 +683,7 @@ function wireOriginSearch() {
       return;
     }
 
-    if (looksLikeStreetQuery(q)) {
+    if (placesMod?.looksLikeStreetQuery(q)) {
       suggest.innerHTML = '<div class="ds-suggest__item"><span>Enter your 5-digit Colorado ZIP code, city, or tap GPS</span></div>';
       suggest.hidden = false;
       return;
@@ -732,6 +697,35 @@ function wireOriginSearch() {
 
     suggest.hidden = true;
     suggest.innerHTML = '';
+  };
+
+  input.addEventListener('input', () => {
+    const q = input.value.trim();
+    latestTopChoice = null;
+    if (q.length < 2) {
+      clearTimeout(state.searchMissTimer.id);
+      suggest.hidden = true;
+      suggest.innerHTML = '';
+      return;
+    }
+
+    const direct = parseLatLonString(q);
+    if (direct) {
+      const gh = encodeGeohash(direct.lat, direct.lon, 6);
+      latestTopChoice = { gh, method: 'coords' };
+      suggest.innerHTML = `<button type="button" class="ds-suggest__item" role="option"><span>Use coordinates</span><span class="ds-suggest__sub">${esc(gh)}</span></button>`;
+      suggest.hidden = false;
+      suggest.querySelector('button').addEventListener('click', () => selectZone(gh, 'coords'));
+      return;
+    }
+
+    if (!placesMod || !state.places) {
+      void ensurePlacesReady().then(() => {
+        if (input.value.trim() === q) renderSuggestions(q);
+      });
+      return;
+    }
+    renderSuggestions(q);
   });
 
   gpsBtn?.addEventListener('click', () => {
@@ -768,82 +762,70 @@ function wireControls() {
     renderAll();
   });
 
-  const getShareUrl = () => {
-    const shortPath = buildShortPath({
-      resort: state.resort,
-      dir: state.dir,
-      geohash: state.geohash,
-      date: state.date,
-      includeDate: state.vm?.date?.key === 'outlook',
-    });
-    return `https://drive.ski/${shortPath}`;
-  };
+  bindShareAndInstallControls({
+    win: window,
+    doc: document,
+    nav: navigator,
+    getShareUrl: () => `https://drive.ski/${buildShortPath({
+      resort: state.resort, dir: state.dir, geohash: state.geohash,
+      date: state.date, includeDate: state.vm?.date?.key === 'outlook',
+    })}`,
+    getShareText: () => (state.vm
+      ? `${state.vm.origin.displayLabel} ${state.vm.dir === 'wb' ? '->' : '<-'} ${state.vm.resort.short} (${state.vm.date.shortLabel})`
+      : 'drive.ski'),
+    onShared: (shareMethod) => {
+      const curVm = state.vm;
+      analyticsBridge.defer((m) => m.analytics.track('link_shared', { ...buildTripProps(m, curVm), share_method: shareMethod }));
+    },
+    onInstalled: (outcome) => analyticsBridge.defer((m) => m.analytics.track('pwa_installed', { outcome })),
+    showToast,
+  });
 
-  document.getElementById('ds-share-btn')?.addEventListener('click', async () => {
-    const url = getShareUrl();
-    const vm = state.vm;
-    const text = vm
-      ? `${vm.origin.displayLabel} ${vm.dir === 'wb' ? '->' : '<-'} ${vm.resort.short} (${vm.date.shortLabel})`
-      : 'drive.ski';
-    if (navigator.share) {
-      try {
-        await navigator.share({ title: 'drive.ski', text, url });
-        analytics.track('link_shared', { ...buildTripProps(state.vm), share_method: 'native_share' });
-        return;
-      } catch { /* cancelled */ }
-    }
-    analytics.track('link_shared', { ...buildTripProps(state.vm), share_method: 'clipboard_share' });
-    try {
-      await navigator.clipboard.writeText(url);
-      showToast('Copied share link');
-    } catch {
-      showToast(url);
+  document.getElementById('ds-resort-pop')?.addEventListener('beforetoggle', (e) => {
+    if (e.newState === 'open' && !state.index && state.indexPromise) {
+      void state.indexPromise.then(() => renderResortPicker());
     }
   });
 
   document.getElementById('ds-why-pop')?.addEventListener('beforetoggle', (e) => {
     if (e.newState === 'open' && state.vm) {
-      const activeHour = state.selectedHour !== null ? state.selectedHour : resolveDefaultActiveHour(state.vm);
-      const activePt = activeHour !== null ? state.vm.hourly.find((h) => h.hour === activeHour) : null;
-      analytics.track('why_opened', buildTripProps(state.vm, activePt));
+      const curVm = state.vm;
+      const activePt = getCurrentActivePoint(curVm);
+      renderWhySheet(curVm, activePt);
+      analyticsBridge.defer((m) => m.analytics.track('why_opened', buildTripProps(m, curVm, activePt)));
     }
   });
 
   document.getElementById('ds-receipts-pop')?.addEventListener('beforetoggle', (e) => {
     if (e.newState === 'open') {
-      analytics.track('receipts_opened', {
-        resort: state.resort,
-        dir: state.dir,
-        target_date: state.vm?.date?.date || null,
-      });
+      const targetDate = state.vm?.date?.date || null;
+      const { resort, dir } = state;
+      analyticsBridge.defer((m) => m.analytics.track('receipts_opened', { resort, dir, target_date: targetDate }));
       renderReceiptsSheet();
     }
   });
 
-  bindAppLinkAndErrorTracking(analytics, () => buildTripProps(state.vm));
-
-  const installBtn = document.getElementById('ds-install-btn');
-  const installSep = document.getElementById('ds-install-sep');
-  const setInstallVisible = (show) => {
-    if (installBtn) installBtn.hidden = !show;
-    if (installSep) installSep.hidden = !show;
-  };
-  window.addEventListener('beforeinstallprompt', (e) => {
-    e.preventDefault();
-    state.deferredPrompt = e;
-    setInstallVisible(true);
-  });
-  installBtn?.addEventListener('click', async () => {
-    if (!state.deferredPrompt) return;
-    state.deferredPrompt.prompt();
-    const choice = await state.deferredPrompt.userChoice;
-    analytics.track('pwa_installed', { outcome: choice?.outcome || 'unknown' });
-    state.deferredPrompt = null;
-    setInstallVisible(false);
+  wireDeferredErrorAndLifecycle({
+    win: window,
+    analyticsBridge,
+    trackClientError,
+    getTripProps: (m) => buildTripProps(m, state.vm),
   });
 
   attachCurveScrub(document.getElementById('ds-wave-host'), () => state.curvePoints, selectHour);
   wireOriginSearch();
+}
+
+function schedulePostPaintHydration() {
+  setTimeout(() => { void analyticsBridge.load(); }, 0);
+  const prefetchWhy = () => { void loadWhySheet().catch(() => {}); };
+  if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(prefetchWhy, { timeout: 1500 });
+  else setTimeout(prefetchWhy, 1000);
+}
+
+function getCurrentActivePoint(vm) {
+  const hr = state.selectedHour !== null ? state.selectedHour : resolveDefaultActiveHour(vm);
+  return (hr !== null ? vm.hourly.find((h) => h.hour === hr) : null) || (!vm.pastWindow ? vm.hourly[0] : null);
 }
 
 async function init() {
@@ -865,7 +847,11 @@ async function init() {
 
   const hadUrlRoute = Boolean(parsed.resort || parsed.geohash || parsed.dir || parsed.date);
   const hadSavedState = Boolean(saved.resort || saved.geohash || saved.dir);
-  analytics.trackSessionStart({ hadUrlRoute, hadSavedState });
+  const entrySource = hadUrlRoute ? (hadSavedState ? 'returning_link' : 'shared_link') : (hadSavedState ? 'returning_saved' : 'direct');
+  analyticsBridge.defer(
+    (m) => m.analytics.trackSessionStart({ hadUrlRoute, hadSavedState }),
+    { event: 'session_start', properties: { entry_source: entrySource } },
+  );
 
   wireControls();
   if ('serviceWorker' in navigator) {
@@ -874,37 +860,58 @@ async function init() {
       .catch(() => {});
   }
 
-  let indexData;
-  let feedersData;
-  let placesData;
-  try {
-    [indexData, feedersData, placesData] = await Promise.all([
-      fetchJson('api/v1/index.json'),
-      fetchJson('api/v1/feeders.json', { cache: 'default' }).catch(() => null),
-      fetchJson('api/v1/places.json', { cache: 'default' }).catch(() => null),
-      getResortFeed(state.resort),
-    ]);
-  } catch (err) {
-    trackClientError('feed_load', err);
-    const statEl = document.getElementById('ds-stat');
-    if (statEl) statEl.textContent = 'Unable to load live feed.';
-    return;
-  }
+  let postPaintScheduled = false;
+  const triggerPostPaintOnce = () => {
+    if (postPaintScheduled) return;
+    postPaintScheduled = true;
+    schedulePostPaintHydration();
+  };
 
-  state.index = indexData;
-  state.feeders = feedersData;
-  state.places = placesData;
-  state.pendingTripTrigger = 'initial';
-  try {
-    renderAll();
-    if (urlGeohashOutOfRange) {
-      showToast('Outside Colorado coverage; showing Denver');
-    }
-  } catch (err) {
-    trackClientError('render', err);
-    const statEl = document.getElementById('ds-stat');
-    if (statEl) statEl.textContent = 'Display error. Reload to refresh.';
-  }
+  const { indexPromise } = await hydrateBootFeeds({
+    resort: state.resort,
+    resortCache: state.resortCache,
+    boot: consumeBootPrefetch(window),
+    fetchJson,
+    onIndex: (idx) => {
+      state.index = idx;
+      renderResortPicker();
+    },
+    onPreview: ({ feedersData }) => {
+      if (feedersData) state.feeders = feedersData;
+      state.pendingTripTrigger = null;
+      try { renderAll(); triggerPostPaintOnce(); } catch { /* live render recovers */ }
+    },
+    onLive: ({ resortData, feedersData, previewGen, previewHadFeeders }) => {
+      if (!resortData) return;
+      if (feedersData) state.feeders = feedersData;
+      const needsRender =
+        !previewGen || !state.vm || resortData.generated_at_utc !== previewGen || Boolean(state.feeders) !== previewHadFeeders;
+      state.pendingTripTrigger = 'initial';
+      try {
+        if (needsRender) renderAll();
+        else trackTripView(state.vm, getCurrentActivePoint(state.vm));
+        if (urlGeohashOutOfRange) showToast('Outside Colorado coverage; showing Denver');
+      } catch (err) {
+        trackClientError('render', err);
+        const statEl = document.getElementById('ds-stat');
+        if (statEl) statEl.textContent = 'Display error. Reload to refresh.';
+      }
+      triggerPostPaintOnce();
+    },
+    onError: (err, { previewGen }) => {
+      if (previewGen && state.vm) {
+        state.pendingTripTrigger = 'initial';
+        trackTripView(state.vm, getCurrentActivePoint(state.vm));
+        updateFreshnessIndicator(state.vm);
+      } else {
+        trackClientError('feed_load', err);
+        const statEl = document.getElementById('ds-stat');
+        if (statEl) statEl.textContent = 'Unable to load live feed.';
+      }
+      triggerPostPaintOnce();
+    },
+  });
+  state.indexPromise = indexPromise;
 
   state.liveRefresh = bindLiveRefreshLifecycle({
     refresh: refreshLiveData,

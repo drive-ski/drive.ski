@@ -301,8 +301,6 @@ export function buildReliabilityMeter(vm, activePt) {
   return { value: 28, barClass: 'ds-hairline--low', text: 'Low reliability', state: 'low' };
 }
 
-export { buildReceiptsSupplements } from './sheets/receipts_supplements.js';
-
 function resolveTodayNowHour(routeDay, hourly, localTime) {
   if (Number.isFinite(routeDay?.now_hour)) return Number(routeDay.now_hour);
   const m = String(localTime || '').match(/^(\d{4}-\d{2}-\d{2})\s+(\d{1,2}):(\d{2})/);

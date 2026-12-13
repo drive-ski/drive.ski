@@ -21,7 +21,6 @@ import {
   parseRouteUrl,
 } from '../js/geohash.js';
 import {
-  buildReceiptsSupplements,
   buildReliabilityMeter,
   buildTripViewModel,
   computeAsymmetricUncertaintyBands,
@@ -52,7 +51,7 @@ import {
   renderWhySheetContent,
 } from '../js/why_sheet.js';
 import { buildWaveCurveSvg, renderWaveCurve } from '../js/curve.js';
-import { renderReceiptsSupplementsHtml } from '../js/app.js';
+import { buildReceiptsSupplements, renderReceiptsSupplementsHtml } from '../js/sheets/receipts_supplements.js';
 import {
   buildErrorHistogramBins,
   clusterDotObservations,
@@ -2429,4 +2428,55 @@ test('brand guide compliance: V1 switchback mark, canonical palette, PNG dimensi
   assert.deepEqual(readPngDims('icons/icon-512.png'), { w: 512, h: 512, colorType: 6 });
   assert.deepEqual(readPngDims('icons/apple-touch-icon.png'), { w: 180, h: 180, colorType: 2 });
   assert.deepEqual(readPngDims('icons/og-card.png'), { w: 1200, h: 630, colorType: 2 });
+});
+
+test('instant-load critical path: inline critical CSS parity, modulepreload ordering, code-split lazy sheets, and email_off guard', () => {
+  const swSrc = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+  const ver = swSrc.match(/const ASSET_VERSION = '(\d+)';/)[1];
+  const indexSrc = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const aboutSrc = fs.readFileSync(path.join(ROOT, 'about.html'), 'utf8');
+  const cssSrc = fs.readFileSync(path.join(ROOT, 'styles', 'app.css'), 'utf8');
+  const appSrc = fs.readFileSync(path.join(ROOT, 'js', 'app.js'), 'utf8');
+
+  // 1. Inline critical CSS matches /* critical:start */ .. /* critical:end */ in styles/app.css byte-for-byte
+  const cssCritical = cssSrc.match(/\/\* critical:start \*\/\n([\s\S]*?)\n\/\* critical:end \*\//);
+  const htmlCritical = indexSrc.match(/<style id="ds-critical-css">\n([\s\S]*?)\n  <\/style>/);
+  assert.ok(cssCritical, 'styles/app.css must mark /* critical:start */ .. /* critical:end */');
+  assert.ok(htmlCritical, 'index.html must inline #ds-critical-css');
+  assert.equal(htmlCritical[1], cssCritical[1], 'index.html inline critical CSS must match styles/app.css byte-for-byte');
+
+  // 2. Full stylesheet loads asynchronously via preload + noscript fallback
+  assert.match(indexSrc, new RegExp(`<link rel="preload" href="styles/app\\.css\\?v=${ver}" as="style"`));
+  assert.match(indexSrc, new RegExp(`<noscript><link rel="stylesheet" href="styles/app\\.css\\?v=${ver}" /></noscript>`));
+
+  // 3. Importmap precedes modulepreload links, and exactly the 7 critical modules are modulepreloaded with ?v=<ASSET_VERSION>
+  const importMapIdx = indexSrc.indexOf('<script type="importmap">');
+  const firstPreloadIdx = indexSrc.indexOf('<link rel="modulepreload"');
+  assert.ok(importMapIdx > 0 && firstPreloadIdx > importMapIdx, 'importmap must precede modulepreload links');
+  const preloads = [...indexSrc.matchAll(/<link rel="modulepreload" href="([^"]+)" \/>/g)].map((m) => m[1]);
+  assert.deepEqual(preloads, [
+    `js/app.js?v=${ver}`,
+    `js/geohash.js?v=${ver}`,
+    `js/view_model.js?v=${ver}`,
+    `js/curve.js?v=${ver}`,
+    `js/uncertainty.js?v=${ver}`,
+    `js/core/observed_actuals.js?v=${ver}`,
+    `js/core/live_refresh.js?v=${ver}`,
+  ]);
+
+  // 4. Non-critical sheets and analytics are code-split (zero static top-level imports in app.js)
+  for (const lazyMod of ['./why_sheet.js', './sheets/receipts.js', './places_search.js', './analytics.js']) {
+    assert.equal(
+      new RegExp(`^import[\\s\\S]*?from\\s+['"]${lazyMod.replace(/\./g, '\\.')}['"]`, 'm').test(appSrc),
+      false,
+      `app.js must dynamically import ${lazyMod} instead of static top-level import`,
+    );
+  }
+
+  // 5. Boot prefetcher never prefetches lazy places.json and mailto links are wrapped in <!--email_off-->
+  const bootScript = indexSrc.match(/window\.__dsBoot = \{[\s\S]*?\};/)?.[0] || '';
+  assert.ok(bootScript.length > 50, 'index.html must include inline window.__dsBoot prefetcher');
+  assert.equal(bootScript.includes('places.json'), false, 'boot prefetcher must not fetch lazy places.json');
+  assert.match(indexSrc, /<!--email_off--><a href="mailto:dan@drive\.ski[^"]*">Feedback<\/a><!--\/email_off-->/);
+  assert.match(aboutSrc, /<!--email_off--><a href="mailto:dan@drive\.ski[^"]*"[^>]*>dan@drive\.ski<\/a><!--\/email_off-->/);
 });
