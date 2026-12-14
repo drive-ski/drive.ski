@@ -1969,6 +1969,63 @@ test('golden windows balance slope time vs road delay across unimodal, bimodal, 
   assert.equal(breck615.candidates[1].durationHuman, '1h41m');
   assert.equal(breck615.candidates[1].deltaMin, 4);
 
+  // A-Basin EB Today at 3:48 PM (12p-5p curve, 4:00 PM close + 15m lot) must emit a golden window and recommend 4:15 PM
+  const abasinEbToday = [12, 13, 14, 15, 16, 17].map((h) => mkHr(h, 97, 2, { past: h < 15 }));
+  const abasinMinDep = resolveMinDepartHour('2026-12-14 15:48 MST', { date: '2026-12-14', key: 'today', horizonDays: 0 });
+  assert.equal(abasinMinDep, 16.0);
+  const abasinEbWins = computeGoldenWindows(abasinEbToday, {
+    dir: 'eb', liftOpen: '09:00', liftClose: '16:00', hasEveningTown: false, parkToLiftMin: 15, minDepartHr: abasinMinDep,
+  });
+  assert.equal(abasinEbWins.length, 1, 'A-Basin EB at 3:48 PM Today must still show a golden window');
+  assert.equal(abasinEbWins[0].peakHr, 16.25, `A-Basin EB must target 4:15 PM (4:00 close + 15m), got ${abasinEbWins[0].peakHr}`);
+  // Late afternoon at 4:40 PM Today (15m left to 5p) still shows a tight golden window rather than vanishing
+  const abasinLateWins = computeGoldenWindows(abasinEbToday, {
+    dir: 'eb', liftOpen: '09:00', liftClose: '16:00', hasEveningTown: false, parkToLiftMin: 15, minDepartHr: 16.75,
+  });
+  assert.equal(abasinLateWins.length, 1);
+  assert.equal(abasinLateWins[0].startHr, 16.75);
+  assert.equal(abasinLateWins[0].endHr, 17.0);
+
+  // Lift close drives EB target: Vail (3:30 PM + 30m -> 4:00 PM) vs Breck (4:00 PM + 30m -> 4:30 PM)
+  const flatEbTown = [12, 13, 14, 15, 16, 17, 18, 19].map((h) => mkHr(h, 105, 0));
+  const vailEbWins = computeGoldenWindows(flatEbTown, { dir: 'eb', liftOpen: '09:00', liftClose: '15:30', hasEveningTown: true, parkToLiftMin: 30 });
+  const breckEbWins = computeGoldenWindows(flatEbTown, { dir: 'eb', liftOpen: '08:55', liftClose: '16:00', hasEveningTown: true, parkToLiftMin: 30 });
+  assert.equal(vailEbWins[0].peakHr, 16.0, `Vail 3:30 close + 30m must target 4:00 PM, got ${vailEbWins[0].peakHr}`);
+  assert.equal(breckEbWins[0].peakHr, 16.5, `Breck 4:00 close + 30m must target 4:30 PM, got ${breckEbWins[0].peakHr}`);
+
+  // Why sheet renders resort-specific WB access note (BreckConnect) and symmetric EB last-chair note
+  const whyBodyWb = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] };
+  renderWhySheetContent({
+    titleEl: { textContent: '' }, subEl: { textContent: '' }, bodyEl: whyBodyWb,
+    vm: {
+      dir: 'wb', origin: { displayLabel: 'Denver' }, date: { shortLabel: 'Tomorrow', key: 'tomorrow' },
+      resort: {
+        short: 'Breck', corridorId: 'I-70', liftOpen: '08:55', liftClose: '16:00',
+        parkToLiftMin: 30, parkToLiftNote: 'town lot & BreckConnect (shorter at Peak 8 base)',
+      },
+      hourly: breckPair, activeAlerts: [], strategyOptions: [],
+    },
+    activePt: breck615,
+    onJumpHour: () => {},
+  });
+  assert.match(whyBodyWb.innerHTML, /First chair 8:55 AM · ~30m via town lot &amp; BreckConnect \(shorter at Peak 8 base\)/);
+
+  const whyBodyEb = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] };
+  renderWhySheetContent({
+    titleEl: { textContent: '' }, subEl: { textContent: '' }, bodyEl: whyBodyEb,
+    vm: {
+      dir: 'eb', origin: { displayLabel: 'Boulder' }, date: { shortLabel: 'Today', key: 'today' },
+      resort: {
+        short: 'A-Basin', corridorId: 'I-70', liftOpen: '09:00', liftClose: '16:00',
+        parkToLiftMin: 15, parkToLiftNote: 'lot to lift',
+      },
+      hourly: abasinEbToday, activeAlerts: [], strategyOptions: [],
+    },
+    activePt: resolvePointAtHour(abasinEbToday, 16.25),
+    onJumpHour: () => {},
+  });
+  assert.match(whyBodyEb.innerHTML, /Last chair 4:00 PM · ~15m lift to car · home ~/);
+
   const farDriveWb = [
     mkHr(5, 211, 19),
     mkHr(6, 216, 24),

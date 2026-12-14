@@ -463,18 +463,36 @@ export function renderWhySheetContent({ titleEl, subEl, bodyEl, vm, activePt, on
   const missNote = buildPastMissExplanation(vm, activePt);
   if (missNote) {
     sections.push(`<div class="ds-note-box ds-miss-note">${esc(missNote)}</div>`);
-  } else if (vm.dir === 'wb' && activePt && !activePt.past && !activePt.closed && vm.resort?.liftOpen) {
-    const openParts = vm.resort.liftOpen.split(':').map(Number);
-    const openHr = Number.isFinite(openParts[0]) ? openParts[0] + (Number(openParts[1]) || 0) / 60 : null;
-    const p2l = Number(vm.resort.parkToLiftMin) || 0;
-    if (openHr !== null && p2l > 0) {
-      const openFmt = formatHourParts(openHr);
-      const arrHr = activePt.hour + activePt.durationS / 3600;
-      const onLiftFmt = formatHourParts(arrHr + p2l / 60);
-      const accessTxt = p2l <= 20 ? `~${p2l}m park to lift` : `~${p2l}m park & walk/shuttle`;
-      sections.push(
-        `<div class="ds-note-box">First chair ${esc(openFmt.main)} ${esc(openFmt.ampm)} · ${esc(accessTxt)} · at lift ~${esc(onLiftFmt.main)} ${esc(onLiftFmt.ampm)}</div>`,
-      );
+  } else if (activePt && !activePt.past && !activePt.closed) {
+    const p2l = Number(vm.resort?.parkToLiftMin) || 0;
+    const rawNote = String(vm.resort?.parkToLiftNote || '').trim();
+    const parseClock = (s) => {
+      const parts = String(s || '').split(':').map(Number);
+      return Number.isFinite(parts[0]) ? parts[0] + (Number(parts[1]) || 0) / 60 : null;
+    };
+    if (vm.dir === 'wb' && vm.resort?.liftOpen && p2l > 0) {
+      const openHr = parseClock(vm.resort.liftOpen);
+      if (openHr !== null) {
+        const openFmt = formatHourParts(openHr);
+        const onLiftFmt = formatHourParts(activePt.hour + activePt.durationS / 3600 + p2l / 60);
+        const accessTxt = rawNote
+          ? `~${p2l}m ${/to lift$/i.test(rawNote) ? rawNote : `via ${rawNote}`}`
+          : (p2l <= 20 ? `~${p2l}m park to lift` : `~${p2l}m park & walk/shuttle`);
+        sections.push(
+          `<div class="ds-note-box">First chair ${esc(openFmt.main)} ${esc(openFmt.ampm)} · ${esc(accessTxt)} · at lift ~${esc(onLiftFmt.main)} ${esc(onLiftFmt.ampm)}</div>`,
+        );
+      }
+    } else if (vm.dir === 'eb' && vm.resort?.liftClose && p2l > 0) {
+      const closeHr = parseClock(vm.resort.liftClose);
+      if (closeHr !== null) {
+        const closeFmt = formatHourParts(closeHr);
+        const homeFmt = formatHourParts(activePt.hour + activePt.durationS / 3600);
+        const ebAccess = rawNote && !/to lift$/i.test(rawNote) ? `~${p2l}m via ${rawNote}` : `~${p2l}m lift to car`;
+        const timingTxt = activePt.hour < closeHr + p2l / 60 - 0.35 ? 'leaving early' : ebAccess;
+        sections.push(
+          `<div class="ds-note-box">Last chair ${esc(closeFmt.main)} ${esc(closeFmt.ampm)} · ${esc(timingTxt)} · home ~${esc(homeFmt.main)} ${esc(homeFmt.ampm)}</div>`,
+        );
+      }
     }
   }
 

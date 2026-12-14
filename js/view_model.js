@@ -791,6 +791,7 @@ export function buildTripViewModel({ resortFeed, feeders = null, geohash = DEFAU
       liftOpenWeekend: resortFeed.resort.lift_open_weekend || '',
       liftClose: resortFeed.resort.lift_close || '',
       parkToLiftMin: liftTiming.parkToLiftMin,
+      parkToLiftNote: resortFeed.resort.park_to_lift_note || '',
       hasEveningTown: Boolean(resortFeed.resort.has_evening_town),
       passes: Array.isArray(resortFeed.resort.passes) ? resortFeed.resort.passes : [],
       passSeason: resortFeed.resort.pass_season || resortFeed.pass_season || null,

@@ -35,6 +35,10 @@ const GOLDEN_EARLY_GRACE_H = 0.10;
 const GOLDEN_LATE_GRACE_H = 0.05;
 const GOLDEN_WB_EARLY_WEIGHT = 0.20;
 const GOLDEN_WB_LATE_WEIGHT = 0.40;
+const GOLDEN_EB_EARLY_GRACE_H = 0.10;
+const GOLDEN_EB_LATE_GRACE_H = 0.15;
+const GOLDEN_EB_EARLY_WEIGHT = 0.25;
+const GOLDEN_EB_LATE_WEIGHT = 0.40;
 const GOLDEN_EARLY_COST_PER_H = 36;
 const GOLDEN_LATE_COST_PER_H = 72;
 const GOLDEN_MIN_WB_SLOPE_H = 2.75;
@@ -262,7 +266,15 @@ function sampleEligibleCurve(hourly, minDepartHr = null) {
   return samples;
 }
 
-function extractGoldenBand(pool, scoreFn, tol, maxWidthH = 1.5, minWidthH = 0.75, tieFn = null) {
+function extractGoldenBand(
+  pool,
+  scoreFn,
+  tol,
+  maxWidthH = 1.5,
+  minWidthH = 0.75,
+  tieFn = null,
+  minSpanH = GOLDEN_MIN_WINDOW_SPAN_H,
+) {
   if (pool.length === 0) return null;
   const scored = pool.map((s) => ({ ...s, cost: scoreFn(s) }));
   const best = scored.reduce((a, b) => {
@@ -297,7 +309,7 @@ function extractGoldenBand(pool, scoreFn, tol, maxWidthH = 1.5, minWidthH = 0.75
   }
   startHr = Math.round(startHr * 4) / 4;
   endHr = Math.round(endHr * 4) / 4;
-  if (endHr - startHr < GOLDEN_MIN_WINDOW_SPAN_H) return null;
+  if (endHr - startHr < minSpanH - 1e-6) return null;
   return { startHr, endHr, peakHr: best.t };
 }
 
@@ -366,8 +378,9 @@ export function computeGoldenWindows(
     const wbTie = (s) => Math.abs(s.onLiftH - openHr);
     const hasRushHump = peakDelay >= GOLDEN_WB_RUSH_PEAK_MIN && delaySwing >= GOLDEN_WB_RUSH_SWING_MIN;
 
+    const minBandSpan = Number.isFinite(minDepartHr) ? GOLDEN_STEP_H : GOLDEN_MIN_WINDOW_SPAN_H;
     if (!hasRushHump && !hasClosureGap) {
-      const single = extractGoldenBand(viable, earlyCost, 12, 1.25, 0.75, wbTie);
+      const single = extractGoldenBand(viable, earlyCost, 12, 1.25, 0.75, wbTie, minBandSpan);
       return single ? [{ kind: 'golden', label: 'Golden', ...single }] : [];
     }
 
@@ -426,21 +439,24 @@ export function computeGoldenWindows(
     return out;
   }
 
-  // Eastbound (Going Home)
+  // Eastbound (Going Home): anchor departure after last chair + lift-to-car transition
+  const targetDepartH = closeHr + p2lH;
+  const minBandSpan = Number.isFinite(minDepartHr) ? GOLDEN_STEP_H : GOLDEN_MIN_WINDOW_SPAN_H;
   const enriched = samples.map((s) => ({
     ...s,
-    lostSlopeH: Math.max(0, closeHr - s.t),
-    waitAfterH: Math.max(0, s.t - (closeHr + 0.5)),
+    lostSlopeH: Math.max(0, (targetDepartH - GOLDEN_EB_EARLY_GRACE_H) - s.t),
+    waitAfterH: Math.max(0, s.t - (targetDepartH + GOLDEN_EB_LATE_GRACE_H)),
   }));
   const viable = enriched.filter((s) => s.delayMin < GOLDEN_SEVERE_DELAY_MIN);
   if (viable.length < 2) return [];
 
-  const closeSample = enriched.reduce((a, b) => (Math.abs(b.t - closeHr) < Math.abs(a.t - closeHr) ? b : a));
+  const targetSample = enriched.reduce((a, b) => (Math.abs(b.t - targetDepartH) < Math.abs(a.t - targetDepartH) ? b : a));
   const hasEbExodus = peakDelay >= GOLDEN_EB_EXODUS_PEAK_MIN && delaySwing >= GOLDEN_EB_EXODUS_SWING_MIN;
   const baseEbCost = (s) => 2.5 * s.delayMin + 34 * s.lostSlopeH + 34 * s.waitAfterH;
+  const ebTie = (s) => Math.abs(s.t - targetDepartH);
 
   if (!hasEbExodus) {
-    const single = extractGoldenBand(viable, baseEbCost, 12, 1.5, 1.0);
+    const single = extractGoldenBand(viable, baseEbCost, 12, 1.5, 0.75, ebTie, minBandSpan);
     return single ? [{ kind: 'golden', label: 'Golden', ...single }] : [];
   }
 
@@ -459,11 +475,11 @@ export function computeGoldenWindows(
 
   const postEb = viable.filter(
     (s) =>
-      s.t >= Math.max(closeHr, plateauEnd + 0.75) &&
-      closeSample.delayMin - s.delayMin >= GOLDEN_EB_MIN_SAVINGS_MIN &&
+      s.t >= Math.max(targetDepartH, plateauEnd + 0.75) &&
+      targetSample.delayMin - s.delayMin >= GOLDEN_EB_MIN_SAVINGS_MIN &&
       s.delayMin <= GOLDEN_EB_MAX_WINDOW_DELAY_MIN,
   );
-  if (postEb.length >= 3 && (hasEveningTown || postEb.some((s) => s.t <= closeHr + 0.5))) {
+  if (postEb.length >= 3 && (hasEveningTown || postEb.some((s) => s.t <= targetDepartH + 0.5))) {
     const lateEb = extractGoldenBand(postEb, (s) => 3.0 * s.delayMin + 16 * s.waitAfterH, 10, 1.25, 0.75);
     if (lateEb && (out.length === 0 || lateEb.startHr - out[0].endHr >= GOLDEN_MIN_SPLIT_GAP_H)) {
       out.push({ kind: 'late', label: 'Later', ...lateEb });
@@ -471,7 +487,7 @@ export function computeGoldenWindows(
   }
 
   if (out.length === 0) {
-    const single = extractGoldenBand(viable, baseEbCost, 12, 1.5, 1.0);
+    const single = extractGoldenBand(viable, baseEbCost, 12, 1.5, 0.75, ebTie, minBandSpan);
     return single ? [{ kind: 'golden', label: 'Golden', ...single }] : [];
   }
   if (out.length === 1) {
@@ -627,10 +643,11 @@ export function wbCost(entry, openHr, parkToLiftH = GOLDEN_DEFAULT_PARK_TO_LIFT_
   return entry.durationS + early * 3600 * GOLDEN_WB_EARLY_WEIGHT + late * 3600 * GOLDEN_WB_LATE_WEIGHT;
 }
 
-export function ebCost(entry, closeHr) {
-  const early = Math.max(0, closeHr - 0.5 - entry.hour);
-  const wait = Math.max(0, entry.hour - (closeHr + 0.5));
-  return entry.durationS + early * 3600 * 0.25 + wait * 3600 * 0.40;
+export function ebCost(entry, closeHr, parkToLiftH = GOLDEN_DEFAULT_PARK_TO_LIFT_MIN / 60) {
+  const targetDepartHr = closeHr + Math.max(0, parkToLiftH);
+  const early = Math.max(0, (targetDepartHr - GOLDEN_EB_EARLY_GRACE_H) - entry.hour);
+  const wait = Math.max(0, entry.hour - (targetDepartHr + 0.25));
+  return entry.durationS + early * 3600 * GOLDEN_EB_EARLY_WEIGHT + wait * 3600 * GOLDEN_EB_LATE_WEIGHT;
 }
 
 export function strategyLabel(key) {
@@ -697,8 +714,7 @@ export function selectSkiDayWindow(
     return { best, pastWindow: false, options };
   }
 
-  const maxPrimaryHr = hasEveningTown ? 17 : 16;
-  let primary = upcoming.filter((e) => e.hour >= 13 && e.hour <= maxPrimaryHr);
+  let primary = upcoming.filter((e) => e.hour >= 13 && e.hour <= 17);
   if (primary.length === 0 && isToday && hasEveningTown) {
     primary = upcoming.filter((e) => e.hour === 18 || e.hour === 19);
   }
@@ -706,10 +722,18 @@ export function selectSkiDayWindow(
 
   const openPrimary = primary.filter((e) => !e.closed);
   const pool = openPrimary.length > 0 ? openPrimary : primary;
-  const best = pool.reduce((a, b) => (ebCost(b, closeHr) < ebCost(a, closeHr) ? b : a));
+  const targetDepartHr = closeHr + p2lH;
+  const best = pool.reduce((a, b) => {
+    const ca = ebCost(a, closeHr, p2lH);
+    const cb = ebCost(b, closeHr, p2lH);
+    if (Math.abs(cb - ca) <= 1e-6) {
+      return Math.abs(b.hour - targetDepartHr) < Math.abs(a.hour - targetDepartHr) ? b : a;
+    }
+    return cb < ca ? b : a;
+  });
 
   const options = [];
-  const closeSlotHr = Math.min(16, Math.max(15, Math.floor(closeHr)));
+  const closeSlotHr = Math.min(17, Math.max(15, Math.round(targetDepartHr)));
   const afterClose = pool.find((e) => e.hour === closeSlotHr) || null;
   if (afterClose) options.push(makeOption('after_last_chair', afterClose));
 
