@@ -7,7 +7,12 @@
  * 6-character geohash and departure hour. Zero proprietary physics in client JS.
  */
 
-import { parseFeedNowMin, resolveObservedActual } from './core/observed_actuals.js';
+import {
+  formatActualScopeNote,
+  formatActualScopeSuffix,
+  parseFeedNowMin,
+  resolveObservedActual,
+} from './core/observed_actuals.js';
 import { decodeGeohash, encodeGeohash, haversineKm, isInColoradoGeohash } from './geohash.js';
 import {
   STORM_SPREAD_THRESHOLD_S,
@@ -290,8 +295,16 @@ export function buildReliabilityMeter(vm, activePt) {
     if (obsPt && (Number.isFinite(obsPt.actualS) || obsPt.actualClosed)) {
       const cov = Number.isFinite(obsPt.actualCovPct) ? Math.max(0, Math.min(100, Math.round(obsPt.actualCovPct))) : 85;
       const isInflight = obsPt.actualState === 'inflight';
+      const scopeNote = formatActualScopeNote(obsPt.actualScope, obsPt.actualSpurPct);
       const barClass = cov < 50 ? 'ds-hairline--low' : cov < 80 ? 'ds-hairline--mid' : '';
-      return { value: cov, barClass, text: isInflight ? `Measured ${cov}% · en route` : `Measured ${cov}% of route`, state: isInflight ? 'inflight' : 'observed' };
+      const text = scopeNote
+        ? isInflight
+          ? `Measured ${cov}% · ${scopeNote} · en route`
+          : `Measured ${cov}% · ${scopeNote}`
+        : isInflight
+          ? `Measured ${cov}% · en route`
+          : `Measured ${cov}% of route`;
+      return { value: cov, barClass, text, state: isInflight ? 'inflight' : 'observed' };
     }
     return { value: 0, barClass: 'ds-conf-bar--muted', text: 'Window passed · unmeasured', state: 'unmeasured' };
   }
@@ -355,6 +368,8 @@ export function solveAdaptiveRouteDay(routeDay, dir, feederMap, resortMeta, loca
         actualCovPct: obs.actualCovPct,
         actualMeanMph: obs.actualMeanMph,
         actualClosed: obs.actualClosed,
+        actualScope: obs.actualScope,
+        actualSpurPct: obs.actualSpurPct,
       });
     }
   }
@@ -429,6 +444,9 @@ export function solveAdaptiveRouteDay(routeDay, dir, feederMap, resortMeta, loca
       actualS,
       actualHuman: actualS !== null ? formatDurationHuman(actualS) : null,
       actualState: actualS !== null ? (obsCand?.actualState || 'settled') : null,
+      actualScope: obsCand?.actualScope ?? null,
+      actualSpurPct: obsCand?.actualSpurPct ?? null,
+      actualTag: actualS !== null ? formatActualScopeSuffix(obsCand?.actualScope ?? null, obsCand?.actualState || 'settled') : null,
       actualCovPct: obsCand?.actualCovPct ?? null,
       actualMeanMph: obsCand?.actualMeanMph ?? null,
       actualReason: obsCand ? obsCand.reason : '',
@@ -532,6 +550,9 @@ function solveFallbackFromHubSummary(resortFeed, dayMeta, dir, hubId) {
       actualS: null,
       actualHuman: null,
       actualState: null,
+      actualScope: null,
+      actualSpurPct: null,
+      actualTag: null,
       actualCovPct: null,
       actualMeanMph: null,
       actualReason: '',

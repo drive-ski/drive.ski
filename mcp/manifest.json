@@ -389,6 +389,7 @@
                 "delay_attribution",
                 "actual_s",
                 "actual_state",
+                "actual_scope",
                 "past"
               ],
               "properties": {
@@ -420,6 +421,7 @@
                 },
                 "actual_s": { "type": ["integer", "null"] },
                 "actual_state": { "type": ["string", "null"], "enum": ["settled", "inflight", null] },
+                "actual_scope": { "type": ["string", "null"], "enum": ["full", "i70_trunk", "transit", "cv_cam", null] },
                 "past": { "type": "boolean" }
               }
             }

@@ -8,6 +8,7 @@
  *   4. Clean typographic route comparison + worthwhile schedule Jump button
  */
 
+import { getActualScopeMeta } from './core/observed_actuals.js';
 import {
   formatDurationHuman,
   formatHourParts,
@@ -283,13 +284,16 @@ export function buildPastMissExplanation(vm, activePt) {
       : formatDurationHuman(forecastS);
   const actHuman = activePt.actualHuman || formatDurationHuman(activePt.actualS);
 
+  const scopeDetail = getActualScopeMeta(activePt.actualScope)?.whyDetail || '';
+
   if (Number.isFinite(activePt.actualMeanMph) && activePt.actualMeanMph > 0) {
     const mphTxt = `${Math.round(activePt.actualMeanMph)} mph observed`;
-    const tail = cleanReason ? `${mphTxt}; ${cleanReason}` : mphTxt;
+    const tail = [mphTxt, scopeDetail, cleanReason].filter(Boolean).join('; ');
     return `${verb} ${signed} ${dirWord} than forecast (${tail}).`;
   }
   const causeTxt = cleanReason ? ` for ${cleanReason}` : '';
-  return `${verb} ${signed} ${dirWord} than forecast (drove ${actHuman} vs ${fcHuman} called${causeTxt}).`;
+  const scopeTail = scopeDetail ? `; ${scopeDetail}` : '';
+  return `${verb} ${signed} ${dirWord} than forecast (drove ${actHuman} vs ${fcHuman} called${causeTxt}${scopeTail}).`;
 }
 
 /**

@@ -9,6 +9,7 @@
  *   - Native <details> disclosure for the pre-fix archive (honest, never hidden)
  */
 
+import { getActualScopeMeta } from '../core/observed_actuals.js';
 import {
   AXIS_LIMIT_MIN,
   HISTOGRAM_MIN_OBS,
@@ -127,9 +128,10 @@ function renderDivergingTripTable(items, maxRows = 6) {
     .map((it) => {
       const tone = missTone(Math.abs(it.errorMin));
       const deltaTxt = formatSignedMin(it.errorMin);
+      const scopeTag = getActualScopeMeta(it.actScope)?.receiptTag || '';
       return (
         `<div class="ds-rc-tbl__row" role="row">` +
-        `<div class="ds-rc-trip" role="cell"><strong>${esc(it.title)}</strong><span>${esc(it.predictedHuman)} → ${esc(it.actualHuman)}</span></div>` +
+        `<div class="ds-rc-trip" role="cell"><strong>${esc(it.title)}</strong><span>${esc(it.predictedHuman)} → ${esc(it.actualHuman)}${esc(scopeTag)}</span></div>` +
         `<div class="ds-rc-track" role="cell">${buildRowLollipopSvg(it.errorMin)}</div>` +
         `<div class="ds-rc-miss ds-rc-miss--${tone}" role="cell">${esc(deltaTxt)}</div>` +
         `</div>`
@@ -307,10 +309,10 @@ export function renderReceiptsSheetContent({
       const tripWord = vm.count === 1 ? 'trip' : 'trips';
       subEl.textContent =
         vm.rangeKey === 'today'
-          ? 'Locked calls vs. CDOT radar'
-          : `${vm.count} graded ${tripWord} · CDOT radar`;
+          ? 'Locked calls vs. I-70 radar & cameras'
+          : `${vm.count} graded ${tripWord} · I-70 radar & cameras`;
     } else {
-      subEl.textContent = 'Locked calls vs. CDOT radar';
+      subEl.textContent = 'Locked calls vs. I-70 radar & cameras';
     }
   }
 
@@ -409,7 +411,7 @@ export function renderReceiptsSheetContent({
     lockedHtml +
     archiveHtml +
     `<div class="ds-why-foot">` +
-    `<span class="ds-rc-foot-note">CDOT radar · locked before departure</span>` +
+    `<span class="ds-rc-foot-note">I-70 radar &amp; cameras · locked before departure</span>` +
     `<div class="ds-links-row"><a href="api/v1/receipts.json" target="_blank" rel="noopener">receipts.json</a></div>` +
     `</div>`;
 

@@ -401,6 +401,7 @@ async function executeSkiDeparture(safeArgs, { baseUrl, fetchImpl, timeoutMs, no
         delay_attribution: h.attr ? { traffic_min: h.attr.t, weather_min: h.attr.w, live_min: h.attr.l } : null,
         actual_s: Number.isFinite(h.actualS) ? Math.round(h.actualS) : null,
         actual_state: h.actualState === 'settled' || h.actualState === 'inflight' ? h.actualState : null,
+        actual_scope: h.actualScope || null,
         past: Boolean(h.past),
       };
     }),

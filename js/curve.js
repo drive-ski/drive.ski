@@ -7,6 +7,7 @@
  * forward from Now.
  */
 
+import { formatActualScopeSuffix } from './core/observed_actuals.js';
 import { computeAsymmetricUncertaintyBands } from './uncertainty.js';
 
 const MIN_FREE_FLOW_S = 1800;
@@ -329,9 +330,11 @@ export function buildWaveCurveSvg({ vm, activePt, isScrubbed }) {
       const placeAbove = slowerThanForecast || (risingIntoAnchor && roomAboveUnderForecast);
 
       const nudgeLeft = slowerThanForecast && nextObs && nextObs.actY < anchorPt.actY;
-      const lblX = Math.max(54, Math.min(W - 54, nudgeLeft ? anchorPt.x - 10 : anchorPt.x));
-      const suffix = anchorPt.actualState === 'inflight' ? ' en route' : ' actual';
+      const suffix = ` ${anchorPt.actualTag || formatActualScopeSuffix(anchorPt.actualScope, anchorPt.actualState)}`;
       const obsText = anchorPt.actualHuman + suffix;
+      const measureBox = estimateTextBox(obsText, 0, 0, 10.5, 'middle', 4, 3);
+      const halfW = Math.max(54, (measureBox.right - measureBox.left) / 2);
+      const lblX = Math.max(halfW, Math.min(W - halfW, nudgeLeft ? anchorPt.x - 10 : anchorPt.x));
       let lblY = placeAbove
         ? Math.max(32, anchorPt.actY - (slowerThanForecast ? 13 : 11))
         : Math.min(yBase - 2, anchorPt.actY + 15.5);
@@ -570,7 +573,7 @@ export function renderWaveCurve({ host, axis, vm, activePt, isScrubbed, onSelect
       const cls = `ds-axis-btn${isOn ? ' ds-axis-btn--on' : ''}${p.past ? ' ds-axis-btn--past' : ''}`;
       let detail = p.durationHuman;
       if (p.past && p.actualHuman) {
-        const tag = p.actualState === 'inflight' ? 'en route' : 'actual';
+        const tag = p.actualTag || formatActualScopeSuffix(p.actualScope, p.actualState);
         const fcHuman = p.actualForecastHuman || p.durationHuman;
         detail = `${p.actualHuman} ${tag}, forecast ${fcHuman}`;
       } else if (hitGolden) {

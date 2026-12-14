@@ -1,10 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { lookupObservedBin, parseFeedNowMin, resolveObservedActual } from '../js/core/observed_actuals.js';
+import {
+  formatActualScopeNote,
+  formatActualScopeSuffix,
+  lookupObservedBin,
+  parseFeedNowMin,
+  resolveObservedActual,
+} from '../js/core/observed_actuals.js';
 import { buildWaveCurveSvg } from '../js/curve.js';
 import { encodeGeohash } from '../js/geohash.js';
-import { buildTripViewModel } from '../js/view_model.js';
+import { renderReceiptsSheetContent } from '../js/sheets/receipts.js';
+import { buildReliabilityMeter, buildTripViewModel } from '../js/view_model.js';
+import { buildPastMissExplanation } from '../js/why_sheet.js';
 import { executeTool } from '../mcp/tools.mjs';
 
 function makeFrontRangeFeeders() {
@@ -334,6 +342,133 @@ test('MCP get_ski_departure exposes honest actual_state (inflight for Boulder vs
 
   assert.equal(boulderRes.hourly[0].actual_state, 'inflight');
   assert.equal(denverRes.hourly[0].actual_state, 'settled');
+  assert.equal(denverRes.hourly[0].actual_scope, null);
   assert.ok(boulderRes.hourly[0].actual_s > denverRes.hourly[0].actual_s);
   assert.equal(boulderRes.hourly[1].actual_state, null);
+});
+
+test('act_scope qualifies partial-spur, transit, and camera actuals honestly while preserving absent-scope fallback', async () => {
+  assert.equal(formatActualScopeSuffix('full', 'settled'), 'actual');
+  assert.equal(formatActualScopeSuffix(null, 'settled'), 'actual');
+  assert.equal(formatActualScopeSuffix(undefined, 'inflight'), 'en route');
+  assert.equal(formatActualScopeSuffix('i70_trunk', 'settled'), 'I-70 actual');
+  assert.equal(formatActualScopeSuffix('i70_trunk', 'inflight'), 'I-70 en route');
+  assert.equal(formatActualScopeSuffix('transit', 'settled'), 'transit actual');
+  assert.equal(formatActualScopeSuffix('cv_cam', 'settled'), 'I-70 + cam actual');
+  assert.equal(formatActualScopeNote('full'), '');
+  assert.equal(formatActualScopeNote(null), '');
+  assert.equal(formatActualScopeNote('i70_trunk'), 'I-70 + spur est.');
+  assert.equal(formatActualScopeNote('transit'), 'transit GPS');
+  assert.equal(formatActualScopeNote('cv_cam'), 'I-70 + cam');
+
+  // Partial-spur I-70 trunk (e.g. Breckenridge): bin `sc: 'i70_trunk'` propagates through VM, meter, curve, Why?, and MCP
+  const feeders = makeFrontRangeFeeders();
+  const scopedBins = {
+    step_m: 10,
+    entries: {
+      320: { s: 5600, st: 'settled', cov: 77, mph: 48.0, sc: 'i70_trunk', sp: 19.8 },
+      330: { s: 5700, st: 'settled', cov: 77, mph: 47.0, sc: 'i70_trunk', sp: 19.8 },
+    },
+  };
+  const scopedFeed = makeFeedAt('2026-12-08 08:30 MST', { wbObsBins: scopedBins });
+  const vm = buildTripViewModel({
+    resortFeed: scopedFeed,
+    dir: 'wb',
+    geohash: encodeGeohash(39.7, -104.9, 6),
+    feeders,
+  });
+  const h5 = vm.hourly.find((h) => h.hour === 5);
+  assert.equal(h5.actualScope, 'i70_trunk');
+  assert.equal(h5.actualSpurPct, 19.8);
+  assert.equal(h5.actualTag, 'I-70 actual');
+
+  const meter = buildReliabilityMeter(vm, h5);
+  assert.equal(meter.text, 'Measured 77% · I-70 + 20% spur est.');
+
+  const { svg } = buildWaveCurveSvg({ vm, activePt: vm.hourly[1], isScrubbed: false });
+  assert.match(svg, /I-70 actual</);
+
+  // Dynamic SVG boundary clamp: wide cv_cam en route label at left edge (x=24) must never clip below x=0
+  const camBins = {
+    step_m: 10,
+    entries: {
+      320: { s: 4700, st: 'inflight', cov: 70, mph: 48.0, sc: 'cv_cam', sp: 12.0 },
+      330: { s: 4700, st: 'inflight', cov: 70, mph: 48.0, sc: 'cv_cam', sp: 12.0 },
+    },
+  };
+  const camFeed = makeFeedAt('2026-12-08 06:10 MST', { wbObsBins: camBins });
+  const camVm = buildTripViewModel({
+    resortFeed: camFeed,
+    dir: 'wb',
+    geohash: encodeGeohash(39.7, -104.9, 6),
+    feeders,
+  });
+  const camSvg = buildWaveCurveSvg({ vm: camVm, activePt: camVm.hourly[1], isScrubbed: false }).svg;
+  const camMatch = camSvg.match(/<text x="([0-9.]+)"[^>]*>([^<]*I-70 \+ cam en route)<\/text>/);
+  assert.ok(camMatch, 'cv_cam inflight anchor label must render');
+  const camX = Number(camMatch[1]);
+  const camHalfW = (camMatch[2].length * 10.5 * 0.64) / 2 + 4;
+  assert.ok(camX - camHalfW >= 0, `cv_cam label clipped left edge: x=${camX}, halfW=${camHalfW}`);
+  assert.ok(camX + camHalfW <= 412, `cv_cam label clipped right edge: x=${camX}, halfW=${camHalfW}`);
+
+  const whyMiss = buildPastMissExplanation(vm, h5);
+  assert.match(whyMiss, /I-70 radar; local spur estimated/);
+
+  // Legacy/cached feed without act_scope preserves exact backward-compatible strings
+  const legacyRes = resolveObservedActual({
+    dir: 'eb',
+    hour: 14,
+    feederS: 1200,
+    row: { past: true, act_s: 4200, act_st: 'settled', act_cov: 88, act_mph: 54 },
+    feedNowMin: 960,
+  });
+  assert.equal(legacyRes.actualScope, null);
+  assert.equal(legacyRes.actualSpurPct, null);
+
+  // Transit (Eldora) & CV cam (Winter Park) row-level act_scope propagate cleanly
+  const transitRes = resolveObservedActual({
+    dir: 'eb',
+    hour: 14,
+    feederS: 600,
+    row: { past: true, act_s: 2800, act_st: 'settled', act_cov: 90, act_scope: 'transit', act_spur_pct: 0 },
+    feedNowMin: 960,
+  });
+  assert.equal(transitRes.actualScope, 'transit');
+  assert.equal(transitRes.actualSpurPct, 0);
+
+  // Receipts sheet renders plain-English radar & cameras subtitle (zero vendor names) + per-row partial-spur scope
+  const subEl = { textContent: '' };
+  const rangeBtn = { textContent: '', setAttribute: () => {}, onclick: null };
+  const bodyEl = { innerHTML: '', querySelectorAll: () => [] };
+  renderReceiptsSheetContent({
+    rangeBtn,
+    subEl,
+    bodyEl,
+    rangeKey: 'today',
+    receipts: {
+      local_time: '2026-12-08 18:00 MST',
+      summary: { model_rev: 'test', metrics_scope: 'current_build', current_build_count: 2 },
+      current_build: { model_rev: 'test', count: 2, false_closure_count: 0 },
+      graded_receipts: [
+        { target_date: '2026-12-08', label: 'I-70 WB -> Breckenridge', best_window: '7:00 AM - 8:00 AM', predicted_trunk_human: '1h10m', actual_trunk_human: '1h12m', error_min: 2, is_current_build: true, act_scope: 'i70_trunk', spur_unmeasured_pct: 19.8 },
+        { target_date: '2026-12-08', label: 'I-70 WB -> Vail', best_window: '7:00 AM - 8:00 AM', predicted_trunk_human: '1h30m', actual_trunk_human: '1h32m', error_min: 2, is_current_build: true, act_scope: 'full', spur_unmeasured_pct: 0.0 },
+      ],
+    },
+  });
+  assert.equal(subEl.textContent, 'Locked calls vs. I-70 radar & cameras');
+  assert.doesNotMatch(bodyEl.innerHTML, /Google|HERE|TomTom/i);
+  assert.match(bodyEl.innerHTML, /1h10m → 1h12m · I-70 radar/);
+  assert.match(bodyEl.innerHTML, /1h30m → 1h32m<\/span>/);
+
+  // MCP tool also exposes actual_scope honestly
+  const fetchImpl = async (url) => {
+    const body = String(url).includes('feeders.json') ? feeders : scopedFeed;
+    return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  const mcpRes = await executeTool(
+    'get_ski_departure',
+    { resort: 'breck', origin: encodeGeohash(39.7, -104.9, 6), direction: 'wb', date: '2026-12-08' },
+    { baseUrl: 'https://drive.ski', fetchImpl },
+  );
+  assert.equal(mcpRes.hourly[0].actual_scope, 'i70_trunk');
 });

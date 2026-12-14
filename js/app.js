@@ -259,10 +259,9 @@ function renderHero(vm, activePt) {
 
   if (displayPt.past && Number.isFinite(displayPt.actualS)) {
     const isInflight = displayPt.actualState === 'inflight';
-    const routeTag = !displayPt.actualMatchesWin && displayPt.actualRoute ? ` ${displayPt.actualRoute}` : '';
-    const actualTxt = isInflight
-      ? `~${displayPt.actualHuman}${routeTag} en route`
-      : `${displayPt.actualHuman}${routeTag} actual`;
+    const scopeTag = displayPt.actualTag || (isInflight ? 'en route' : 'actual');
+    const routeTag = !displayPt.actualMatchesWin && displayPt.actualRoute && !scopeTag.startsWith(displayPt.actualRoute) ? ` ${displayPt.actualRoute}` : '';
+    const actualTxt = `${isInflight ? '~' : ''}${displayPt.actualHuman}${routeTag} ${scopeTag}`;
     const estHuman = displayPt.actualForecastHuman || displayPt.durationHuman;
     const estPrefix =
       !displayPt.actualMatchesWin && displayPt.actualForecastRoute

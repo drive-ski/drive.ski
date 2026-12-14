@@ -6,13 +6,79 @@
  * both WB and EB trips so future arrivals never display as `settled` actuals.
  */
 
+const SCOPE_RANK = Object.freeze({ i70_trunk: 3, cv_cam: 2, transit: 1, full: 0 });
+
+const SCOPE_META = Object.freeze({
+  i70_trunk: Object.freeze({
+    settledSuffix: 'I-70 actual',
+    inflightSuffix: 'I-70 en route',
+    note: 'I-70 + spur est.',
+    receiptTag: ' · I-70 radar',
+    whyDetail: 'I-70 radar; local spur estimated',
+  }),
+  transit: Object.freeze({
+    settledSuffix: 'transit actual',
+    inflightSuffix: 'transit en route',
+    note: 'transit GPS',
+    receiptTag: ' · transit',
+    whyDetail: 'transit GPS',
+  }),
+  cv_cam: Object.freeze({
+    settledSuffix: 'I-70 + cam actual',
+    inflightSuffix: 'I-70 + cam en route',
+    note: 'I-70 + cam',
+    receiptTag: ' · I-70 + cam',
+    whyDetail: 'I-70 radar + cameras',
+  }),
+});
+
 const EMPTY_OBSERVED = Object.freeze({
   actualS: null,
   actualState: null,
   actualCovPct: null,
   actualMeanMph: null,
   actualClosed: false,
+  actualScope: null,
+  actualSpurPct: null,
 });
+
+export function normalizeActualScope(raw) {
+  return typeof raw === 'string' && Object.prototype.hasOwnProperty.call(SCOPE_RANK, raw) ? raw : null;
+}
+
+function mergeScopes(a, b) {
+  if (!a) return b || null;
+  if (!b) return a;
+  return (SCOPE_RANK[a] ?? -1) >= (SCOPE_RANK[b] ?? -1) ? a : b;
+}
+
+export function getActualScopeMeta(scope) {
+  return scope && Object.prototype.hasOwnProperty.call(SCOPE_META, scope) ? SCOPE_META[scope] : null;
+}
+
+/**
+ * Format an honest, compact suffix for hero & curve observed actuals labels.
+ * Preserves exact legacy wording ('actual' / 'en route') when scope is 'full' or absent.
+ */
+export function formatActualScopeSuffix(scope, state = 'settled') {
+  const isInflight = state === 'inflight';
+  const meta = getActualScopeMeta(scope);
+  if (meta) return isInflight ? meta.inflightSuffix : meta.settledSuffix;
+  return isInflight ? 'en route' : 'actual';
+}
+
+/**
+ * Format a compact plain-English provenance qualifier for non-full actual scopes.
+ * Returns empty string for 'full' or absent scope (backward-compatible with pre-v34 feeds).
+ */
+export function formatActualScopeNote(scope, spurPct = null) {
+  const meta = getActualScopeMeta(scope);
+  if (!meta) return '';
+  if (scope === 'i70_trunk' && Number.isFinite(spurPct) && spurPct >= 1) {
+    return `I-70 + ${Math.round(spurPct)}% spur est.`;
+  }
+  return meta.note;
+}
 
 function finiteRound(val) {
   return Number.isFinite(val) ? Math.round(val) : null;
@@ -37,8 +103,10 @@ export function parseFeedNowMin(localTime, dateIso = null) {
 function normalizeSingleBin(bin) {
   if (!bin || typeof bin !== 'object') return null;
   const covPct = finiteRound(bin.cov);
+  const scope = normalizeActualScope(bin.sc);
+  const spurPct = Number.isFinite(bin.sp) ? Number(bin.sp) : null;
   if (bin.cl) {
-    return { closed: true, mountainS: null, binSettled: false, covPct, meanMph: null };
+    return { closed: true, mountainS: null, binSettled: false, covPct, meanMph: null, scope, spurPct };
   }
   if (!Number.isFinite(bin.s) || bin.s <= 0) return null;
   return {
@@ -47,6 +115,8 @@ function normalizeSingleBin(bin) {
     binSettled: bin.st === 'settled',
     covPct,
     meanMph: Number.isFinite(bin.mph) ? Number(bin.mph) : null,
+    scope,
+    spurPct,
   };
 }
 
@@ -97,12 +167,20 @@ export function lookupObservedBin(obsBins, enterMin, feedNowMin = null) {
       ? Number((lo.meanMph + frac * (hi.meanMph - lo.meanMph)).toFixed(1))
       : (lo.meanMph ?? hi.meanMph ?? null);
 
+  const scope = mergeScopes(lo.scope, hi.scope);
+  const spurPct =
+    lo.spurPct !== null && hi.spurPct !== null
+      ? Math.max(lo.spurPct, hi.spurPct)
+      : (lo.spurPct ?? hi.spurPct ?? null);
+
   return {
     closed: false,
     mountainS,
     binSettled: lo.binSettled && hi.binSettled,
     covPct,
     meanMph,
+    scope,
+    spurPct,
   };
 }
 
@@ -133,9 +211,14 @@ export function resolveObservedActual({ dir, hour, feederS, row, obsBins = null,
       Object.keys(obsBins.entries).length > 0,
   );
 
+  const rowScope = normalizeActualScope(row.act_scope);
+  const rowSpurPct = Number.isFinite(row.act_spur_pct) ? Number(row.act_spur_pct) : null;
+
   if (hasBins) {
     const matched = lookupObservedBin(obsBins, enterMin, feedNowMin);
     if (!matched) return { ...EMPTY_OBSERVED };
+    const resolvedScope = matched.scope ?? rowScope;
+    const resolvedSpurPct = matched.spurPct ?? rowSpurPct;
     if (matched.closed) {
       return {
         actualS: null,
@@ -143,6 +226,8 @@ export function resolveObservedActual({ dir, hour, feederS, row, obsBins = null,
         actualCovPct: matched.covPct,
         actualMeanMph: null,
         actualClosed: true,
+        actualScope: resolvedScope,
+        actualSpurPct: resolvedSpurPct,
       };
     }
     const actualS = Math.round(safeFeederS + matched.mountainS);
@@ -160,6 +245,8 @@ export function resolveObservedActual({ dir, hour, feederS, row, obsBins = null,
       actualCovPct: matched.covPct,
       actualMeanMph: finiteRound(matched.meanMph),
       actualClosed: false,
+      actualScope: resolvedScope,
+      actualSpurPct: resolvedSpurPct,
     };
   }
 
@@ -172,6 +259,8 @@ export function resolveObservedActual({ dir, hour, feederS, row, obsBins = null,
       actualCovPct: finiteRound(row.act_cov),
       actualMeanMph: null,
       actualClosed: true,
+      actualScope: rowScope,
+      actualSpurPct: rowSpurPct,
     };
   }
   if (!hasActS) return { ...EMPTY_OBSERVED };
@@ -187,5 +276,7 @@ export function resolveObservedActual({ dir, hour, feederS, row, obsBins = null,
     actualCovPct: finiteRound(row.act_cov),
     actualMeanMph: finiteRound(row.act_mph),
     actualClosed: Boolean(row.act_cl),
+    actualScope: rowScope,
+    actualSpurPct: rowSpurPct,
   };
 }

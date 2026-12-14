@@ -3,6 +3,8 @@
  * and 5m histogram binning for the simplified "How We Did" accuracy sheet.
  */
 
+import { normalizeActualScope } from '../core/observed_actuals.js';
+
 export const RANGE_META = {
   today: { label: 'Today', days: 1 },
   week: { label: 'Last week', days: 7 },
@@ -230,6 +232,7 @@ export function normalizeReceiptItems(receipts) {
         modelRev: String(g.model_rev || ''),
         isCurrentBuild,
         buildScope: isCurrentBuild ? 'current_build' : 'pre_fix_archive',
+        actScope: normalizeActualScope(g.act_scope),
         freezeTag: String(g.freeze_tag || ''),
         kind: 'window',
       });
@@ -264,6 +267,7 @@ export function normalizeReceiptItems(receipts) {
       modelRev: String(h.model_rev || ''),
       isCurrentBuild: true,
       buildScope: 'current_build',
+      actScope: normalizeActualScope(h.act_scope),
       freezeTag: '',
       kind: 'hourly',
     });
