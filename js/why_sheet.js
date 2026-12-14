@@ -16,7 +16,9 @@ import {
   formatTempF,
   hasPrimaryClosureAtHour,
   isAlertActiveAtHour,
+  resolveDefaultActiveHour,
   resolveDetourNotice,
+  resolvePointAtHour,
 } from './view_model.js';
 import {
   I70_US6_JUNCTION_MP,
@@ -387,8 +389,10 @@ function pickBetterJumpOption(vm, activePt) {
   const curS = activePt.durationS;
   if (!Number.isFinite(curS)) return null;
 
-  if (Number.isFinite(vm.bestHour) && vm.bestHour !== activePt.hour) {
-    const bestPt = (vm.hourly || []).find((h) => h.hour === vm.bestHour);
+  const optHr = resolveDefaultActiveHour(vm);
+  const targetHr = Number.isFinite(optHr) ? optHr : vm.bestHour;
+  if (Number.isFinite(targetHr) && Math.abs(targetHr - activePt.hour) > 1e-6) {
+    const bestPt = resolvePointAtHour(vm.hourly || [], targetHr);
     if (bestPt && !bestPt.past && !bestPt.closed) {
       const saveMin = Math.round((curS - bestPt.durationS) / 60);
       if (activePt.closed || saveMin >= 5) {
@@ -459,6 +463,19 @@ export function renderWhySheetContent({ titleEl, subEl, bodyEl, vm, activePt, on
   const missNote = buildPastMissExplanation(vm, activePt);
   if (missNote) {
     sections.push(`<div class="ds-note-box ds-miss-note">${esc(missNote)}</div>`);
+  } else if (vm.dir === 'wb' && activePt && !activePt.past && !activePt.closed && vm.resort?.liftOpen) {
+    const openParts = vm.resort.liftOpen.split(':').map(Number);
+    const openHr = Number.isFinite(openParts[0]) ? openParts[0] + (Number(openParts[1]) || 0) / 60 : null;
+    const p2l = Number(vm.resort.parkToLiftMin) || 0;
+    if (openHr !== null && p2l > 0) {
+      const openFmt = formatHourParts(openHr);
+      const arrHr = activePt.hour + activePt.durationS / 3600;
+      const onLiftFmt = formatHourParts(arrHr + p2l / 60);
+      const accessTxt = p2l <= 20 ? `~${p2l}m park to lift` : `~${p2l}m park & walk/shuttle`;
+      sections.push(
+        `<div class="ds-note-box">First chair ${esc(openFmt.main)} ${esc(openFmt.ampm)} · ${esc(accessTxt)} · at lift ~${esc(onLiftFmt.main)} ${esc(onLiftFmt.ampm)}</div>`,
+      );
+    }
   }
 
   const allPills = extractRoadPills(vm, activePt);

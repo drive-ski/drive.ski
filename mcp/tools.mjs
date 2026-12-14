@@ -11,7 +11,9 @@ import {
   buildDayOptions,
   buildTripViewModel,
   formatDecimalClock,
+  resolveDefaultActiveHour,
   resolveFeedFreshness,
+  resolvePointAtHour,
   resolveReliabilityTier,
   solveArriveBy,
 } from '../js/view_model.js';
@@ -292,6 +294,8 @@ async function executeSkiDeparture(safeArgs, { baseUrl, fetchImpl, timeoutMs, no
   if (!vm) throw new Error(`Unable to build departure model for ${slug}`);
 
   const hourlyList = Array.isArray(vm.hourly) ? vm.hourly : [];
+  const optHour = resolveDefaultActiveHour(vm);
+  const optPt = Number.isFinite(optHour) ? resolvePointAtHour(hourlyList, optHour) : null;
   const bestPt = vm.bestHour !== null ? hourlyList.find((h) => h.hour === vm.bestHour) || null : null;
   const freshness = resolveFeedFreshness({ generatedAtUtc: vm.generatedAtUtc, localTime: vm.localTime, nowMs });
   const arriveByRecommendation =
@@ -324,6 +328,7 @@ async function executeSkiDeparture(safeArgs, { baseUrl, fetchImpl, timeoutMs, no
       escape_note: vm.resort.escapeNote || '',
       lift_open: vm.resort.liftOpen || '',
       lift_close: vm.resort.liftClose || '',
+      park_to_lift_min: Number.isFinite(vm.resort.parkToLiftMin) ? vm.resort.parkToLiftMin : null,
       has_evening_town: Boolean(vm.resort.hasEveningTown),
     },
     date: vm.date?.date ?? null,
@@ -339,6 +344,10 @@ async function executeSkiDeparture(safeArgs, { baseUrl, fetchImpl, timeoutMs, no
     best_hour: Number.isFinite(vm.bestHour) ? Math.round(vm.bestHour) : null,
     best_duration_s: Number.isFinite(bestPt?.durationS) ? Math.round(bestPt.durationS) : null,
     best_duration_human: bestPt?.durationHuman || null,
+    optimal_depart_hour: Number.isFinite(optHour) ? optHour : null,
+    optimal_depart_local: Number.isFinite(optHour) ? formatDecimalClock(optHour) : null,
+    optimal_duration_s: Number.isFinite(optPt?.durationS) ? Math.round(optPt.durationS) : null,
+    optimal_duration_human: optPt?.durationHuman || null,
     recommended_route: vm.recommendedRoute || '',
     alt_route: vm.altRoute || null,
     alt_delta_min: Number.isFinite(vm.altDeltaMin) ? Math.round(vm.altDeltaMin) : null,

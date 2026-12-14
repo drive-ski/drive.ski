@@ -38,37 +38,52 @@ function pointColor(pt) {
   return { stroke: '#0f766e', fill: '#10b981', op: '0.22' };
 }
 
-function buildSmoothCurvePath(pts, yTop, yBot) {
-  if (pts.length === 0) return '';
-  if (pts.length === 1) return `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
-  const clampY = (y) => Math.max(yTop - 2, Math.min(yBot + 2, y));
-  let d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
-  for (let i = 0; i < pts.length - 1; i += 1) {
-    const p0 = pts[Math.max(0, i - 1)];
-    const p1 = pts[i];
-    const p2 = pts[i + 1];
-    const p3 = pts[Math.min(pts.length - 1, i + 2)];
-    const t = 0.22;
-    const cp1x = p1.x + (p2.x - p0.x) * t;
-    const cp1y = clampY(p1.y + (p2.y - p0.y) * t);
-    const cp2x = p2.x - (p3.x - p1.x) * t;
-    const cp2y = clampY(p2.y - (p3.y - p1.y) * t);
-    d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
-  }
-  return d;
-}
-
-function buildSegmentPath(pts, idx, yTop, yBot) {
+function segmentControlPoints(pts, idx, yTop, yBot) {
   const clampY = (y) => Math.max(yTop - 2, Math.min(yBot + 2, y));
   const p0 = pts[Math.max(0, idx - 1)];
   const p1 = pts[idx];
   const p2 = pts[idx + 1];
   const p3 = pts[Math.min(pts.length - 1, idx + 2)];
   const t = 0.22;
-  const cp1x = p1.x + (p2.x - p0.x) * t;
-  const cp1y = clampY(p1.y + (p2.y - p0.y) * t);
-  const cp2x = p2.x - (p3.x - p1.x) * t;
-  const cp2y = clampY(p2.y - (p3.y - p1.y) * t);
+  return {
+    p1,
+    p2,
+    cp1x: p1.x + (p2.x - p0.x) * t,
+    cp1y: clampY(p1.y + (p2.y - p0.y) * t),
+    cp2x: p2.x - (p3.x - p1.x) * t,
+    cp2y: clampY(p2.y - (p3.y - p1.y) * t),
+  };
+}
+
+function evalSmoothCurveY(pts, idx, targetX, yTop, yBot) {
+  const { p1, p2, cp1x, cp1y, cp2x, cp2y } = segmentControlPoints(pts, idx, yTop, yBot);
+  const bez = (u, a, b, c, d) => {
+    const m = 1 - u;
+    return m * m * m * a + 3 * m * m * u * b + 3 * m * u * u * c + u * u * u * d;
+  };
+  let lo = 0;
+  let hi = 1;
+  for (let k = 0; k < 16; k += 1) {
+    const mid = (lo + hi) / 2;
+    if (bez(mid, p1.x, cp1x, cp2x, p2.x) < targetX) lo = mid;
+    else hi = mid;
+  }
+  return bez((lo + hi) / 2, p1.y, cp1y, cp2y, p2.y);
+}
+
+function buildSmoothCurvePath(pts, yTop, yBot) {
+  if (pts.length === 0) return '';
+  if (pts.length === 1) return `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+  let d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+  for (let i = 0; i < pts.length - 1; i += 1) {
+    const { p2, cp1x, cp1y, cp2x, cp2y } = segmentControlPoints(pts, i, yTop, yBot);
+    d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+  }
+  return d;
+}
+
+function buildSegmentPath(pts, idx, yTop, yBot) {
+  const { p1, p2, cp1x, cp1y, cp2x, cp2y } = segmentControlPoints(pts, idx, yTop, yBot);
   return `M ${p1.x.toFixed(1)} ${p1.y.toFixed(1)} C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
 }
 
@@ -222,6 +237,36 @@ function buildGoldenWindowsMarkup({ goldenWindows, pts, padX, W, goldTopY, yBase
   };
 }
 
+function resolveCurveSelection(pts, activePt, yTop = null, yBot = null) {
+  if (!activePt || !Number.isFinite(activePt.hour) || pts.length === 0) return null;
+  const exact = pts.find((p) => Math.abs(p.hour - activePt.hour) < 1e-6);
+  if (exact) return exact;
+  const loHr = Math.floor(activePt.hour);
+  const loIdx = pts.findIndex((p) => p.hour === loHr);
+  const a = loIdx >= 0 ? pts[loIdx] : null;
+  const b = loIdx >= 0 && loIdx + 1 < pts.length && pts[loIdx + 1].hour === loHr + 1 ? pts[loIdx + 1] : null;
+  if (a && b && !a.past && !b.past && !a.closed && !b.closed) {
+    const f = activePt.hour - loHr;
+    const lerp = (u, v) => (u !== null && v !== null ? u + (v - u) * f : null);
+    const targetX = a.x + (b.x - a.x) * f;
+    const curveY = Number.isFinite(yTop) && Number.isFinite(yBot)
+      ? evalSmoothCurveY(pts, loIdx, targetX, yTop, yBot)
+      : a.y + (b.y - a.y) * f;
+    return {
+      ...(f < 0.5 ? a : b),
+      ...activePt,
+      x: targetX,
+      y: curveY,
+      actY: null,
+      s1LoY: lerp(a.s1LoY, b.s1LoY),
+      s1HiY: lerp(a.s1HiY, b.s1HiY),
+      s2LoY: lerp(a.s2LoY, b.s2LoY),
+      s2HiY: lerp(a.s2HiY, b.s2HiY),
+    };
+  }
+  return pts.reduce((best, cur) => (Math.abs(cur.hour - activePt.hour) < Math.abs(best.hour - activePt.hour) ? cur : best));
+}
+
 export function buildWaveCurveSvg({ vm, activePt, isScrubbed }) {
   const rawHourly = vm?.hourly || [];
   if (rawHourly.length === 0) {
@@ -306,7 +351,7 @@ export function buildWaveCurveSvg({ vm, activePt, isScrubbed }) {
     .map((p) => `<stop offset="${(p.frac * 100).toFixed(1)}%" stop-color="${pointColor(p).stroke}"/>`)
     .join('');
 
-  const selPt = activePt ? pts.find((p) => p.hour === activePt.hour) : null;
+  const selPt = resolveCurveSelection(pts, activePt, yTop, yBot);
   const selIsPastObs = Boolean(hasObserved && selPt && selPt.past && selPt.actY !== null);
   const obsPts = pts.filter((p) => p.past && p.actY !== null);
 
@@ -560,13 +605,13 @@ export function renderWaveCurve({ host, axis, vm, activePt, isScrubbed, onSelect
   }
 
   host.innerHTML = svg;
-  const selPt = activePt ? pts.find((p) => p.hour === activePt.hour) : null;
+  const selPt = resolveCurveSelection(pts, activePt);
 
   const goldenWins = Array.isArray(vm?.goldenWindows) ? vm.goldenWindows : [];
 
   axis.innerHTML = pts
     .map((p) => {
-      const isOn = selPt && p.hour === selPt.hour;
+      const isOn = Boolean(selPt && Math.abs(p.hour - selPt.hour) < 1e-6);
       const hitGolden = !p.past && !p.closed
         ? goldenWins.find((w) => p.hour >= w.startHr - 0.15 && p.hour <= w.endHr + 0.15) || null
         : null;
@@ -606,7 +651,7 @@ export function renderWaveCurve({ host, axis, vm, activePt, isScrubbed, onSelect
   return pts;
 }
 
-export function attachCurveScrub(host, getPoints, onSelectHour) {
+export function attachCurveScrub(host, getPoints, onSelectHour, getMinDepartHour = null) {
   if (!host) return;
   let dragging = false;
 
@@ -616,6 +661,24 @@ export function attachCurveScrub(host, getPoints, onSelectHour) {
     const rect = host.getBoundingClientRect();
     if (!rect.width) return;
     const svgX = ((clientX - rect.left) / rect.width) * 412;
+    const first = pts[0];
+    const last = pts[pts.length - 1];
+    if (pts.length >= 2 && last.x > first.x) {
+      const clampedX = Math.max(first.x, Math.min(last.x, svgX));
+      const rawHr = first.hour + ((clampedX - first.x) / (last.x - first.x)) * (last.hour - first.hour);
+      const loHr = Math.floor(rawHr);
+      const a = pts.find((p) => p.hour === loHr);
+      const b = pts.find((p) => p.hour === loHr + 1);
+      if (a && b && !a.past && !b.past && !a.closed && !b.closed) {
+        let qHr = Math.round(rawHr * 4) / 4;
+        const minDep = typeof getMinDepartHour === 'function' ? getMinDepartHour() : null;
+        if (Number.isFinite(minDep) && qHr < minDep - 1e-6) {
+          qHr = Math.min(b.hour, minDep);
+        }
+        onSelectHour(qHr);
+        return;
+      }
+    }
     let nearest = pts[0];
     let bestD = Infinity;
     for (const pt of pts) {

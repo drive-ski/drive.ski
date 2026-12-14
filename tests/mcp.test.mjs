@@ -500,6 +500,17 @@ test('stdio MCP server handles 2025-06-18 negotiation, tools/list, and all 5 too
     assert.equal(depZip.origin.zone_geohash, '9xj5sk');
     assert.equal(depZip.recommended_route, 'US-6 Clear Creek');
     assert.equal(depZip.short_url, 'https://drive.ski/?to=breck&dir=wb&at=9xj5sk&utm_source=mcp');
+    const depZipBestSlot = depZip.hourly.find((h) => h.hour === depZip.best_hour);
+    assert.equal(depZip.best_duration_s, depZipBestSlot.duration_s, 'best_duration_s must match whole-hour best_hour slot');
+    assert.equal(depZip.best_duration_human, depZipBestSlot.duration_human);
+    assert.ok(
+      Number.isFinite(depZip.optimal_depart_hour) &&
+        Math.abs(depZip.optimal_depart_hour * 4 - Math.round(depZip.optimal_depart_hour * 4)) < 1e-6,
+      'optimal_depart_hour must be on a :15 grid',
+    );
+    assert.equal(typeof depZip.optimal_depart_local, 'string');
+    assert.ok(Number.isInteger(depZip.optimal_duration_s) && depZip.optimal_duration_s > 0);
+    assert.equal(typeof depZip.optimal_duration_human, 'string');
     assert.deepEqual(depZip.resort.passes, ['epic']);
     assert.equal(depZip.resort.pass_season, '2026-27');
     assert.match(depZip.traction_law_summary, /Code 15/);

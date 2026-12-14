@@ -28,6 +28,7 @@ import {
   resolveDetourNotice,
   resolveFeedFreshness,
   resolveHourAlert,
+  resolvePointAtHour,
 } from './view_model.js';
 import { attachCurveScrub, renderWaveCurve } from './curve.js';
 import {
@@ -103,7 +104,7 @@ const state = {
 function buildTripProps(m, vm, activePt = null) {
   if (!vm || !m) return {};
   const defHr = resolveDefaultActiveHour(vm);
-  const pt = activePt || (defHr !== null ? vm.hourly.find((h) => h.hour === defHr) : vm.hourly[0]) || null;
+  const pt = activePt || (defHr !== null ? resolvePointAtHour(vm.hourly, defHr) : vm.hourly[0]) || null;
   return m.buildTripEventProps({
     vm, activePt: pt, feeders: state.feeders, resortFeed: state.resortCache.get(state.resort),
     fallbackResort: state.resort, fallbackDir: state.dir, fallbackGeohash: state.geohash,
@@ -489,14 +490,14 @@ function selectHour(hr) {
     state.scrubTimer = setTimeout(() => {
       if (!state.vm) return;
       const curVm = state.vm;
-      const scrubbedPt = curVm.hourly.find((h) => h.hour === hr);
+      const scrubbedPt = resolvePointAtHour(curVm.hourly, hr);
       if (!scrubbedPt) return;
       analyticsBridge.defer((m) => {
         const baseProps = buildTripProps(m, curVm, scrubbedPt);
         m.analytics.track('curve_scrubbed', {
           ...baseProps,
-          scrub_hour: hr,
-          hour_offset: Number.isFinite(curVm.bestHour) ? hr - curVm.bestHour : null,
+          scrub_hour: Math.round(hr),
+          hour_offset: Number.isFinite(curVm.bestHour) ? Math.round((hr - curVm.bestHour) * 4) / 4 : null,
           scrub_duration_s: Number.isFinite(scrubbedPt.durationS) ? Math.round(scrubbedPt.durationS) : null,
           is_past_observed: Boolean(scrubbedPt.past && (Number.isFinite(scrubbedPt.actualS) || scrubbedPt.actualClosed)),
           scrub_confidence_pct: Number.isFinite(scrubbedPt.confidence) ? Math.round(scrubbedPt.confidence) : null,
@@ -527,7 +528,7 @@ function renderAll() {
 
   const activeHour = state.selectedHour !== null ? state.selectedHour : resolveDefaultActiveHour(vm);
   const activePt =
-    (activeHour !== null ? vm.hourly.find((h) => h.hour === activeHour) : null) ||
+    (activeHour !== null ? resolvePointAtHour(vm.hourly, activeHour) : null) ||
     (!vm.pastWindow ? vm.hourly[0] : null);
 
   renderMadlib(vm);
@@ -811,7 +812,12 @@ function wireControls() {
     getTripProps: (m) => buildTripProps(m, state.vm),
   });
 
-  attachCurveScrub(document.getElementById('ds-wave-host'), () => state.curvePoints, selectHour);
+  attachCurveScrub(
+    document.getElementById('ds-wave-host'),
+    () => state.curvePoints,
+    selectHour,
+    () => state.vm?.minDepartHr ?? null,
+  );
   wireOriginSearch();
 }
 
@@ -824,7 +830,7 @@ function schedulePostPaintHydration() {
 
 function getCurrentActivePoint(vm) {
   const hr = state.selectedHour !== null ? state.selectedHour : resolveDefaultActiveHour(vm);
-  return (hr !== null ? vm.hourly.find((h) => h.hour === hr) : null) || (!vm.pastWindow ? vm.hourly[0] : null);
+  return (hr !== null ? resolvePointAtHour(vm.hourly, hr) : null) || (!vm.pastWindow ? vm.hourly[0] : null);
 }
 
 async function init() {

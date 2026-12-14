@@ -35,9 +35,12 @@ import {
   resolveDefaultActiveHour,
   resolveDefaultDate,
   resolveDetourNotice,
+  resolveEffectiveLiftTiming,
   resolveFeedFreshness,
   resolveHourAlert,
+  resolveMinDepartHour,
   resolveOriginZone,
+  resolvePointAtHour,
   shortRouteLabel,
 } from '../js/view_model.js';
 import { looksLikeStreetQuery, searchLocalPlaces } from '../js/places_search.js';
@@ -50,7 +53,7 @@ import {
   formatRoadCondition,
   renderWhySheetContent,
 } from '../js/why_sheet.js';
-import { buildWaveCurveSvg, renderWaveCurve } from '../js/curve.js';
+import { attachCurveScrub, buildWaveCurveSvg, renderWaveCurve } from '../js/curve.js';
 import { buildReceiptsSupplements, renderReceiptsSupplementsHtml } from '../js/sheets/receipts_supplements.js';
 import {
   buildErrorHistogramBins,
@@ -388,6 +391,8 @@ test('formatting helpers obey XhYm and short route rules', () => {
   assert.equal(formatDurationHuman(7200), '2h00m');
   assert.equal(formatDurationHuman(2880), '48m');
   assert.deepEqual(formatHourParts(5), { main: '5:00', ampm: 'AM', short: '5a' });
+  assert.deepEqual(formatHourParts(6.25), { main: '6:15', ampm: 'AM', short: '6:15a' });
+  assert.deepEqual(formatHourParts(7.5), { main: '7:30', ampm: 'AM', short: '7:30a' });
   assert.deepEqual(formatHourParts(16), { main: '4:00', ampm: 'PM', short: '4p' });
   assert.equal(shortRouteLabel('US-6 Clear Creek'), 'US-6');
   assert.equal(shortRouteLabel('I-70 Floyd Hill'), 'I-70');
@@ -1792,11 +1797,154 @@ test('golden windows balance slope time vs road delay across unimodal, bimodal, 
   assert.equal(wpEbWins.length, 1);
   assert.ok(wpEbWins[0].startHr >= 18.0);
 
-  // 5. Close resort (Eldora 45m) vs far destination drive (3h30m)
-  const eldoraWb = [5, 6, 7, 8, 9, 10, 11].map((h) => mkHr(h, 45, 0));
-  const eldoraWins = computeGoldenWindows(eldoraWb, { dir: 'wb', liftOpen: '08:30', liftClose: '16:00', hasEveningTown: false });
+  // 5. Local day-area hill (Eldora 46m, 9:00 AM weekday / 15m park-to-lift) vs destination mega-resort (Vail 1h45m, 8:30 AM / 30m park-to-lift)
+  const eldoraWb = [5, 6, 7, 8, 9, 10, 11].map((h) => mkHr(h, 46, 1));
+  const eldoraWkday = resolveEffectiveLiftTiming({
+    liftOpen: '09:00', liftOpenWeekend: '08:30', parkToLiftMin: 15, parkToLiftWeekendMin: 25,
+    resortType: 'day_area', dayKind: 'weekday',
+  });
+  const eldoraWins = computeGoldenWindows(eldoraWb, {
+    dir: 'wb', liftOpen: eldoraWkday.liftOpen, liftClose: '16:00', hasEveningTown: false, parkToLiftMin: eldoraWkday.parkToLiftMin,
+  });
   assert.equal(eldoraWins.length, 1);
-  assert.ok(eldoraWins[0].startHr >= 6.25 && eldoraWins[0].endHr <= 7.75);
+  assert.equal(eldoraWins[0].peakHr, 8.0, `Boulder->Eldora weekday 46m drive must target 8:00 AM for 9:00 AM lift open, got ${eldoraWins[0].peakHr}`);
+  assert.ok(eldoraWins[0].startHr >= 7.25 && eldoraWins[0].endHr <= 8.25);
+  assert.equal(
+    resolveDefaultActiveHour({ hourly: eldoraWb, bestHour: 8, pastWindow: false, goldenWindows: eldoraWins }),
+    8.0,
+  );
+
+  // Weekend Eldora (8:30 AM open, 25m park-to-lift) shifts earlier to 7:15 AM (:15 increment!)
+  const eldoraWknd = resolveEffectiveLiftTiming({
+    liftOpen: '09:00', liftOpenWeekend: '08:30', parkToLiftMin: 15, parkToLiftWeekendMin: 25,
+    resortType: 'day_area', dayKind: 'weekend',
+  });
+  const eldoraWkndWins = computeGoldenWindows(eldoraWb, {
+    dir: 'wb', liftOpen: eldoraWknd.liftOpen, liftClose: '16:00', hasEveningTown: false, parkToLiftMin: eldoraWknd.parkToLiftMin,
+  });
+  assert.equal(eldoraWkndWins[0].peakHr, 7.25, `Boulder->Eldora weekend must pin to 7:15 AM, got ${eldoraWkndWins[0].peakHr}`);
+  assert.equal(
+    resolveDefaultActiveHour({ hourly: eldoraWb, bestHour: 7, pastWindow: false, goldenWindows: eldoraWkndWins }),
+    7.25,
+  );
+
+  // Destination resort (Denver->Vail 1h45m flat, 8:30 AM open, 30m garage+village walk) pins to 6:15 AM (:15 increment!)
+  const vailFlatWb = [5, 6, 7, 8, 9, 10, 11].map((h) => mkHr(h, 105, 0));
+  const vailFlatWins = computeGoldenWindows(vailFlatWb, {
+    dir: 'wb', liftOpen: '08:30', liftClose: '15:30', hasEveningTown: true, parkToLiftMin: 30,
+  });
+  assert.equal(vailFlatWins[0].peakHr, 6.25, `Denver->Vail 1h45m + 30m walk must pin to 6:15 AM, got ${vailFlatWins[0].peakHr}`);
+  const qPt = resolvePointAtHour(vailFlatWb, 6.25);
+  assert.equal(qPt.hour, 6.25);
+  assert.equal(qPt.label, '6:15 AM');
+  const qSvg = buildWaveCurveSvg({
+    vm: { hourly: vailFlatWb, goldenWindows: vailFlatWins, confidencePct: 75, date: { horizonDays: 1 }, resort: { dataQuality: 'high' } },
+    activePt: qPt,
+    isScrubbed: false,
+  });
+  assert.ok(qSvg.svg.includes('r="6.8"'), 'Quarter-hour optimal point must render active marker dot on SVG curve');
+
+  // Curved :15 marker dot must evaluate along the smooth cubic Bezier, not a straight chord
+  const bentWb = [
+    mkHr(5, 60, 0),
+    mkHr(6, 60, 0),
+    mkHr(7, 110, 45),
+    mkHr(8, 110, 45),
+    mkHr(9, 60, 0),
+  ];
+  const bentMidPt = resolvePointAtHour(bentWb, 6.25);
+  const bentSvg = buildWaveCurveSvg({
+    vm: { hourly: bentWb, goldenWindows: [], confidencePct: 75, date: { horizonDays: 1 }, resort: { dataQuality: 'high' } },
+    activePt: bentMidPt,
+    isScrubbed: true,
+  });
+  const dotMatch = bentSvg.svg.match(/<circle cx="([\d.]+)" cy="([\d.]+)" r="6\.8"/);
+  assert.ok(dotMatch, 'Bent curve :15 marker dot must render');
+  const linearY = bentSvg.pts[1].y + (bentSvg.pts[2].y - bentSvg.pts[1].y) * 0.25;
+  assert.ok(
+    Math.abs(Number(dotMatch[2]) - linearY) > 0.5,
+    `Curved :15 marker cy=${dotMatch[2]} should follow smooth cubic Bezier rather than straight chord y=${linearY.toFixed(1)}`,
+  );
+
+  // Today at 7:40 AM must NEVER recommend or scrub to a past :15 (7:15 AM / 7:30 AM) -> clamps to >= 7:45 AM
+  const todayMinDep = resolveMinDepartHour('2026-12-14 07:40 MST', { date: '2026-12-14', key: 'today', horizonDays: 0 });
+  assert.equal(todayMinDep, 7.75);
+  assert.equal(
+    resolveMinDepartHour('2026-12-14 07:40 MST', { date: '2026-12-15', key: 'tomorrow', horizonDays: 1 }),
+    null,
+  );
+  const eldoraToday740 = eldoraWb.map((h) => ({ ...h, past: h.hour < 7 }));
+  const eldoraTodayWins = computeGoldenWindows(eldoraToday740, {
+    dir: 'wb',
+    liftOpen: eldoraWknd.liftOpen,
+    liftClose: '16:00',
+    hasEveningTown: false,
+    parkToLiftMin: eldoraWknd.parkToLiftMin,
+    minDepartHr: todayMinDep,
+  });
+  assert.ok(eldoraTodayWins.length === 1 && eldoraTodayWins[0].startHr >= 7.75 && eldoraTodayWins[0].peakHr >= 7.75);
+  const todayDefaultHr = resolveDefaultActiveHour({
+    hourly: eldoraToday740,
+    bestHour: 7,
+    pastWindow: false,
+    localTime: '2026-12-14 07:40 MST',
+    date: { date: '2026-12-14', key: 'today', horizonDays: 0 },
+    minDepartHr: todayMinDep,
+    goldenWindows: eldoraTodayWins,
+  });
+  assert.equal(todayDefaultHr, 7.75, `Today at 7:40 AM must recommend 7:45 AM (7.75), never 7:15/7:30, got ${todayDefaultHr}`);
+  // Even if goldenWindows were precomputed without minDepartHr (e.g. peakHr=7.25), resolveDefaultActiveHour still clamps >= 7.75
+  assert.equal(
+    resolveDefaultActiveHour({
+      hourly: eldoraToday740,
+      bestHour: 7,
+      pastWindow: false,
+      localTime: '2026-12-14 07:40 MST',
+      date: { date: '2026-12-14', key: 'today', horizonDays: 0 },
+      goldenWindows: [{ kind: 'golden', label: 'Golden', startHr: 7.0, endHr: 8.0, peakHr: 7.25 }],
+    }),
+    7.75,
+  );
+
+  // Curve scrub on Today at 7:40 AM clamps 7:15 drag forward to 7:45 AM while preserving 8:15 drag
+  const scrubListeners = {};
+  const scrubHost = {
+    getBoundingClientRect: () => ({ left: 0, width: 412 }),
+    addEventListener: (ev, fn) => { scrubListeners[ev] = fn; },
+    setPointerCapture: () => {},
+  };
+  const scrubPicks = [];
+  const todayCurvePts = buildWaveCurveSvg({
+    vm: { hourly: eldoraToday740, goldenWindows: eldoraTodayWins, confidencePct: 75, date: { horizonDays: 0 }, resort: { dataQuality: 'high' } },
+    activePt: resolvePointAtHour(eldoraToday740, 7.75),
+    isScrubbed: false,
+  }).pts;
+  attachCurveScrub(scrubHost, () => todayCurvePts, (hr) => scrubPicks.push(hr), () => todayMinDep);
+  const pt7 = todayCurvePts.find((p) => p.hour === 7);
+  const pt8 = todayCurvePts.find((p) => p.hour === 8);
+  const pt9 = todayCurvePts.find((p) => p.hour === 9);
+  scrubListeners.pointerdown({ pointerId: 1, clientX: pt7.x + (pt8.x - pt7.x) * 0.25 });
+  scrubListeners.pointermove({ pointerId: 1, clientX: pt8.x + (pt9.x - pt8.x) * 0.25 });
+  scrubListeners.pointerup({});
+  assert.deepEqual(scrubPicks, [7.75, 8.25], `Scrubbing 7:15 on Today@7:40 must clamp to 7:45 (7.75); got ${JSON.stringify(scrubPicks)}`);
+
+  // EB return :15 optimal departure and point interpolation
+  const ebSmooth = [
+    mkHr(12, 80, 2),
+    mkHr(13, 82, 4),
+    mkHr(14, 86, 8),
+    mkHr(15, 90, 12),
+    mkHr(16, 86, 8),
+    mkHr(17, 80, 2),
+    mkHr(18, 78, 0),
+  ];
+  const ebSmoothWins = computeGoldenWindows(ebSmooth, { dir: 'eb', liftOpen: '08:30', liftClose: '15:45', hasEveningTown: true });
+  const ebOptHr = resolveDefaultActiveHour({ hourly: ebSmooth, bestHour: 16, pastWindow: false, goldenWindows: ebSmoothWins });
+  assert.ok(Number.isFinite(ebOptHr) && Math.abs(ebOptHr * 4 - Math.round(ebOptHr * 4)) < 1e-6, `EB optimal departure must be on :15 grid, got ${ebOptHr}`);
+  const ebQuarterPt = resolvePointAtHour(ebSmooth, 15.75);
+  assert.equal(ebQuarterPt.hour, 15.75);
+  assert.equal(ebQuarterPt.label, '3:45 PM');
+  assert.equal(ebQuarterPt.durationS, 5220);
 
   const farDriveWb = [
     mkHr(5, 211, 19),

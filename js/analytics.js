@@ -511,7 +511,7 @@ export function buildTripEventProps({ vm, activePt = null, feeders = null, resor
   if (!vm) return {};
   const bestPt = vm.bestHour !== null ? vm.hourly.find((h) => h.hour === vm.bestHour) : vm.hourly[0];
   const pt = activePt || bestPt || null;
-  const activeHour = pt && Number.isFinite(pt.hour) ? pt.hour : null;
+  const activeHour = pt && Number.isFinite(pt.hour) ? Math.round(pt.hour) : null;
   const lead = computeLeadMetrics(vm.date?.date, vm.bestHour ?? activeHour ?? (vm.dir === 'eb' ? 15 : 7), nowMs);
   const genMs = resortFeed?.generated_at_utc ? Date.parse(resortFeed.generated_at_utc) : NaN;
   const feedAgeS = Number.isFinite(genMs) ? Math.max(0, Math.round((nowMs - genMs) / 1000)) : null;

@@ -182,6 +182,10 @@
           "best_hour",
           "best_duration_s",
           "best_duration_human",
+          "optimal_depart_hour",
+          "optimal_depart_local",
+          "optimal_duration_s",
+          "optimal_duration_human",
           "recommended_route",
           "alt_route",
           "alt_delta_min",
@@ -235,6 +239,7 @@
               "escape_note",
               "lift_open",
               "lift_close",
+              "park_to_lift_min",
               "has_evening_town"
             ],
             "properties": {
@@ -250,6 +255,7 @@
               "escape_note": { "type": "string" },
               "lift_open": { "type": "string" },
               "lift_close": { "type": "string" },
+              "park_to_lift_min": { "type": ["integer", "null"] },
               "has_evening_town": { "type": "boolean" }
             }
           },
@@ -266,6 +272,10 @@
           "best_hour": { "type": ["integer", "null"] },
           "best_duration_s": { "type": ["integer", "null"] },
           "best_duration_human": { "type": ["string", "null"] },
+          "optimal_depart_hour": { "type": ["number", "null"] },
+          "optimal_depart_local": { "type": ["string", "null"] },
+          "optimal_duration_s": { "type": ["integer", "null"] },
+          "optimal_duration_human": { "type": ["string", "null"] },
           "recommended_route": { "type": "string" },
           "alt_route": { "type": ["string", "null"] },
           "alt_delta_min": { "type": ["integer", "null"] },
