@@ -485,6 +485,31 @@ function lerpOpt(a, b, f) {
   return Number.isFinite(a) && Number.isFinite(b) ? Math.round(a + (b - a) * f) : null;
 }
 
+function interpolateCandidates(aCands, bCands, f, fallback) {
+  if (!Array.isArray(aCands) || aCands.length === 0 || !Array.isArray(bCands) || bCands.length === 0) {
+    return fallback;
+  }
+  const bMap = new Map(bCands.map((c) => [c.gateway || c.route, c]));
+  const merged = aCands.map((ca) => {
+    const cb = bMap.get(ca.gateway || ca.route);
+    if (!cb || ca.closed || cb.closed || !Number.isFinite(ca.totalS) || !Number.isFinite(cb.totalS)) {
+      return f < 0.5 ? ca : (cb || ca);
+    }
+    const totalS = Math.round(ca.totalS + (cb.totalS - ca.totalS) * f);
+    const delayMin = Math.round((Number(ca.delayMin) || 0) + ((Number(cb.delayMin) || 0) - (Number(ca.delayMin) || 0)) * f);
+    return { ...(f < 0.5 ? ca : cb), totalS, durationHuman: formatDurationHuman(totalS), delayMin };
+  });
+  const open = merged.filter((c) => !c.closed).sort((x, y) => x.totalS - y.totalS);
+  const closed = merged.filter((c) => c.closed);
+  const ranked = [...open, ...closed];
+  if (ranked.length === 0) return fallback;
+  const winMin = Math.max(1, Math.round(ranked[0].totalS / 60));
+  return ranked.map((c, idx) => ({
+    ...c,
+    deltaMin: idx === 0 ? 0 : Math.max(0, Math.round(c.totalS / 60) - winMin),
+  }));
+}
+
 /**
  * Resolve an hourly entry at an exact integer hour or a smooth :15 increment
  * interpolated between two adjacent open, non-past hourly points.
@@ -502,6 +527,7 @@ export function resolvePointAtHour(hourly, hour) {
   if (a && b && !a.past && !b.past && !a.closed && !b.closed) {
     const f = qHr - loHr;
     const base = f < 0.5 ? a : b;
+    const candidates = interpolateCandidates(a.candidates, b.candidates, f, base.candidates);
     const durS = Math.round(a.durationS + (b.durationS - a.durationS) * f);
     const cfA = Number.isFinite(a.curveForecastS) ? a.curveForecastS : a.durationS;
     const cfB = Number.isFinite(b.curveForecastS) ? b.curveForecastS : b.durationS;
@@ -519,6 +545,7 @@ export function resolvePointAtHour(hourly, hour) {
       curveForecastS,
       durationHuman: formatDurationHuman(durS),
       delayMin,
+      candidates,
       loS: lerpOpt(a.loS, b.loS, f) ?? base.loS,
       hiS: lerpOpt(a.hiS, b.hiS, f) ?? base.hiS,
       s1LoS: lerpOpt(a.s1LoS, b.s1LoS, f),

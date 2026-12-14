@@ -1946,6 +1946,29 @@ test('golden windows balance slope time vs road delay across unimodal, bimodal, 
   assert.equal(ebQuarterPt.label, '3:45 PM');
   assert.equal(ebQuarterPt.durationS, 5220);
 
+  // Quarter-hour point interpolation must keep Why-sheet route candidate durations aligned with hero durationS
+  const breckPair = [
+    {
+      ...mkHr(6, 98, 6),
+      candidates: [
+        { gateway: 'g_i70', route: 'I-70 Floyd Hill', totalS: 5880, durationHuman: '1h38m', delayMin: 6, closed: false, deltaMin: 0 },
+        { gateway: 'g_us6', route: 'US-6 Clear Creek', totalS: 6120, durationHuman: '1h42m', delayMin: 6, closed: false, deltaMin: 4 },
+      ],
+    },
+    {
+      ...mkHr(7, 94, 2),
+      candidates: [
+        { gateway: 'g_i70', route: 'I-70 Floyd Hill', totalS: 5640, durationHuman: '1h34m', delayMin: 2, closed: false, deltaMin: 0 },
+        { gateway: 'g_us6', route: 'US-6 Clear Creek', totalS: 5880, durationHuman: '1h38m', delayMin: 2, closed: false, deltaMin: 4 },
+      ],
+    },
+  ];
+  const breck615 = resolvePointAtHour(breckPair, 6.25);
+  assert.equal(breck615.durationHuman, '1h37m');
+  assert.equal(breck615.candidates[0].durationHuman, '1h37m');
+  assert.equal(breck615.candidates[1].durationHuman, '1h41m');
+  assert.equal(breck615.candidates[1].deltaMin, 4);
+
   const farDriveWb = [
     mkHr(5, 211, 19),
     mkHr(6, 216, 24),
