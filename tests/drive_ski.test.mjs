@@ -2749,3 +2749,52 @@ test('crawlable static resort, corridor, MCP guide pages, llms-full.txt, and sit
   assert.match(llmsFull, /https:\/\/drive\.ski\/resorts\/arapahoe-basin\//);
   assert.equal(/\u2014|thomasset/i.test(llmsFull), false);
 });
+
+test('Claude plugin bundle in plugins/drive-ski satisfies directory validation, icon, remote MCP, and hygiene invariants', () => {
+  const pluginDir = path.join(ROOT, 'plugins/drive-ski');
+  const pluginJson = JSON.parse(fs.readFileSync(path.join(pluginDir, '.claude-plugin/plugin.json'), 'utf8'));
+  assert.equal(pluginJson.name, 'drive-ski');
+  assert.equal(pluginJson.icon, './.claude-plugin/icon.png');
+  assert.equal(pluginJson.homepage, 'https://drive.ski/mcp-server/');
+
+  const iconBuf = fs.readFileSync(path.join(pluginDir, '.claude-plugin/icon.png'));
+  assert.equal(iconBuf.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', 'icon.png must be a valid PNG');
+  const iconW = iconBuf.readUInt32BE(16);
+  const iconH = iconBuf.readUInt32BE(20);
+  assert.equal(iconW, iconH, 'icon.png must be square');
+  assert.ok(iconW >= 512 && iconW <= 2048, `icon.png width ${iconW} out of 512..2048 range`);
+  assert.ok(iconBuf.length < 2 * 1024 * 1024, 'icon.png must be under 2 MB');
+
+  const mcpCfg = JSON.parse(fs.readFileSync(path.join(pluginDir, '.mcp.json'), 'utf8'));
+  assert.deepEqual(mcpCfg.mcpServers['drive-ski'], {
+    type: 'http',
+    url: 'https://drive.ski/mcp',
+  });
+
+  const marketplace = JSON.parse(fs.readFileSync(path.join(ROOT, '.claude-plugin/marketplace.json'), 'utf8'));
+  assert.equal(marketplace.plugins[0].source, './plugins/drive-ski');
+
+  const textFiles = [
+    '.claude-plugin/plugin.json',
+    '.mcp.json',
+    'README.md',
+    'skills/colorado-ski-traffic/SKILL.md',
+    'commands/ski-drive.md',
+  ];
+  const forbidden = [
+    /\u2014/,
+    /&mdash;/i,
+    /thomasset/i,
+    /\bpoplar\b/i,
+    /\$[A-Z][A-Z0-9_]{2,}/,
+    /\b(curl|wget|npx|npm\s+install|pip\s+install|brew\s+install)\b/i,
+    /\bicon\.png\b.*\b(sh|bash|exec|run)\b/i,
+  ];
+  for (const rel of textFiles) {
+    const text = fs.readFileSync(path.join(pluginDir, rel), 'utf8');
+    assert.ok(Buffer.byteLength(text, 'utf8') < 16 * 1024, `${rel} exceeds 16 KB`);
+    for (const rx of forbidden) {
+      assert.equal(rx.test(text), false, `Forbidden pattern ${rx} matched in plugins/drive-ski/${rel}`);
+    }
+  }
+});

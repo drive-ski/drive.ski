@@ -1,0 +1,29 @@
+{
+  "name": "drive-ski",
+  "owner": {
+    "name": "Drive.Ski",
+    "email": "dan@drive.ski",
+    "url": "https://drive.ski"
+  },
+  "metadata": {
+    "description": "Live Colorado ski-corridor traffic, departure timing, and resort comparisons from Drive.Ski."
+  },
+  "plugins": [
+    {
+      "name": "drive-ski",
+      "source": "./plugins/drive-ski",
+      "description": "Live Colorado ski-corridor traffic, optimal departure windows, resort comparisons, and radar accuracy receipts across 9 Front Range resorts.",
+      "version": "2.1.0",
+      "homepage": "https://drive.ski/mcp-server/",
+      "repository": "https://github.com/drive-ski/drive.ski",
+      "license": "MIT",
+      "keywords": [
+        "colorado",
+        "ski",
+        "traffic",
+        "i-70",
+        "mcp"
+      ]
+    }
+  ]
+}

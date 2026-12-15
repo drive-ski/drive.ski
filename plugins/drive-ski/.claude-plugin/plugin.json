@@ -1,0 +1,30 @@
+{
+  "name": "drive-ski",
+  "displayName": "Drive.Ski",
+  "version": "2.1.0",
+  "description": "Live Colorado ski-corridor traffic, optimal departure windows, resort comparisons, and radar accuracy receipts across 9 Front Range resorts.",
+  "author": {
+    "name": "Drive.Ski",
+    "email": "dan@drive.ski",
+    "url": "https://drive.ski"
+  },
+  "homepage": "https://drive.ski/mcp-server/",
+  "repository": "https://github.com/drive-ski/drive.ski",
+  "license": "MIT",
+  "keywords": [
+    "colorado",
+    "ski",
+    "traffic",
+    "i-70",
+    "breckenridge",
+    "vail",
+    "copper",
+    "keystone",
+    "winter-park",
+    "arapahoe-basin",
+    "eldora",
+    "loveland",
+    "mcp"
+  ],
+  "icon": "./.claude-plugin/icon.png"
+}

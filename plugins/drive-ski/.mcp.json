@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "drive-ski": {
+      "type": "http",
+      "url": "https://drive.ski/mcp"
+    }
+  }
+}
