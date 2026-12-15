@@ -1,6 +1,6 @@
 ---
-description: Check live Colorado ski drive timing, optimal departure windows, or compare resorts via Drive.Ski
-argument-hint: [resort or "compare"] [from origin] [today|tomorrow] [arrive-by HH:MM]
+description: "Check live Colorado ski drive timing, optimal departure windows, or compare resorts via Drive.Ski"
+argument-hint: "[resort or compare] [from origin] [today or tomorrow] [arrive-by HH:MM]"
 ---
 
 Use the `drive-ski` MCP tools to answer the user's Colorado ski-drive request above.

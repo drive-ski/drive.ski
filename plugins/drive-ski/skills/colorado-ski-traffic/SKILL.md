@@ -1,6 +1,6 @@
 ---
-name: colorado-ski-traffic
-description: Live Colorado mountain corridor traffic, departure timing, arrive-by planning, multi-resort drive comparisons, and accuracy receipts for I-70, US-6, US-40, US-285, and CO-119 ski resorts using the Drive.Ski MCP server. Activate whenever the user asks when to leave for Colorado skiing, compares drive times across Front Range resorts, checks I-70 or mountain pass closures, or asks about ski traffic forecasts and accuracy.
+name: "colorado-ski-traffic"
+description: "Live Colorado mountain corridor traffic, departure timing, arrive-by planning, multi-resort drive comparisons, and accuracy receipts for I-70, US-6, US-40, US-285, and CO-119 ski resorts using the Drive.Ski MCP server. Activate whenever the user asks when to leave for Colorado skiing, compares drive times across Front Range resorts, checks I-70 or mountain pass closures, or asks about ski traffic forecasts and accuracy."
 ---
 
 # Colorado Ski Traffic & Departure Timing (Drive.Ski)

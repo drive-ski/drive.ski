@@ -9,6 +9,7 @@
     "url": "https://drive.ski"
   },
   "homepage": "https://drive.ski/mcp-server/",
+  "privacyPolicyUrl": "https://drive.ski/about.html",
   "repository": "https://github.com/drive-ski/drive.ski",
   "license": "MIT",
   "keywords": [

@@ -2756,6 +2756,7 @@ test('Claude plugin bundle in plugins/drive-ski satisfies directory validation, 
   assert.equal(pluginJson.name, 'drive-ski');
   assert.equal(pluginJson.icon, './.claude-plugin/icon.png');
   assert.equal(pluginJson.homepage, 'https://drive.ski/mcp-server/');
+  assert.equal(pluginJson.privacyPolicyUrl, 'https://drive.ski/about.html');
 
   const iconBuf = fs.readFileSync(path.join(pluginDir, '.claude-plugin/icon.png'));
   assert.equal(iconBuf.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', 'icon.png must be a valid PNG');
