@@ -2708,3 +2708,44 @@ test('instant-load critical path: inline critical CSS parity, modulepreload orde
   assert.match(indexSrc, /<!--email_off--><a href="mailto:dan@drive\.ski[^"]*">Feedback<\/a><!--\/email_off-->/);
   assert.match(aboutSrc, /<!--email_off--><a href="mailto:dan@drive\.ski[^"]*"[^>]*>dan@drive\.ski<\/a><!--\/email_off-->/);
 });
+
+test('crawlable static resort, corridor, MCP guide pages, llms-full.txt, and sitemap satisfy SEO, JSON-LD, and privacy invariants', () => {
+  const swSrc = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+  const ver = swSrc.match(/const ASSET_VERSION = '(\d+)';/)[1];
+  const crawlPages = [
+    'mcp-server/index.html',
+    'corridors/i-70/index.html',
+    'corridors/us-6/index.html',
+    'corridors/us-40/index.html',
+    'resorts/breckenridge/index.html',
+    'resorts/keystone/index.html',
+    'resorts/copper/index.html',
+    'resorts/vail/index.html',
+    'resorts/beaver-creek/index.html',
+    'resorts/arapahoe-basin/index.html',
+    'resorts/loveland/index.html',
+    'resorts/winter-park/index.html',
+    'resorts/eldora/index.html',
+  ];
+  const banned = [/\u2014/, /&mdash;/i, /thomasset/i, /\bpoplar\b/i, /open-meteo/i, /cotrip\.org/i, /\bRWIS\b/, /\bBPR\b/, /\bOTIS\b/, /\bcal_rev\b/];
+  const sitemap = fs.readFileSync(path.join(ROOT, 'sitemap.xml'), 'utf8');
+  for (const rel of crawlPages) {
+    const html = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    const urlPath = '/' + rel.replace(/index\.html$/, '');
+    assert.match(html, new RegExp(`<link rel="canonical" href="https://drive\\.ski${urlPath.replace(/\//g, '\\/')}"`), `${rel} canonical mismatch`);
+    assert.match(html, new RegExp(`styles/app\\.css\\?v=${ver}`), `${rel} CSS version mismatch`);
+    assert.match(html, /og-card\.png/, `${rel} missing OG card`);
+    assert.ok(sitemap.includes(`https://drive.ski${urlPath}`), `sitemap.xml missing ${urlPath}`);
+    const ldMatch = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+    assert.ok(ldMatch, `${rel} missing JSON-LD`);
+    const parsedLd = JSON.parse(ldMatch[1]);
+    assert.equal(parsedLd['@context'], 'https://schema.org');
+    for (const rx of banned) {
+      assert.equal(rx.test(html), false, `Forbidden pattern ${rx} matched in ${rel}`);
+    }
+  }
+  const llmsFull = fs.readFileSync(path.join(ROOT, 'llms-full.txt'), 'utf8');
+  assert.match(llmsFull, /https:\/\/drive\.ski\/mcp-server\//);
+  assert.match(llmsFull, /https:\/\/drive\.ski\/resorts\/arapahoe-basin\//);
+  assert.equal(/\u2014|thomasset/i.test(llmsFull), false);
+});

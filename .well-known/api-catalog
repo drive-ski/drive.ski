@@ -14,7 +14,15 @@
           "type": "text/html"
         },
         {
+          "href": "https://drive.ski/mcp-server/",
+          "type": "text/html"
+        },
+        {
           "href": "https://drive.ski/llms.txt",
+          "type": "text/markdown"
+        },
+        {
+          "href": "https://drive.ski/llms-full.txt",
           "type": "text/markdown"
         }
       ],

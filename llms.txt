@@ -33,6 +33,8 @@
    - Forecast verification scorecard: `https://drive.ski/api/v1/receipts.json`
 5. **Formal Schemas & Agent Specs:**
    - Installable Agent Skill: `https://drive.ski/SKILL.md`
+   - Dedicated MCP Server & API Guide: `https://drive.ski/mcp-server/`
+   - Expanded Single-Fetch Context: `https://drive.ski/llms-full.txt`
    - Human + Developer Agent Guide: `https://drive.ski/agents.html`
    - OpenAPI 3.1: `https://drive.ski/openapi.json`
    - A2A Agent Card: `https://drive.ski/.well-known/agent-card.json`

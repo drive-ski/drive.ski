@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#faf9f6" />
+  <meta name="description" content="Live Keystone (I-70) ski traffic, best Denver and Boulder departure times, traction and chain laws, lift schedule (09:00 open), and zero-auth JSON/MCP telemetry updated every 15 minutes." />
+  <title>Keystone Ski Traffic &amp; Best Departure Time | drive.ski</title>
+  <link rel="canonical" href="https://drive.ski/resorts/keystone/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="drive.ski" />
+  <meta property="og:locale" content="en_US" />
+  <meta property="og:url" content="https://drive.ski/resorts/keystone/" />
+  <meta property="og:title" content="Keystone Ski Traffic &amp; Best Departure Time | drive.ski" />
+  <meta property="og:description" content="Live Keystone (I-70) ski traffic, best Denver and Boulder departure times, traction and chain laws, lift schedule (09:00 open), and zero-auth JSON/MCP telemetry updated every 15 minutes." />
+  <meta property="og:image" content="https://drive.ski/icons/og-card.png" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="drive.ski Colorado ski corridor departure wave card powered by live CDOT radar speeds and NOAA/NWS forecasts." />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Keystone Ski Traffic &amp; Best Departure Time | drive.ski" />
+  <meta name="twitter:description" content="Live Keystone (I-70) ski traffic, best Denver and Boulder departure times, traction and chain laws, lift schedule (09:00 open), and zero-auth JSON/MCP telemetry updated every 15 minutes." />
+  <meta name="twitter:image" content="https://drive.ski/icons/og-card.png" />
+  <meta name="twitter:image:alt" content="drive.ski Colorado ski corridor departure wave card powered by live CDOT radar speeds and NOAA/NWS forecasts." />
+  <link rel="icon" type="image/svg+xml" href="../../icons/icon.svg?v=37" />
+  <link rel="apple-touch-icon" href="../../icons/apple-touch-icon.png?v=37" />
+  <link rel="alternate" type="application/json" title="Drive.Ski Master Catalog" href="https://drive.ski/api/v1/index.json" />
+  <link rel="describedby" type="text/plain" title="Agent Handbook (llms.txt)" href="https://drive.ski/llms.txt" />
+  <link rel="stylesheet" href="../../styles/app.css?v=37" />
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebPage",
+      "name": "Keystone Ski Traffic & Best Departure Time | drive.ski",
+      "url": "https://drive.ski/resorts/keystone/",
+      "description": "Live Keystone (I-70) ski traffic, best Denver and Boulder departure times, traction and chain laws, lift schedule (09:00 open), and zero-auth JSON/MCP telemetry updated every 15 minutes.",
+      "inLanguage": "en-US",
+      "isPartOf": {
+        "@type": "WebSite",
+        "name": "drive.ski",
+        "url": "https://drive.ski/"
+      }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "drive.ski",
+          "item": "https://drive.ski/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "I-70 Corridor",
+          "item": "https://drive.ski/corridors/i-70/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 3,
+          "name": "Keystone",
+          "item": "https://drive.ski/resorts/keystone/"
+        }
+      ]
+    },
+    {
+      "@type": "Dataset",
+      "name": "Keystone Live Ski Traffic & 8-Day Departure Timing Feed",
+      "description": "Zero-auth JSON feed with live I-70 speeds, active incidents, NOAA/NWS pass weather, and 8-day hourly departure curves for Keystone.",
+      "url": "https://drive.ski/resorts/keystone/",
+      "isAccessibleForFree": true,
+      "creator": {
+        "@type": "Organization",
+        "name": "drive.ski",
+        "url": "https://drive.ski/"
+      },
+      "distribution": [
+        {
+          "@type": "DataDownload",
+          "encodingFormat": "application/json",
+          "contentUrl": "https://drive.ski/api/v1/resorts/keystone.json"
+        }
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "What is the best time to leave Denver or Boulder for Keystone?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Departure timing shifts daily with snow, wind, and weekend ski volume on I-70. Check the live Keystone departure curve on drive.ski or query https://drive.ski/api/v1/resorts/keystone.json for updated 15-minute recommendations across 6 Front Range hubs."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "What alternate or escape routes exist for Keystone?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "US-6 Loveland Pass drops directly into Keystone if Eisenhower Tunnel has a hold and Loveland Pass is open."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "What time do lifts open at Keystone, and how long is lot-to-lift access?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Scheduled lifts open at 09:00 weekdays (09:00 weekends) and close at 16:00. Budget roughly 25 minutes weekdays or 30 minutes weekends for River Run lot & walk."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How can AI agents or apps fetch live Keystone drive times?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Connect to the zero-auth Drive.Ski MCP server at https://drive.ski/mcp (tool: get_ski_departure with resort='keystone') or issue a single HTTP GET to https://drive.ski/api/v1/resorts/keystone.json."
+          }
+        }
+      ]
+    }
+  ]
+}
+  </script>
+  <style>
+    html, body { height: auto; min-height: 100%; overflow-x: clip; }
+    .ds-doc-page { max-width: 640px; margin: 0 auto; padding: 32px 20px 64px; }
+    .ds-doc-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 24px; }
+    .ds-back { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--ink); text-decoration: none; }
+    .ds-back:hover { color: var(--green); }
+    .ds-doc-tag { font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+    .ds-crumb { display: flex; flex-wrap: wrap; gap: 6px; font-size: 13px; color: var(--muted); margin-bottom: 14px; list-style: none; padding: 0; }
+    .ds-crumb a { color: var(--green); text-decoration: none; font-weight: 600; }
+    .ds-crumb a:hover { text-decoration: underline; }
+    .ds-doc-main { display: flex; flex-direction: column; gap: 24px; }
+    .ds-doc-h1 { font-size: clamp(26px, 6vw, 36px); font-weight: 800; letter-spacing: -0.03em; line-height: 1.1; color: var(--ink); }
+    .ds-doc-lead { font-size: 16px; line-height: 1.6; color: var(--ink-soft); margin-top: 10px; }
+    .ds-live-box { background: var(--sheet); border: 1px solid var(--line); border-left: 3px solid var(--green); border-radius: 12px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; }
+    .ds-live-kicker { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--green); }
+    .ds-live-headline { font-size: 18px; font-weight: 700; color: var(--ink); line-height: 1.3; }
+    .ds-live-meta { font-size: 14px; color: var(--ink-soft); line-height: 1.5; }
+    .ds-cta-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
+    .ds-cta { display: inline-flex; align-items: center; gap: 6px; padding: 10px 16px; border-radius: 999px; background: var(--ink); color: var(--paper); font-size: 14px; font-weight: 600; text-decoration: none; }
+    .ds-cta:hover { background: var(--green); }
+    .ds-cta--ghost { background: transparent; color: var(--ink); border: 1px solid var(--stone); }
+    .ds-cta--ghost:hover { border-color: var(--green); color: var(--green); background: transparent; }
+    .ds-doc-sec { border-top: 1px solid var(--line); padding-top: 20px; display: flex; flex-direction: column; gap: 12px; }
+    .ds-doc-sec h2 { font-size: 18px; font-weight: 700; letter-spacing: -0.02em; color: var(--ink); }
+    .ds-doc-sec h3 { font-size: 15px; font-weight: 700; color: var(--ink); }
+    .ds-doc-sec p, .ds-doc-sec li { font-size: 15px; line-height: 1.6; color: var(--ink-soft); }
+    .ds-doc-list { padding-left: 18px; display: flex; flex-direction: column; gap: 8px; }
+    .ds-dl { display: grid; grid-template-columns: minmax(120px, 165px) 1fr; gap: 8px 16px; font-size: 14.5px; }
+    .ds-dl dt { font-weight: 600; color: var(--ink); }
+    .ds-dl dd { color: var(--ink-soft); margin: 0; line-height: 1.5; }
+    .ds-code { font-family: var(--font-mono); font-size: 13px; background: var(--line); color: var(--ink); padding: 2px 6px; border-radius: 5px; word-break: break-word; }
+    .ds-pre { font-family: var(--font-mono); font-size: 12.5px; line-height: 1.5; background: #141824; color: #f4f3ef; padding: 14px 16px; border-radius: 12px; overflow-x: auto; }
+    .ds-link { color: var(--green); text-decoration: none; font-weight: 600; }
+    .ds-link:hover { text-decoration: underline; }
+    .ds-callout { border-left: 2px solid var(--gold); padding: 4px 0 4px 14px; font-size: 14.5px; line-height: 1.55; color: var(--ink); }
+    .ds-pill-nav { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; padding: 0; }
+    .ds-pill-nav a { display: inline-block; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--sheet); color: var(--ink); font-size: 13.5px; font-weight: 600; text-decoration: none; }
+    .ds-pill-nav a:hover { border-color: var(--green); color: var(--green); }
+    .ds-doc-foot { margin-top: 32px; border-top: 1px solid var(--line); padding-top: 18px; font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 8px 14px; }
+    .ds-doc-foot a { color: var(--muted); text-decoration: none; font-weight: 600; }
+    .ds-doc-foot a:hover { color: var(--green); }
+    @media (max-width: 520px) { .ds-dl { grid-template-columns: 1fr; gap: 4px; } }
+  </style>
+</head>
+<body>
+  <a href="#ds-doc-main" class="skip-link">Skip to main content</a>
+  <div class="ds-doc-page">
+    <header class="ds-doc-top">
+      <a href="../../" class="ds-back">← drive.ski</a>
+      <span class="ds-doc-tag">I-70 · Keystone</span>
+    </header>
+
+    <nav aria-label="Breadcrumb">
+      <ol class="ds-crumb">
+          <li><a href="../../">drive.ski</a></li>
+          <li aria-hidden="true">/</li>
+          <li><a href="../../corridors/i-70/">I-70 Corridor</a></li>
+          <li aria-hidden="true">/</li>
+          <li aria-current="page">Keystone</li>
+      </ol>
+    </nav>
+
+    <main id="ds-doc-main" class="ds-doc-main">
+      <section>
+        <h1 class="ds-doc-h1">Keystone Ski Traffic &amp; Best Departure Time</h1>
+        <p class="ds-doc-lead">
+          Live I-70 mountain corridor conditions, hourly departure windows from Denver and Boulder,
+          and radar-graded accuracy receipts for Keystone.
+        </p>
+      </section>
+
+      <section class="ds-live-box" aria-label="Live corridor and departure snapshot">
+        <span class="ds-live-kicker">Live Snapshot · Updated Every 15 Minutes</span>
+        <!-- DS_LIVE_SNAPSHOT -->
+        <p class="ds-live-headline">Open live Keystone departure curve and current I-70 speeds</p>
+        <p class="ds-live-meta">Powered by live CDOT traffic telemetry, OpenTMS road closures and alternating traffic alerts, and NOAA/NWS pass forecasts.</p>
+        <!-- /DS_LIVE_SNAPSHOT -->
+        <div class="ds-cta-row">
+          <a href="../../?keystone/wb/today" class="ds-cta">Live Keystone Curve →</a>
+          <a href="../../?keystone/eb/today" class="ds-cta ds-cta--ghost">Going Home Curve</a>
+          <a href="https://drive.ski/api/v1/resorts/keystone.json" class="ds-cta ds-cta--ghost">JSON API</a>
+        </div>
+      </section>
+
+      <section class="ds-doc-sec">
+        <h2>Mountain Access &amp; Lift Profile</h2>
+        <dl class="ds-dl">
+          <dt>Primary Corridor</dt>
+          <dd><a href="../../corridors/i-70/" class="ds-link">I-70</a> (Exit MP 205)</dd>
+          <dt>Season Pass</dt>
+          <dd>Epic Pass</dd>
+          <dt>Lift Hours</dt>
+          <dd>09:00 weekdays / 09:00 weekends to 16:00</dd>
+          <dt>Park to Lift</dt>
+          <dd>~25 min weekdays, ~30 min weekends (River Run lot &amp; walk)</dd>
+          <dt>Resort Character</dt>
+          <dd>Destination ski town with evening dining; waiting past the 3:00 PM to 5:00 PM eastbound rush is viable.</dd>
+          <dt>Detour &amp; Escape</dt>
+          <dd>US-6 Loveland Pass drops directly into Keystone if Eisenhower Tunnel has a hold and Loveland Pass is open.</dd>
+          <dt>Telemetry Coverage</dt>
+          <dd>Live CDOT radar speeds, OpenTMS incidents/closures, and NOAA/NWS hourly mountain pass forecasts.</dd>
+        </dl>
+      </section>
+
+      <section class="ds-doc-sec">
+        <h2>Direct API &amp; MCP Access</h2>
+        <ul class="ds-doc-list">
+          <li><strong>1-GET JSON Feed:</strong> <a href="https://drive.ski/api/v1/resorts/keystone.json" class="ds-link">https://drive.ski/api/v1/resorts/keystone.json</a></li>
+          <li><strong>Hosted MCP Server:</strong> <span class="ds-code">https://drive.ski/mcp</span> (zero auth, call <span class="ds-code">get_ski_departure</span> with <span class="ds-code">resort: "keystone"</span>)</li>
+          <li><strong>MCP Setup Guide:</strong> <a href="../../mcp-server/" class="ds-link">https://drive.ski/mcp-server/</a></li>
+        </ul>
+      </section>
+
+      <section class="ds-doc-sec">
+        <h2>Frequently Asked Questions</h2>
+        <div><h3>What is the best time to leave Denver or Boulder for Keystone?</h3><p>Departure timing shifts daily with snow, wind, and weekend ski volume on I-70. Check the live Keystone departure curve on drive.ski or query https://drive.ski/api/v1/resorts/keystone.json for updated 15-minute recommendations across 6 Front Range hubs.</p></div>
+        <div><h3>What alternate or escape routes exist for Keystone?</h3><p>US-6 Loveland Pass drops directly into Keystone if Eisenhower Tunnel has a hold and Loveland Pass is open.</p></div>
+        <div><h3>What time do lifts open at Keystone, and how long is lot-to-lift access?</h3><p>Scheduled lifts open at 09:00 weekdays (09:00 weekends) and close at 16:00. Budget roughly 25 minutes weekdays or 30 minutes weekends for River Run lot &amp; walk.</p></div>
+        <div><h3>How can AI agents or apps fetch live Keystone drive times?</h3><p>Connect to the zero-auth Drive.Ski MCP server at https://drive.ski/mcp (tool: get_ski_departure with resort=&#x27;keystone&#x27;) or issue a single HTTP GET to https://drive.ski/api/v1/resorts/keystone.json.</p></div>
+      </section>
+
+      <section class="ds-doc-sec">
+        <h2>Other Colorado Ski Resorts</h2>
+        <ul class="ds-pill-nav">
+          <li><a href="../breckenridge/">Breckenridge</a></li>
+          <li><a href="../copper/">Copper Mountain</a></li>
+          <li><a href="../vail/">Vail</a></li>
+          <li><a href="../beaver-creek/">Beaver Creek</a></li>
+          <li><a href="../arapahoe-basin/">Arapahoe Basin</a></li>
+          <li><a href="../loveland/">Loveland</a></li>
+          <li><a href="../winter-park/">Winter Park</a></li>
+          <li><a href="../eldora/">Eldora</a></li>
+        </ul>
+      </section>
+    </main>
+
+    <footer class="ds-doc-foot">
+      <a href="../../">Live Curve App</a>
+      <a href="../../mcp-server/">MCP Server &amp; API</a>
+      <a href="../../agents.html">For Agents</a>
+      <a href="../../about.html">About &amp; Privacy</a>
+      <a href="../../llms.txt">llms.txt</a>
+      <a href="../../llms-full.txt">llms-full.txt</a>
+      <a href="../../api/v1/receipts.json">Accuracy Receipts</a>
+    </footer>
+  </div>
+  <script type="module">
+    import { analytics } from '../../js/analytics.js?v=37';
+
+    analytics.track('page_viewed', { page_kind: 'resort_keystone' });
+  </script>
+</body>
+</html>

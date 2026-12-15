@@ -33,6 +33,7 @@
   <link rel="alternate" type="application/json" title="Drive.Ski Master Catalog" href="api/v1/index.json" />
   <link rel="alternate" type="application/json" title="Drive.Ski Corridor Feed" href="api/v1/corridor.json" />
   <link rel="describedby" type="text/plain" title="Agent Handbook (llms.txt)" href="llms.txt" />
+  <link rel="alternate" type="text/plain" title="Expanded Agent Handbook (llms-full.txt)" href="llms-full.txt" />
   <style id="ds-critical-css">
 :root {
   --paper: #faf9f6;
@@ -461,6 +462,27 @@ dialog:not([open]),
         "isPartOf": {
           "@id": "https://drive.ski/#website"
         }
+      },
+      {
+        "@type": "Organization",
+        "@id": "https://drive.ski/#org",
+        "name": "drive.ski",
+        "url": "https://drive.ski/",
+        "sameAs": [
+          "https://github.com/drive-ski/drive.ski",
+          "https://www.npmjs.com/package/drive-ski-mcp"
+        ]
+      },
+      {
+        "@type": "WebAPI",
+        "@id": "https://drive.ski/#api",
+        "name": "Drive.Ski Public MCP Server & Colorado Ski Traffic API",
+        "url": "https://drive.ski/mcp",
+        "documentation": "https://drive.ski/mcp-server/",
+        "provider": {
+          "@id": "https://drive.ski/#org"
+        },
+        "description": "Zero-auth Streamable HTTP MCP server (https://drive.ski/mcp) and 1-GET JSON feeds for 9 Colorado ski resorts and 7 mountain corridors."
       }
     ]
   }
@@ -596,6 +618,30 @@ dialog:not([open]),
   </div>
 
   <div id="ds-toast" class="ds-toast" role="status" aria-live="polite" hidden></div>
+
+  <noscript>
+    <nav aria-label="Colorado ski resorts and mountain corridors" style="max-width:480px;margin:24px auto;padding:16px 20px;border-top:1px solid #ece8df;font-size:14px;line-height:1.7;">
+      <p><strong>Colorado Ski Traffic Guides (live data without JavaScript):</strong></p>
+      <p>
+        <a href="resorts/vail/">Vail</a> ·
+        <a href="resorts/breckenridge/">Breckenridge</a> ·
+        <a href="resorts/keystone/">Keystone</a> ·
+        <a href="resorts/copper/">Copper Mountain</a> ·
+        <a href="resorts/beaver-creek/">Beaver Creek</a> ·
+        <a href="resorts/arapahoe-basin/">Arapahoe Basin</a> ·
+        <a href="resorts/loveland/">Loveland</a> ·
+        <a href="resorts/winter-park/">Winter Park</a> ·
+        <a href="resorts/eldora/">Eldora</a>
+      </p>
+      <p>
+        <a href="corridors/i-70/">I-70 Corridor</a> ·
+        <a href="corridors/us-6/">US-6 Loveland Pass</a> ·
+        <a href="corridors/us-40/">US-40 Berthoud Pass</a> ·
+        <a href="mcp-server/">Public MCP Server &amp; Open API</a> ·
+        <a href="llms-full.txt">llms-full.txt</a>
+      </p>
+    </nav>
+  </noscript>
 
   <script type="module" src="js/app.js?v=37"></script>
 </body>

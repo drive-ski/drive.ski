@@ -173,9 +173,9 @@
       <section class="ds-doc-sec">
         <h2>Standard machine-discovery contracts</h2>
         <ul class="ds-doc-list">
-          <li><a href="mcp" class="ds-link">/mcp</a>: Live remote Streamable HTTP MCP server (<span class="ds-code">https://drive.ski/mcp</span>) with zero auth or local install.</li>
+          <li><a href="mcp" class="ds-link">/mcp</a>: Live remote Streamable HTTP MCP server (<span class="ds-code">https://drive.ski/mcp</span>) with zero auth or local install. See full setup at <a href="mcp-server/" class="ds-link">/mcp-server/</a>.</li>
           <li><a href="SKILL.md" class="ds-link">/SKILL.md</a>: Drop-in Agent Skill file for Claude Code, Cursor, Codex, OpenClaw, and Antigravity.</li>
-          <li><a href="llms.txt" class="ds-link">/llms.txt</a>: Plain-text agent handbook with workflow, schema guide, and honesty guardrails.</li>
+          <li><a href="llms.txt" class="ds-link">/llms.txt</a> and <a href="llms-full.txt" class="ds-link">/llms-full.txt</a>: Plain-text agent handbook and expanded single-fetch reference with all canonical resort and corridor URLs.</li>
           <li><a href="openapi.json" class="ds-link">/openapi.json</a>: OpenAPI 3.1.0 specification ready for tool-use import (ChatGPT Actions, LangChain, Gemini).</li>
           <li><a href=".well-known/agent-card.json" class="ds-link">/.well-known/agent-card.json</a>: A2A (Agent-to-Agent) discovery card listing capabilities and endpoints.</li>
           <li><a href="api/v1/index.json" class="ds-link">/api/v1/index.json</a>: 1-GET master catalog with live status across all 7 corridors, 9 resort quality flags, and 6 hubs.</li>
@@ -232,6 +232,18 @@
           <li><strong>Respect <span class="ds-code">verdict: "WINDOW_PASSED"</span>:</strong> When today's ski window has passed, read <span class="ds-code">summaries.tomorrow</span> instead of suggesting past hours.</li>
           <li><strong>Respect <span class="ds-code">has_evening_town: false</span>:</strong> Day-only areas (<span class="ds-code">eldora</span>, <span class="ds-code">abasin</span>, <span class="ds-code">loveland</span>) close at 4:00 PM with no evening village; never suggest waiting until evening there.</li>
           <li><strong>Safety verification:</strong> Always remind drivers to verify live road closures and traction laws before departing.</li>
+        </ul>
+      </section>
+
+      <section class="ds-doc-sec">
+        <h2>Crawlable Resort &amp; Corridor Guides (Static HTML + Live Edge Snapshots)</h2>
+        <p>
+          Every supported resort and mountain corridor also publishes a canonical static HTML guide with live server-injected corridor status and JSON-LD structured data:
+        </p>
+        <ul class="ds-doc-list">
+          <li><strong>MCP &amp; API Reference:</strong> <a href="mcp-server/" class="ds-link">/mcp-server/</a></li>
+          <li><strong>Corridors:</strong> <a href="corridors/i-70/" class="ds-link">I-70</a> · <a href="corridors/us-6/" class="ds-link">US-6 Loveland Pass</a> · <a href="corridors/us-40/" class="ds-link">US-40 Berthoud Pass</a></li>
+          <li><strong>Resorts:</strong> <a href="resorts/vail/" class="ds-link">Vail</a> · <a href="resorts/breckenridge/" class="ds-link">Breckenridge</a> · <a href="resorts/keystone/" class="ds-link">Keystone</a> · <a href="resorts/copper/" class="ds-link">Copper</a> · <a href="resorts/beaver-creek/" class="ds-link">Beaver Creek</a> · <a href="resorts/arapahoe-basin/" class="ds-link">Arapahoe Basin</a> · <a href="resorts/loveland/" class="ds-link">Loveland</a> · <a href="resorts/winter-park/" class="ds-link">Winter Park</a> · <a href="resorts/eldora/" class="ds-link">Eldora</a></li>
         </ul>
       </section>
 
