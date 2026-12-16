@@ -2802,4 +2802,15 @@ test('Claude plugin bundle in plugins/drive-ski satisfies directory validation, 
       assert.equal(/https?:\/\//i.test(text), false, `Web address found in ${rel}`);
     }
   }
+
+  // OpenAI ChatGPT Apps prerequisites: Terms of Service + light-mode 512x512 square PNG icon
+  const termsHtml = fs.readFileSync(path.join(ROOT, 'terms.html'), 'utf8');
+  assert.match(termsHtml, /<link rel="canonical" href="https:\/\/drive\.ski\/terms\.html"/);
+  assert.match(termsHtml, /Terms of Service/);
+  assert.equal(/\u2014|&mdash;|thomasset/i.test(termsHtml), false);
+
+  const lightIconBuf = fs.readFileSync(path.join(ROOT, 'icons/icon-512-light.png'));
+  assert.equal(lightIconBuf.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+  assert.equal(lightIconBuf.readUInt32BE(16), 512);
+  assert.equal(lightIconBuf.readUInt32BE(20), 512);
 });
