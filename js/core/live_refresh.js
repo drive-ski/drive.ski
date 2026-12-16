@@ -6,6 +6,8 @@
  * preserving last-known data through canyon cell dead zones.
  */
 
+import { getRegionTimezone } from './region.js';
+
 export const RESORT_CACHE_TTL_MS = 60_000;
 export const RECEIPTS_CACHE_TTL_MS = 300_000;
 export const LIVE_REFRESH_INTERVAL_MS = 60_000;
@@ -239,7 +241,7 @@ export function buildEarlyBouncePayload({
   if (!prevV?.vid) {
     let lastVisitDay = new Date(nowMs).toISOString().split('T')[0];
     try {
-      const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Denver', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(nowMs));
+      const parts = new Intl.DateTimeFormat('en-CA', { timeZone: getRegionTimezone(), year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(nowMs));
       const y = parts.find((p) => p.type === 'year')?.value;
       const m = parts.find((p) => p.type === 'month')?.value;
       const d = parts.find((p) => p.type === 'day')?.value;

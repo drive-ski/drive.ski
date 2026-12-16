@@ -7,6 +7,10 @@
  */
 
 import {
+  getRegionResortSlugs,
+  resolveLiveCompass,
+} from '../js/core/region.js';
+import {
   computeAsymmetricUncertaintyBands,
   computeGoldenWindows,
   formatDecimalClock,
@@ -66,6 +70,7 @@ function unpackCompareDirBlock(rawBlock, routesMap) {
         gwId,
     );
     const distM = !Array.isArray(gwVal) && Number.isFinite(gwVal?.dist_m) ? gwVal.dist_m : 0;
+    const compass = !Array.isArray(gwVal) && typeof gwVal?.compass === 'string' ? gwVal.compass.trim().toLowerCase() : null;
     const hours = [];
     for (const tuple of rawTuples) {
       if (!Array.isArray(tuple) || tuple.length < 4 || !Number.isFinite(tuple[0]) || !Number.isFinite(tuple[1])) {
@@ -73,7 +78,11 @@ function unpackCompareDirBlock(rawBlock, routesMap) {
       }
       hours.push(tupleToHourRow(tuple));
     }
-    if (hours.length > 0) out[gwId] = { route, dist_m: distM, hours };
+    if (hours.length > 0) {
+      const entry = { route, dist_m: distM, hours };
+      if (compass) entry.compass = compass;
+      out[gwId] = entry;
+    }
   }
   return Object.keys(out).length > 0 ? out : null;
 }
@@ -81,7 +90,7 @@ function unpackCompareDirBlock(rawBlock, routesMap) {
 export function unpackCompareResortDay(dayObj, resortDayRaw, resortMeta = {}) {
   if (!isPlainObject(resortDayRaw)) return null;
   const routesMap = resortMeta?.routes || {};
-  return {
+  const unpacked = {
     date: dayObj.date,
     day_label: dayObj.day_label,
     day_kind: dayObj.day_kind,
@@ -90,6 +99,9 @@ export function unpackCompareResortDay(dayObj, resortDayRaw, resortMeta = {}) {
     wb: unpackCompareDirBlock(resortDayRaw.wb, routesMap),
     eb: unpackCompareDirBlock(resortDayRaw.eb, routesMap),
   };
+  if (resortDayRaw.to_mountain) unpacked.to_mountain = unpackCompareDirBlock(resortDayRaw.to_mountain, routesMap);
+  if (resortDayRaw.from_mountain) unpacked.from_mountain = unpackCompareDirBlock(resortDayRaw.from_mountain, routesMap);
+  return unpacked;
 }
 
 export function solveCompareResortOnDay(
@@ -164,9 +176,19 @@ export function solveCompareResortOnDay(
 
 export async function executeCompareResorts(
   safeArgs,
-  { baseUrl = 'https://drive.ski', fetchImpl = fetch, timeoutMs = DEFAULT_UPSTREAM_TIMEOUT_MS } = {},
+  {
+    baseUrl = 'https://drive.ski',
+    publicBaseUrl = null,
+    regionCfg = null,
+    fetchImpl = fetch,
+    timeoutMs = DEFAULT_UPSTREAM_TIMEOUT_MS,
+  } = {},
 ) {
-  const dirResolved = resolveMcpDirection(safeArgs.direction);
+  const fetchBase = baseUrl;
+  const canonicalBase = publicBaseUrl || baseUrl;
+  const activeRegion = regionCfg;
+
+  const dirResolved = resolveMcpDirection(safeArgs.direction, activeRegion);
   const passFilter = resolveMcpEnum(safeArgs.pass, 'pass', VALID_PASSES, null);
   const confidenceLevel = resolveMcpEnum(safeArgs.confidence_level, 'confidence_level', VALID_CONFIDENCE_LEVELS, 'typical');
   const sortBy = resolveMcpEnum(safeArgs.sort_by, 'sort_by', VALID_SORT_BY, 'duration');
@@ -180,9 +202,10 @@ export async function executeCompareResorts(
     const seen = new Set();
     resortFilter = [];
     for (const item of safeArgs.resorts) {
-      const slug = resolveMcpResortSlug(item);
+      const slug = resolveMcpResortSlug(item, activeRegion);
       if (!slug) {
-        throw new Error('Unknown resort. Valid slugs: breck, keystone, copper, vail, bc, abasin, loveland, wp, eldora.');
+        const validList = [...getRegionResortSlugs(activeRegion)].join(', ');
+        throw new Error(`Unknown resort. Valid slugs: ${validList}.`);
       }
       if (!seen.has(slug)) {
         seen.add(slug);
@@ -191,13 +214,13 @@ export async function executeCompareResorts(
     }
   }
 
-  const fastOrigin = tryResolveOriginWithoutPlaces(safeArgs.origin);
+  const fastOrigin = tryResolveOriginWithoutPlaces(safeArgs.origin, activeRegion);
   const [compareFeed, feeders, places] = await Promise.all([
-    fetchJson(baseUrl, 'api/v1/compare.json', fetchImpl, { timeoutMs, cacheTtlS: 120 }),
-    fetchJson(baseUrl, 'api/v1/feeders.json', fetchImpl, { timeoutMs, cacheTtlS: 300 }),
+    fetchJson(fetchBase, 'api/v1/compare.json', fetchImpl, { timeoutMs, cacheTtlS: 120 }),
+    fetchJson(fetchBase, 'api/v1/feeders.json', fetchImpl, { timeoutMs, cacheTtlS: 300 }),
     fastOrigin.resolved
       ? Promise.resolve(null)
-      : fetchJson(baseUrl, 'api/v1/places.json', fetchImpl, { timeoutMs, cacheTtlS: 300 }).catch(() => null),
+      : fetchJson(fetchBase, 'api/v1/places.json', fetchImpl, { timeoutMs, cacheTtlS: 300 }).catch(() => null),
   ]);
 
   const resortMetaMap = isPlainObject(compareFeed?.resorts) ? compareFeed.resorts : {};
@@ -212,12 +235,12 @@ export async function executeCompareResorts(
   const dateResolved = resolveMcpDate(safeArgs.date, compareFeed.local_time || '', validDates);
   const originResolved = fastOrigin.resolved
     ? { geohash: fastOrigin.geohash, fallback: fastOrigin.fallback, note: fastOrigin.note }
-    : resolveOriginToGeohash(safeArgs.origin, places);
+    : resolveOriginToGeohash(safeArgs.origin, places, activeRegion);
 
-  const originZone = resolveOriginZone(originResolved.geohash, feeders);
+  const originZone = resolveOriginZone(originResolved.geohash, feeders, activeRegion);
   const feederMap = interpFeeders(feeders, originZone.lat, originZone.lon);
   if (!feederMap) {
-    throw new Error('Unable to interpolate Front Range feeder grid.');
+    throw new Error('Unable to interpolate regional feeder grid.');
   }
 
   let slugs = resortFilter ? resortFilter.filter((s) => Boolean(resortMetaMap[s])) : Object.keys(resortMetaMap);
@@ -298,7 +321,7 @@ export async function executeCompareResorts(
       typeof corridorRaw === 'string'
         ? corridorRaw
         : isPlainObject(corridorRaw)
-          ? corridorRaw[dirResolved.dir] ?? null
+          ? resolveLiveCompass(corridorRaw, dirResolved.dir, solved?.winningCompass, meta.corridor_id, activeRegion) ?? null
           : null;
     const isOpen = Boolean(solved && !solved.pastWindow && !bestPt?.closed);
     const tier = arriveByHour !== null ? (useArriveBy ? 0 : isOpen ? 1 : 2) : isOpen ? 0 : bestPt?.closed ? 1 : 2;
@@ -327,7 +350,7 @@ export async function executeCompareResorts(
       caveat: String(meta.caveat || ''),
       confidence_pct: Math.round(solved?.confidencePct ?? 50),
       arrive_by_leave_clock: arriveByRec?.feasible ? arriveByRec.leave_by_clock : null,
-      short_url: buildShortUrl(slug, dirResolved.dir, originZone.geohash, dayObj.date, (dayObj.horizon_days ?? 0) >= 2),
+      short_url: buildShortUrl(slug, dirResolved.dir, originZone.geohash, dayObj.date, (dayObj.horizon_days ?? 0) >= 2, canonicalBase),
     };
   });
 

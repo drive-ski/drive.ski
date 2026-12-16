@@ -9,11 +9,12 @@
  */
 
 import { getActualScopeMeta } from './core/observed_actuals.js';
+import { isFromMountain, isToMountain } from './core/region.js';
 import {
   formatDurationHuman,
   formatHourParts,
   formatSnowLabel,
-  formatTempF,
+  formatTemp,
   hasPrimaryClosureAtHour,
   isAlertActiveAtHour,
   resolveDefaultActiveHour,
@@ -106,6 +107,9 @@ const _WEATHER_REASON_WHITELIST = [
   [/\bwinter storm\b/i, 'Storm warning'],
   [/\bhigh winds?\b/i, 'High winds'],
   [/\bgusty pass\b|\bwindy pass\b/i, 'Gusty pass'],
+  [/\bR-?3\b/i, 'R-3 chains required'],
+  [/\bR-?2\b/i, 'R-2 chain control'],
+  [/\bR-?1\b/i, 'R-1 chain control'],
   [/\bchain law\b/i, 'Chain law'],
   [/\btraction law\b/i, 'Traction law'],
   [/\bicy roads?\b/i, 'Icy roads'],
@@ -156,7 +160,11 @@ function buildWeatherRowLabel(activePt, vm, snowTxt, tempTxt) {
     }
   };
   const liveOps = resolveLiveOperationalControls(vm, activePt);
-  if (liveOps?.chain_law_code18) pushCue('Chain law');
+  const rLevel = String(liveOps?.chain_control_level || '').toUpperCase().replace(/^R([123])$/, 'R-$1');
+  if (rLevel === 'R-3') pushCue('R-3 chains required');
+  else if (rLevel === 'R-2') pushCue('R-2 chain control');
+  else if (rLevel === 'R-1') pushCue('R-1 chain control');
+  else if (liveOps?.chain_law_code18) pushCue('Chain law');
   else if (liveOps?.traction_law_code15) pushCue('Traction law');
   if (!activePt?.past) {
     const cond = resolveLiveSurfaceCond(vm, activePt);
@@ -193,7 +201,7 @@ export function buildTimeBreakdown(activePt, vm = null) {
   const baseHuman = formatDurationHuman(baseMin * 60);
   const totalHuman = activePt.durationHuman || formatDurationHuman(totalMin * 60);
 
-  const tempTxt = formatTempF(activePt.tempC);
+  const tempTxt = formatTemp(activePt.tempC);
   const snowTxt = formatSnowLabel(activePt.snowMmH);
   const wxDisplay = [snowTxt, tempTxt].filter(Boolean).join(' · ');
 
@@ -335,6 +343,8 @@ export function extractRoadPills(vm, activePt) {
 
   let tractionRange = null;
   let hasChainLaw = false;
+  let chainControlLevel = 0;
+  let chainControlRange = null;
   let closureMp = null;
 
   for (const inc of routeIncidents) {
@@ -344,9 +354,18 @@ export function extractRoadPills(vm, activePt) {
     if (!clipped) continue;
     const [cLo, cHi] = [Math.round(Math.min(clipped[0], clipped[1])), Math.round(Math.max(clipped[0], clipped[1]))];
     const t = String(inc.type || '');
+    const rMatch = t.match(/\bR-?([123])\b/i);
     if (inc.is_closure && hourHasClosure && closureMp === null) {
       const rawMp = Number(inc.mp ?? cLo);
       closureMp = isStandaloneAlt ? Math.round(rawMp) : Math.round(Math.max(clipLo, Math.min(clipHi, rawMp)));
+    } else if (rMatch) {
+      const lvl = Number(rMatch[1]);
+      if (lvl > chainControlLevel) {
+        chainControlLevel = lvl;
+        chainControlRange = [cLo, cHi];
+      } else if (lvl === chainControlLevel && (!chainControlRange || cHi - cLo > chainControlRange[1] - chainControlRange[0])) {
+        chainControlRange = [cLo, cHi];
+      }
     } else if (/traction law/i.test(t)) {
       if (!tractionRange || cHi - cLo > tractionRange[1] - tractionRange[0]) {
         tractionRange = [cLo, cHi];
@@ -356,8 +375,26 @@ export function extractRoadPills(vm, activePt) {
     }
   }
 
+  if (chainControlLevel === 0 && isToday) {
+    const liveOps = resolveLiveOperationalControls(vm, activePt);
+    const rOps = String(liveOps?.chain_control_level || '').match(/^R-?([123])$/i);
+    if (rOps) chainControlLevel = Number(rOps[1]);
+  }
+
   if (closureMp !== null) {
     pills.push({ kind: 'closure', text: `Closure near MP ${closureMp}`, tone: 'red' });
+  }
+  if (chainControlLevel > 0) {
+    const span = chainControlRange && chainControlRange[1] > chainControlRange[0]
+      ? ` (MP ${chainControlRange[0]}-${chainControlRange[1]})`
+      : '';
+    const rText =
+      chainControlLevel === 3
+        ? `R-3: Chains required on all vehicles${span}`
+        : chainControlLevel === 2
+          ? `R-2: Chains or 4WD/AWD with snow tires required${span}`
+          : `R-1: Chains or snow tires required${span}`;
+    pills.push({ kind: 'chain_control', text: rText, tone: chainControlLevel === 3 ? 'red' : 'warn' });
   }
   if (tractionRange) {
     const span = tractionRange[1] > tractionRange[0] ? ` (MP ${tractionRange[0]}-${tractionRange[1]})` : '';
@@ -375,7 +412,7 @@ export function extractRoadPills(vm, activePt) {
   }
 
   if (activePt) {
-    const wx = [formatTempF(activePt.tempC), formatSnowLabel(activePt.snowMmH)].filter(Boolean);
+    const wx = [formatTemp(activePt.tempC), formatSnowLabel(activePt.snowMmH)].filter(Boolean);
     if (wx.length > 0) {
       pills.push({ kind: 'weather', text: wx.join(' · '), tone: 'neutral' });
     }
@@ -433,10 +470,11 @@ function pickBetterJumpOption(vm, activePt) {
 export function renderWhySheetContent({ titleEl, subEl, bodyEl, vm, activePt, onJumpHour }) {
   if (!bodyEl || !vm) return;
 
+  const goingUp = isToMountain(vm.dir);
   const hrLabel = activePt ? activePt.label : vm.date.shortLabel;
   if (titleEl) {
     titleEl.textContent =
-      vm.dir === 'wb'
+      goingUp
         ? `${vm.origin.displayLabel} → ${vm.resort.short} · ${hrLabel}`
         : `${vm.resort.short} → ${vm.origin.displayLabel} · ${hrLabel}`;
   }
@@ -470,7 +508,7 @@ export function renderWhySheetContent({ titleEl, subEl, bodyEl, vm, activePt, on
       const parts = String(s || '').split(':').map(Number);
       return Number.isFinite(parts[0]) ? parts[0] + (Number(parts[1]) || 0) / 60 : null;
     };
-    if (vm.dir === 'wb' && vm.resort?.liftOpen && p2l > 0) {
+    if (goingUp && vm.resort?.liftOpen && p2l > 0) {
       const openHr = parseClock(vm.resort.liftOpen);
       if (openHr !== null) {
         const openFmt = formatHourParts(openHr);
@@ -482,7 +520,7 @@ export function renderWhySheetContent({ titleEl, subEl, bodyEl, vm, activePt, on
           `<div class="ds-note-box">First chair ${esc(openFmt.main)} ${esc(openFmt.ampm)} · ${esc(accessTxt)} · at lift ~${esc(onLiftFmt.main)} ${esc(onLiftFmt.ampm)}</div>`,
         );
       }
-    } else if (vm.dir === 'eb' && vm.resort?.liftClose && p2l > 0) {
+    } else if (isFromMountain(vm.dir) && vm.resort?.liftClose && p2l > 0) {
       const closeHr = parseClock(vm.resort.liftClose);
       if (closeHr !== null) {
         const closeFmt = formatHourParts(closeHr);
@@ -499,7 +537,7 @@ export function renderWhySheetContent({ titleEl, subEl, bodyEl, vm, activePt, on
   const allPills = extractRoadPills(vm, activePt);
   const segModel =
     !vm.date || vm.date.key === 'today'
-      ? buildCorridorSegments(vm.liveCorridor, vm.resort, vm.dir, { activePt, liveRoutes: vm.liveRoutes })
+      ? buildCorridorSegments(vm.liveCorridor, vm.resort, vm.dir, { activePt, liveRoutes: vm.liveRoutes, compass: vm.liveCompass })
       : null;
   const hasLiveRibbon = Boolean(segModel && !segModel.unmeasured && segModel.ribbon.length > 0);
   const hasRibbonTraction = Boolean(hasLiveRibbon && (segModel.tractionOverlays || []).length > 0);
@@ -539,7 +577,7 @@ export function renderWhySheetContent({ titleEl, subEl, bodyEl, vm, activePt, on
 
     const dirTitle =
       segModel.title ||
-      (vm.dir === 'wb'
+      (goingUp
         ? `Live ${segModel.corridorId} ${segModel.dirLabel} to ${vm.resort.short}`
         : `Live ${segModel.corridorId} ${segModel.dirLabel} from ${vm.resort.short}`);
     const ribbonMeta = [segModel.tractionLabel, inlineSurfacePill?.text].filter(Boolean).join('. ');

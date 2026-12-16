@@ -157,8 +157,8 @@
           },
           "direction": {
             "type": "string",
-            "enum": ["wb", "eb"],
-            "description": "wb = Going Up (default), eb = Going Home."
+            "enum": ["wb", "eb", "to_mountain", "from_mountain"],
+            "description": "wb / to_mountain = Going Up (default), eb / from_mountain = Going Home."
           },
           "date": {
             "type": "string",
@@ -172,6 +172,10 @@
             "type": "string",
             "enum": ["typical", "conservative"],
             "description": "Buffer: typical (median, default) or conservative (high_s)."
+          },
+          "region": {
+            "type": "string",
+            "description": "Optional market region ID (e.g., co, ca). Default: co."
           }
         },
         "required": ["resort"],
@@ -293,7 +297,7 @@
           "valid_dates": { "type": "array", "items": { "type": "string" } },
           "date_fallback": { "type": "boolean" },
           "date_note": { "type": ["string", "null"] },
-          "direction": { "type": "string", "enum": ["wb", "eb"] },
+          "direction": { "type": "string", "enum": ["wb", "eb", "to_mountain", "from_mountain"] },
           "direction_fallback": { "type": "boolean" },
           "direction_note": { "type": ["string", "null"] },
           "verdict": { "type": "string" },
@@ -510,7 +514,7 @@
                 "actual_human": { "type": ["string", "null"] },
                 "actual_delta_min": { "type": ["integer", "null"] },
                 "actual_state": { "type": ["string", "null"], "enum": ["settled", "inflight", null] },
-                "actual_scope": { "type": ["string", "null"], "enum": ["full", "i70_trunk", "transit", "cv_cam", null] },
+                "actual_scope": { "type": ["string", "null"], "enum": ["full", "i70_trunk", "trunk", "transit", "cv_cam", null] },
                 "miss_explanation": { "type": ["string", "null"] },
                 "past": { "type": "boolean" }
               }
@@ -540,8 +544,8 @@
           },
           "direction": {
             "type": "string",
-            "enum": ["wb", "eb"],
-            "description": "wb = Going Up (default), eb = Going Home."
+            "enum": ["wb", "eb", "to_mountain", "from_mountain"],
+            "description": "wb / to_mountain = Going Up (default), eb / from_mountain = Going Home."
           },
           "date": {
             "type": "string",
@@ -570,6 +574,10 @@
             "type": "string",
             "enum": ["duration", "delay", "confidence"],
             "description": "Sort: duration (default), delay, or confidence."
+          },
+          "region": {
+            "type": "string",
+            "description": "Optional market region ID (e.g., co, ca). Default: co."
           }
         },
         "examples": [
@@ -624,7 +632,7 @@
           "valid_dates": { "type": "array", "items": { "type": "string" } },
           "date_fallback": { "type": "boolean" },
           "date_note": { "type": ["string", "null"] },
-          "direction": { "type": "string", "enum": ["wb", "eb"] },
+          "direction": { "type": "string", "enum": ["wb", "eb", "to_mountain", "from_mountain"] },
           "direction_fallback": { "type": "boolean" },
           "direction_note": { "type": ["string", "null"] },
           "pass_filter": { "type": ["string", "null"] },
@@ -710,8 +718,11 @@
         "properties": {
           "corridor": {
             "type": "string",
-            "enum": ["I-70", "US-6", "US-285", "US-40", "CO-119", "CO-72", "US-24"],
-            "description": "Optional corridor filter; omit for all 7."
+            "description": "Optional corridor filter (e.g., I-70, US-6, I-80, US-50); omit for all."
+          },
+          "region": {
+            "type": "string",
+            "description": "Optional market region ID (e.g., co, ca). Default: co."
           }
         },
         "examples": [
@@ -757,7 +768,12 @@
       },
       "inputSchema": {
         "type": "object",
-        "properties": {},
+        "properties": {
+          "region": {
+            "type": "string",
+            "description": "Optional market region ID (e.g., co, ca). Default: co."
+          }
+        },
         "examples": [{}]
       },
       "outputSchema": {
@@ -843,6 +859,10 @@
             "minimum": 1,
             "maximum": 50,
             "description": "Max graded receipts (1-50; default 5 summary, 50 full)."
+          },
+          "region": {
+            "type": "string",
+            "description": "Optional market region ID (e.g., co, ca). Default: co."
           }
         },
         "examples": [

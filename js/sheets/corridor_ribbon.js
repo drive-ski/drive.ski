@@ -6,6 +6,19 @@
  * traction-control milepost spans onto the ribbon without speculation.
  */
 
+import {
+  getRegionCorridorMeta,
+  getRegionPrimaryCorridor,
+  isToMountain,
+} from '../core/region.js';
+
+const COMPASS_LABELS = {
+  WB: 'Westbound',
+  EB: 'Eastbound',
+  NB: 'Northbound',
+  SB: 'Southbound',
+};
+
 const I70_WEST_EXIT_MP = {
   wp: 232,
   loveland: 216,
@@ -29,22 +42,6 @@ export const ROUTE_DISPLAY_META = {
   corridor_us40: { corridorId: 'US-40', label: 'US-40 Berthoud', fromLabel: 'Empire', midLabel: 'Berthoud Pass', toLabel: 'Winter Park' },
 };
 
-const I70_LANDMARKS = [
-  [167, 'Avon'],
-  [176, 'Vail'],
-  [190, 'Vail Pass'],
-  [195, 'Copper'],
-  [205, 'Silverthorne'],
-  [214, 'Eisenhower'],
-  [228, 'Georgetown'],
-  [232, 'Empire'],
-  [240, 'Idaho Springs'],
-  [244, 'US-6 Jct'],
-  [247, 'Floyd Hill'],
-  [252, 'El Rancho'],
-  [259, 'C-470'],
-];
-
 const PUBLIC_SOURCE_LABELS = {
   live_cam_cv: 'Cam CV',
   still_cam_cv: 'Pass Cam',
@@ -54,47 +51,83 @@ const PUBLIC_SOURCE_LABELS = {
   inferred: 'Inferred',
 };
 
-function pickMidLandmark(minMp, maxMp, dir) {
+function resolveCorridorDir(corridorId, dir, liveDir = null, opts = {}) {
+  const goingUp = isToMountain(dir);
+  const meta = getRegionCorridorMeta(corridorId);
+  const rawCompass = opts?.compass || liveDir?.compass || (goingUp ? meta.to_mountain : meta.from_mountain);
+  const compass = String(rawCompass || (goingUp ? 'WB' : 'EB')).toUpperCase();
+  let mpDescending;
+  if (typeof opts?.mpDescending === 'boolean') {
+    mpDescending = opts.mpDescending;
+  } else if (typeof liveDir?.mp_descending === 'boolean') {
+    mpDescending = liveDir.mp_descending;
+  } else {
+    const baseToDesc =
+      typeof opts?.toMountainMpDescending === 'boolean'
+        ? opts.toMountainMpDescending
+        : typeof liveDir?.to_mountain_mp_descending === 'boolean'
+          ? liveDir.to_mountain_mp_descending
+          : meta.to_mountain_mp_descending;
+    mpDescending = goingUp ? baseToDesc : !baseToDesc;
+    if (opts?.compass && meta.from_mountain !== meta.to_mountain) {
+      if (goingUp && compass === meta.from_mountain) mpDescending = !baseToDesc;
+      else if (!goingUp && compass === meta.to_mountain) mpDescending = baseToDesc;
+    }
+  }
+  return {
+    goingUp,
+    mpDescending,
+    compass,
+    dirLabel: COMPASS_LABELS[compass] || (goingUp ? 'Westbound' : 'Eastbound'),
+    landmarks: meta.landmarks,
+  };
+}
+
+function pickMidLandmark(minMp, maxMp, mpDescending, landmarks = null) {
   const span = maxMp - minMp;
-  if (!Number.isFinite(span) || span < 12) return { midLabel: '', midPct: null };
-  const preferred = new Set(['Floyd Hill', 'Idaho Springs', 'Georgetown', 'Eisenhower', 'Silverthorne', 'Vail Pass']);
+  const list = Array.isArray(landmarks) && landmarks.length > 0 ? landmarks : getRegionCorridorMeta('I-70').landmarks;
+  if (!Number.isFinite(span) || span < 12 || list.length === 0) return { midLabel: '', midPct: null };
   let best = null;
   let bestDist = Infinity;
-  for (const [mp, name] of I70_LANDMARKS) {
-    if (!preferred.has(name)) continue;
-    const pct = dir === 'wb' ? ((maxMp - mp) / span) * 100 : ((mp - minMp) / span) * 100;
+  for (const lm of list) {
+    if (!lm.preferred_mid) continue;
+    const pct = mpDescending ? ((maxMp - lm.mp) / span) * 100 : ((lm.mp - minMp) / span) * 100;
     if (pct < 32 || pct > 56) continue;
     const d = Math.abs(pct - 44);
     if (d < bestDist) {
       bestDist = d;
-      best = { midLabel: name, midPct: Number(pct.toFixed(1)) };
+      best = { midLabel: lm.name, midPct: Number(pct.toFixed(1)) };
     }
   }
   return best || { midLabel: '', midPct: null };
 }
-function nearestLandmark(mp) {
-  let best = I70_LANDMARKS[0];
+
+function nearestLandmark(mp, landmarks = null) {
+  const list = Array.isArray(landmarks) && landmarks.length > 0 ? landmarks : getRegionCorridorMeta('I-70').landmarks;
+  if (list.length === 0) return `MP ${Math.round(mp)}`;
+  let best = list[0];
   let bestD = Infinity;
-  for (const lm of I70_LANDMARKS) {
-    const d = Math.abs(lm[0] - mp);
+  for (const lm of list) {
+    const d = Math.abs(lm.mp - mp);
     if (d < bestD) {
       bestD = d;
       best = lm;
     }
   }
-  return best[1];
+  return best.name;
 }
 
-function nameCorridorStretch(corridorId, mpLo, mpHi, dir) {
-  if (corridorId !== 'I-70') {
+function nameCorridorStretch(corridorId, mpLo, mpHi, mpDescending, landmarks = null) {
+  const list = Array.isArray(landmarks) ? landmarks : getRegionCorridorMeta(corridorId).landmarks;
+  if (list.length === 0) {
     return `${corridorId} MP ${Math.round(mpLo)}-${Math.round(mpHi)}`;
   }
   const mid = (mpLo + mpHi) / 2;
   if (mpHi - mpLo <= 4) {
-    return nearestLandmark(mid);
+    return nearestLandmark(mid, list);
   }
-  const startName = nearestLandmark(dir === 'wb' ? mpHi : mpLo);
-  const endName = nearestLandmark(dir === 'wb' ? mpLo : mpHi);
+  const startName = nearestLandmark(mpDescending ? mpHi : mpLo, list);
+  const endName = nearestLandmark(mpDescending ? mpLo : mpHi, list);
   return startName === endName ? startName : `${startName} → ${endName}`;
 }
 
@@ -233,9 +266,10 @@ export function resolveRouteRoadCondition(vm, explicitKey, isStandaloneAlt) {
   return vm.liveCorridor?.road_condition || null;
 }
 
-function buildRadarCorridorSlice(liveDir, resort, dir, maxMpOverride = null) {
+function buildRadarCorridorSlice(liveDir, resort, dir, maxMpOverride = null, opts = {}) {
   if (!liveDir) return null;
-  const corridorId = resort?.corridorId || 'I-70';
+  const corridorId = resort?.corridorId || getRegionPrimaryCorridor() || 'I-70';
+  const dirInfo = resolveCorridorDir(corridorId, dir, liveDir, opts);
   const cov = Number(liveDir.coverage_pct ?? 0);
   const hasClosure = Boolean(liveDir.has_closure);
 
@@ -290,7 +324,7 @@ function buildRadarCorridorSlice(liveDir, resort, dir, maxMpOverride = null) {
   const all = [...pieces, ...blocked].filter((s) => s.status !== 'NO_DATA');
   if (all.length === 0) return null;
 
-  all.sort((a, b) => (dir === 'wb' ? b.mpHi - a.mpHi : a.mpLo - b.mpLo));
+  all.sort((a, b) => (dirInfo.mpDescending ? b.mpHi - a.mpHi : a.mpLo - b.mpLo));
 
   const ribbon = all.map((s) => ({
     ...s,
@@ -308,7 +342,7 @@ function buildRadarCorridorSlice(liveDir, resort, dir, maxMpOverride = null) {
   if (flow.length > 0 && picked.length < 3) picked.push(flow[0]);
 
   const highlights = picked.map((s) => ({
-    label: nameCorridorStretch(corridorId, s.mpLo, s.mpHi, dir),
+    label: nameCorridorStretch(corridorId, s.mpLo, s.mpHi, dirInfo.mpDescending, dirInfo.landmarks),
     mpRange: `MP ${Math.round(s.mpLo)}-${Math.round(s.mpHi)}`,
     status: s.status,
     speedText: formatRouteSpeedText(s.status, s.meanMph, s.minMph),
@@ -316,18 +350,23 @@ function buildRadarCorridorSlice(liveDir, resort, dir, maxMpOverride = null) {
 
   const minMp = Math.min(...all.map((s) => s.mpLo));
   const maxMp = Math.max(...all.map((s) => s.mpHi));
-  return { isI70, corridorId, minMp, maxMp, ribbon, highlights };
+  return { isI70, corridorId, minMp, maxMp, ribbon, highlights, dirInfo };
 }
 
-export function buildTractionOverlays(incidents, { minMp, maxMp, offsetPct = 0, spanPct = 100 }, dir = 'wb') {
+export function buildTractionOverlays(incidents, { minMp, maxMp, offsetPct = 0, spanPct = 100 }, dir = 'wb', mpDescendingOverride = null) {
   if (!Array.isArray(incidents) || incidents.length === 0) return { overlays: [], label: null };
   const totalMp = maxMp - minMp;
   if (!Number.isFinite(totalMp) || totalMp <= 0) return { overlays: [], label: null };
+  const mpDescending = typeof mpDescendingOverride === 'boolean' ? mpDescendingOverride : isToMountain(dir);
 
   const rawRanges = [];
   const rawPoints = [];
+  let maxChainRank = 0;
   for (const inc of incidents) {
-    if (!/traction law/i.test(String(inc?.type || ''))) continue;
+    const t = String(inc?.type || '');
+    const rMatch = t.match(/\bR-?([123])\b/i);
+    if (!/traction law|chain\s+control/i.test(t) && !rMatch) continue;
+    if (rMatch) maxChainRank = Math.max(maxChainRank, Number(rMatch[1]));
     const mp = Number(inc.mp);
     if (!Number.isFinite(mp)) continue;
     const endMp = inc.end_mp !== null && inc.end_mp !== undefined ? Number(inc.end_mp) : NaN;
@@ -344,7 +383,7 @@ export function buildTractionOverlays(incidents, { minMp, maxMp, offsetPct = 0, 
   const merged = mergeIntervals(rawRanges);
   const overlays = [];
   const mpToPct = (mp) => {
-    const frac = dir === 'wb' ? (maxMp - mp) / totalMp : (mp - minMp) / totalMp;
+    const frac = mpDescending ? (maxMp - mp) / totalMp : (mp - minMp) / totalMp;
     return offsetPct + Math.max(0, Math.min(1, frac)) * spanPct;
   };
 
@@ -381,16 +420,25 @@ export function buildTractionOverlays(incidents, { minMp, maxMp, offsetPct = 0, 
   const loc = primary.isPoint || primary.mpHi <= primary.mpLo
     ? `near MP ${primary.mpLo}`
     : `MP ${primary.mpLo}-${primary.mpHi}`;
-  return { overlays, label: `AWD / winter tires · ${loc}` };
+  const prefix =
+    maxChainRank === 3
+      ? 'R-3 chains required'
+      : maxChainRank === 2
+        ? 'R-2 chain control'
+        : maxChainRank === 1
+          ? 'R-1 chain control'
+          : 'AWD / winter tires';
+  return { overlays, label: `${prefix} · ${loc}` };
 }
 
 function synthesizeUnmeasuredMessage(liveRoute, resort, activePt, fallbackLiveDir) {
   const parts = [(liveRoute?.incidents || []).length > 0 ? 'Open · incident active' : 'Open (no closures)'];
   const cond = formatRoadCondition(liveRoute?.road_condition || fallbackLiveDir?.road_condition);
   if (cond) parts.push(cond.text);
+  const trunk = getRegionPrimaryCorridor() || 'I-70';
   parts.push(
     /spillover/i.test(activePt?.note || '')
-      ? 'I-70 spillover factored in'
+      ? `${trunk} spillover factored in`
       : /historical_counts/.test(resort?.trafficModel || '')
         ? 'est. from traffic counts & weather'
         : 'baseline time + live weather/closures',
@@ -423,6 +471,8 @@ function formatStillConditionText(sc) {
 function buildStandaloneRouteSegments(liveRoute, routeKey, resort, dir, fallbackLiveDir, activePt) {
   const meta = ROUTE_DISPLAY_META[routeKey];
   if (!meta) return null;
+  const goingUp = isToMountain(dir);
+  const { dirLabel: standaloneDirLabel } = resolveCorridorDir(meta.corridorId, dir, liveRoute);
 
   if (liveRoute && (liveRoute.measured || liveRoute.has_closure)) {
     const routeLabel = liveRoute.label || meta.label;
@@ -474,7 +524,7 @@ function buildStandaloneRouteSegments(liveRoute, routeKey, resort, dir, fallback
     if (plowOnlyFlowing) {
       highlights.push({
         label: routeLabel,
-        mpRange: dir === 'wb' ? `${fromLbl} → ${toLbl}` : `${toLbl} → ${fromLbl}`,
+        mpRange: goingUp ? `${fromLbl} → ${toLbl}` : `${toLbl} → ${fromLbl}`,
         status: 'FLOWING',
         speedText: `~${Math.round(liveRoute.inferred_mph)} mph est. flowing`,
       });
@@ -519,7 +569,7 @@ function buildStandaloneRouteSegments(liveRoute, routeKey, resort, dir, fallback
     } else {
       highlights.push({
         label: routeLabel,
-        mpRange: dir === 'wb' ? `${fromLbl} → ${toLbl}` : `${toLbl} → ${fromLbl}`,
+        mpRange: goingUp ? `${fromLbl} → ${toLbl}` : `${toLbl} → ${fromLbl}`,
         status: routeStatus,
         speedText: formatRouteSpeedText(routeStatus, liveRoute.mean_mph, liveRoute.min_mph),
       });
@@ -530,12 +580,12 @@ function buildStandaloneRouteSegments(liveRoute, routeKey, resort, dir, fallback
       unmeasured: false,
       corridorId: meta.corridorId,
       routeKey,
-      title: dir === 'wb' ? `Live ${routeLabel} to ${destName}` : `Live ${routeLabel} from ${destName}`,
-      dirLabel: dir === 'wb' ? 'Westbound' : 'Eastbound',
+      title: goingUp ? `Live ${routeLabel} to ${destName}` : `Live ${routeLabel} from ${destName}`,
+      dirLabel: standaloneDirLabel,
       freshLabel: formatLiveSourceFreshLabel(liveRoute, fallbackLiveDir?.freshness_s),
-      leftLabel: dir === 'wb' ? fromLbl : toLbl,
+      leftLabel: goingUp ? fromLbl : toLbl,
       midLabel: midLbl,
-      rightLabel: dir === 'wb' ? toLbl : fromLbl,
+      rightLabel: goingUp ? toLbl : fromLbl,
       ribbon,
       highlights,
       tractionOverlays: [],
@@ -569,7 +619,7 @@ function buildStandaloneRouteSegments(liveRoute, routeKey, resort, dir, fallback
       const stateWord = routeStatus === 'STOPPED' ? 'standstill' : (routeStatus === 'SLOW' ? 'slow' : 'flowing');
       highlights.push({
         label: routeLabel,
-        mpRange: dir === 'wb' ? `${fromLbl} → ${toLbl}` : `${toLbl} → ${fromLbl}`,
+        mpRange: goingUp ? `${fromLbl} → ${toLbl}` : `${toLbl} → ${fromLbl}`,
         status: routeStatus,
         speedText: estMph !== null ? `~${estMph} mph est. ${stateWord}` : formatRouteSpeedText(routeStatus, null, null),
       });
@@ -579,12 +629,12 @@ function buildStandaloneRouteSegments(liveRoute, routeKey, resort, dir, fallback
       unmeasured: false,
       corridorId: meta.corridorId,
       routeKey,
-      title: dir === 'wb' ? `Live ${routeLabel} to ${destName}` : `Live ${routeLabel} from ${destName}`,
-      dirLabel: dir === 'wb' ? 'Westbound' : 'Eastbound',
+      title: goingUp ? `Live ${routeLabel} to ${destName}` : `Live ${routeLabel} from ${destName}`,
+      dirLabel: standaloneDirLabel,
       freshLabel: formatLiveSourceFreshLabel(liveRoute, fallbackLiveDir?.freshness_s),
-      leftLabel: dir === 'wb' ? fromLbl : toLbl,
+      leftLabel: goingUp ? fromLbl : toLbl,
       midLabel: midLbl,
-      rightLabel: dir === 'wb' ? toLbl : fromLbl,
+      rightLabel: goingUp ? toLbl : fromLbl,
       ribbon: [{ status: routeStatus, lenMi: 10, label: routeLabel, meanMph: estMph, minMph: estMph }],
       highlights,
       tractionOverlays: [],
@@ -595,22 +645,24 @@ function buildStandaloneRouteSegments(liveRoute, routeKey, resort, dir, fallback
   if (fallbackLiveDir && resort?.corridorId === meta.corridorId) {
     const slice = buildRadarCorridorSlice(fallbackLiveDir, resort, dir);
     if (slice) {
-      const eastEnd = `MP ${Math.round(slice.maxMp)}`;
-      const westEnd = `MP ${Math.round(slice.minMp)}`;
+      const highEnd = `MP ${Math.round(slice.maxMp)}`;
+      const lowEnd = `MP ${Math.round(slice.minMp)}`;
+      const { mpDescending, dirLabel } = slice.dirInfo;
       const traction = buildTractionOverlays(
         fallbackLiveDir.incidents || [],
         { minMp: slice.minMp, maxMp: slice.maxMp },
         dir,
+        mpDescending,
       );
       return {
         unmeasured: false,
         corridorId: meta.corridorId,
         routeKey,
-        dirLabel: dir === 'wb' ? 'Westbound' : 'Eastbound',
+        dirLabel,
         freshLabel: formatFreshAge(fallbackLiveDir.freshness_s),
-        leftLabel: dir === 'wb' ? eastEnd : westEnd,
+        leftLabel: mpDescending ? highEnd : lowEnd,
         midLabel: '',
-        rightLabel: dir === 'wb' ? westEnd : eastEnd,
+        rightLabel: mpDescending ? lowEnd : highEnd,
         ribbon: slice.ribbon,
         highlights: slice.highlights,
         tractionOverlays: traction.overlays,
@@ -641,11 +693,12 @@ function buildI70FallbackSlice(liveDir, resort, dir, maxMp) {
   const meanMph = Number.isFinite(liveDir.mean_mph) ? Math.round(liveDir.mean_mph) : null;
   const status = rawStatus === 'SLOW' && meanMph !== null && meanMph >= 50 ? 'FLOWING' : rawStatus;
   const lenMi = Math.max(1, clipHi - clipLo);
+  const { mpDescending, landmarks } = resolveCorridorDir('I-70', dir, liveDir);
   return {
     isI70, corridorId: 'I-70', minMp: clipLo, maxMp: clipHi,
     ribbon: [{ mpLo: clipLo, mpHi: clipHi, status, meanMph, minMph: meanMph, lenMi }],
     highlights: [{
-      label: nameCorridorStretch('I-70', clipLo, clipHi, dir),
+      label: nameCorridorStretch('I-70', clipLo, clipHi, mpDescending, landmarks),
       mpRange: `MP ${Math.round(clipLo)}-${Math.round(clipHi)}`,
       status, speedText: formatRouteSpeedText(status, meanMph, meanMph),
     }],
@@ -653,10 +706,11 @@ function buildI70FallbackSlice(liveDir, resort, dir, maxMp) {
 }
 
 function buildUs6PlusI70Segments(liveDir, resort, dir, liveUs6, activePt) {
+  const goingUp = isToMountain(dir);
   const destName = resort?.short || 'Resort';
-  const dirTitle = dir === 'wb' ? `Live US-6 → I-70 to ${destName}` : `Live I-70 → US-6 from ${destName}`;
+  const dirTitle = goingUp ? `Live US-6 → I-70 to ${destName}` : `Live I-70 → US-6 from ${destName}`;
   const us6Measured = Boolean(liveUs6 && (liveUs6.measured || liveUs6.has_closure));
-  const us6MpRange = dir === 'wb' ? 'Golden → Exit 244' : 'Exit 244 → Golden';
+  const us6MpRange = goingUp ? 'Golden → Exit 244' : 'Exit 244 → Golden';
   let us6Ribbon;
   let us6Highlight;
   if (us6Measured) {
@@ -688,7 +742,8 @@ function buildUs6PlusI70Segments(liveDir, resort, dir, liveUs6, activePt) {
   }
   const i70Ribbon = i70Slice ? i70Slice.ribbon : [];
   const i70Highlights = i70Slice ? i70Slice.highlights.slice(0, 2) : [];
-  const westEnd = i70Slice ? `${nearestLandmark(i70Slice.minMp)} (MP ${Math.round(i70Slice.minMp)})` : 'US-6 Jct (MP 244)';
+  const i70Landmarks = getRegionCorridorMeta('I-70').landmarks;
+  const westEnd = i70Slice ? `${nearestLandmark(i70Slice.minMp, i70Landmarks)} (MP ${Math.round(i70Slice.minMp)})` : 'US-6 Jct (MP 244)';
   const eastEnd = 'Golden (US-6)';
   let traction = { overlays: [], label: null };
   let midPct = null;
@@ -696,22 +751,23 @@ function buildUs6PlusI70Segments(liveDir, resort, dir, liveUs6, activePt) {
     const i70Len = i70Slice.maxMp - i70Slice.minMp;
     const totalLen = US6_CLEAR_CREEK_LEN_MI + i70Len;
     const spanPct = (i70Len / totalLen) * 100;
-    const offsetPct = dir === 'wb' ? (US6_CLEAR_CREEK_LEN_MI / totalLen) * 100 : 0;
-    midPct = Number((dir === 'wb' ? (US6_CLEAR_CREEK_LEN_MI / totalLen) * 100 : (i70Len / totalLen) * 100).toFixed(1));
+    const offsetPct = goingUp ? (US6_CLEAR_CREEK_LEN_MI / totalLen) * 100 : 0;
+    midPct = Number((goingUp ? (US6_CLEAR_CREEK_LEN_MI / totalLen) * 100 : (i70Len / totalLen) * 100).toFixed(1));
     traction = buildTractionOverlays(
       liveDir?.incidents || [],
       { minMp: i70Slice.minMp, maxMp: i70Slice.maxMp, offsetPct, spanPct },
       dir,
+      goingUp,
     );
   }
   return {
     unmeasured: false, corridorId: 'US-6', routeKey: 'g_us6_golden', title: dirTitle,
-    dirLabel: dir === 'wb' ? 'Westbound' : 'Eastbound',
+    dirLabel: goingUp ? 'Westbound' : 'Eastbound',
     freshLabel: formatLiveSourceFreshLabel(liveUs6, minFreshnessS(liveDir?.freshness_s, liveUs6?.freshness_s)),
-    leftLabel: dir === 'wb' ? eastEnd : westEnd, midLabel: i70Slice ? 'US-6 Jct (MP 244)' : '', midPct,
-    rightLabel: dir === 'wb' ? westEnd : eastEnd,
-    ribbon: dir === 'wb' ? [...us6Ribbon, ...i70Ribbon] : [...i70Ribbon, ...us6Ribbon],
-    highlights: dir === 'wb' ? [us6Highlight, ...i70Highlights] : [...i70Highlights, us6Highlight],
+    leftLabel: goingUp ? eastEnd : westEnd, midLabel: i70Slice ? 'US-6 Jct (MP 244)' : '', midPct,
+    rightLabel: goingUp ? westEnd : eastEnd,
+    ribbon: goingUp ? [...us6Ribbon, ...i70Ribbon] : [...i70Ribbon, ...us6Ribbon],
+    highlights: goingUp ? [us6Highlight, ...i70Highlights] : [...i70Highlights, us6Highlight],
     tractionOverlays: traction.overlays,
     tractionLabel: traction.label,
   };
@@ -737,8 +793,8 @@ export function buildCorridorSegments(liveDir, resort, dir = 'wb', opts = {}) {
   }
 
   if (!liveDir) return null;
-  const corridorId = resort?.corridorId || 'I-70';
-  const slice = buildRadarCorridorSlice(liveDir, resort, dir);
+  const corridorId = resort?.corridorId || getRegionPrimaryCorridor() || 'I-70';
+  const slice = buildRadarCorridorSlice(liveDir, resort, dir, null, opts);
   if (!slice) {
     const cov = Number(liveDir.coverage_pct ?? 0);
     if (cov <= 0 && !liveDir.has_closure && !(liveDir.blocked_stretches || []).length) {
@@ -757,25 +813,30 @@ export function buildCorridorSegments(liveDir, resort, dir = 'wb', opts = {}) {
     return null;
   }
 
-  const eastEnd = slice.isI70 ? `${nearestLandmark(slice.maxMp)} (MP ${Math.round(slice.maxMp)})` : `MP ${Math.round(slice.maxMp)}`;
-  const westEnd = slice.isI70 ? `${nearestLandmark(slice.minMp)} (MP ${Math.round(slice.minMp)})` : `MP ${Math.round(slice.minMp)}`;
-  const { midLabel, midPct } = slice.isI70 ? pickMidLandmark(slice.minMp, slice.maxMp, dir) : { midLabel: '', midPct: null };
+  const { mpDescending, dirLabel, landmarks } = slice.dirInfo;
+  const hasLandmarks = landmarks.length > 0;
+  const highEnd = hasLandmarks ? `${nearestLandmark(slice.maxMp, landmarks)} (MP ${Math.round(slice.maxMp)})` : `MP ${Math.round(slice.maxMp)}`;
+  const lowEnd = hasLandmarks ? `${nearestLandmark(slice.minMp, landmarks)} (MP ${Math.round(slice.minMp)})` : `MP ${Math.round(slice.minMp)}`;
+  const { midLabel, midPct } = hasLandmarks
+    ? pickMidLandmark(slice.minMp, slice.maxMp, mpDescending, landmarks)
+    : { midLabel: '', midPct: null };
   const traction = buildTractionOverlays(
     liveDir.incidents || [],
     { minMp: slice.minMp, maxMp: slice.maxMp },
     dir,
+    mpDescending,
   );
 
   return {
     unmeasured: false,
     corridorId,
     routeKey,
-    dirLabel: dir === 'wb' ? 'Westbound' : 'Eastbound',
+    dirLabel,
     freshLabel: formatFreshAge(liveDir.freshness_s),
-    leftLabel: dir === 'wb' ? eastEnd : westEnd,
+    leftLabel: mpDescending ? highEnd : lowEnd,
     midLabel,
     midPct,
-    rightLabel: dir === 'wb' ? westEnd : eastEnd,
+    rightLabel: mpDescending ? lowEnd : highEnd,
     ribbon: slice.ribbon,
     highlights: slice.highlights,
     tractionOverlays: traction.overlays,

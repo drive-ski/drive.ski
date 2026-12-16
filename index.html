@@ -28,8 +28,8 @@
   <meta name="twitter:image" content="https://drive.ski/icons/og-card.png" />
   <meta name="twitter:image:alt" content="drive.ski corridor departure wave card showing an early morning clear window before the peak rush, powered by CDOT Wavetronix radar and NOAA/NWS forecasts." />
   <link rel="manifest" href="manifest.webmanifest" />
-  <link rel="icon" type="image/svg+xml" href="icons/icon.svg?v=37" />
-  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=37" />
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg?v=38" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=38" />
   <link rel="alternate" type="application/json" title="Drive.Ski Master Catalog" href="api/v1/index.json" />
   <link rel="alternate" type="application/json" title="Drive.Ski Corridor Feed" href="api/v1/corridor.json" />
   <link rel="describedby" type="text/plain" title="Agent Handbook (llms.txt)" href="llms.txt" />
@@ -343,36 +343,39 @@ html, body {
 dialog:not([open]),
 .ds-toast[hidden] { display: none; }
   </style>
-  <link rel="preload" href="styles/app.css?v=37" as="style" onload="this.onload=null;this.rel='stylesheet'" />
-  <noscript><link rel="stylesheet" href="styles/app.css?v=37" /></noscript>
+  <link rel="preload" href="styles/app.css?v=38" as="style" onload="this.onload=null;this.rel='stylesheet'" />
+  <noscript><link rel="stylesheet" href="styles/app.css?v=38" /></noscript>
   <script type="importmap">
   {
     "imports": {
-      "./js/analytics.js": "./js/analytics.js?v=37",
-      "./js/core/live_refresh.js": "./js/core/live_refresh.js?v=37",
-      "./js/core/observed_actuals.js": "./js/core/observed_actuals.js?v=37",
-      "./js/curve.js": "./js/curve.js?v=37",
-      "./js/geohash.js": "./js/geohash.js?v=37",
-      "./js/places_search.js": "./js/places_search.js?v=37",
-      "./js/sheets/corridor_ribbon.js": "./js/sheets/corridor_ribbon.js?v=37",
-      "./js/sheets/receipts.js": "./js/sheets/receipts.js?v=37",
-      "./js/sheets/receipts_data.js": "./js/sheets/receipts_data.js?v=37",
-      "./js/sheets/receipts_supplements.js": "./js/sheets/receipts_supplements.js?v=37",
-      "./js/uncertainty.js": "./js/uncertainty.js?v=37",
-      "./js/view_model.js": "./js/view_model.js?v=37",
-      "./js/why_sheet.js": "./js/why_sheet.js?v=37"
+      "./js/analytics.js": "./js/analytics.js?v=38",
+      "./js/core/live_refresh.js": "./js/core/live_refresh.js?v=38",
+      "./js/core/observed_actuals.js": "./js/core/observed_actuals.js?v=38",
+      "./js/core/region.js": "./js/core/region.js?v=38",
+      "./js/curve.js": "./js/curve.js?v=38",
+      "./js/geohash.js": "./js/geohash.js?v=38",
+      "./js/places_search.js": "./js/places_search.js?v=38",
+      "./js/sheets/corridor_ribbon.js": "./js/sheets/corridor_ribbon.js?v=38",
+      "./js/sheets/receipts.js": "./js/sheets/receipts.js?v=38",
+      "./js/sheets/receipts_data.js": "./js/sheets/receipts_data.js?v=38",
+      "./js/sheets/receipts_supplements.js": "./js/sheets/receipts_supplements.js?v=38",
+      "./js/uncertainty.js": "./js/uncertainty.js?v=38",
+      "./js/view_model.js": "./js/view_model.js?v=38",
+      "./js/why_sheet.js": "./js/why_sheet.js?v=38"
     }
   }
   </script>
-  <link rel="modulepreload" href="js/app.js?v=37" />
-  <link rel="modulepreload" href="js/geohash.js?v=37" />
-  <link rel="modulepreload" href="js/view_model.js?v=37" />
-  <link rel="modulepreload" href="js/curve.js?v=37" />
-  <link rel="modulepreload" href="js/uncertainty.js?v=37" />
-  <link rel="modulepreload" href="js/core/observed_actuals.js?v=37" />
-  <link rel="modulepreload" href="js/core/live_refresh.js?v=37" />
+  <link rel="modulepreload" href="js/app.js?v=38" />
+  <link rel="modulepreload" href="js/core/region.js?v=38" />
+  <link rel="modulepreload" href="js/geohash.js?v=38" />
+  <link rel="modulepreload" href="js/view_model.js?v=38" />
+  <link rel="modulepreload" href="js/curve.js?v=38" />
+  <link rel="modulepreload" href="js/uncertainty.js?v=38" />
+  <link rel="modulepreload" href="js/core/observed_actuals.js?v=38" />
+  <link rel="modulepreload" href="js/core/live_refresh.js?v=38" />
   <script>
   (function () {
+    var reg = (window.__dsRegion && (window.__dsRegion.region || window.__dsRegion)) || null;
     var SLUGS = { breck: 1, keystone: 1, copper: 1, vail: 1, bc: 1, abasin: 1, loveland: 1, wp: 1, eldora: 1 };
     var ALIAS = {
       breckenridge: 'breck', 'breckenridge-ski-resort': 'breck', 'keystone-resort': 'keystone',
@@ -382,6 +385,12 @@ dialog:not([open]),
       'winter-park': 'wp', 'winter-park-resort': 'wp', winterpark: 'wp',
       'eldora-mountain': 'eldora', 'eldora-mountain-resort': 'eldora'
     };
+    if (reg && Array.isArray(reg.resort_slugs) && reg.resort_slugs.length > 0) {
+      SLUGS = {};
+      for (var ri = 0; ri < reg.resort_slugs.length; ri += 1) SLUGS[String(reg.resort_slugs[ri]).toLowerCase()] = 1;
+      ALIAS = (reg.resort_aliases && typeof reg.resort_aliases === 'object') ? reg.resort_aliases : {};
+    }
+    var defaultSlug = (reg && reg.default_resort) ? String(reg.default_resort).toLowerCase() : 'breck';
     function norm(raw) {
       var k = String(raw || '').trim().toLowerCase().replace(/\s+/g, '-');
       return SLUGS[k] ? k : (ALIAS[k] || null);
@@ -416,7 +425,7 @@ dialog:not([open]),
         slug = norm(saved && saved.resort);
       }
     } catch { slug = slug || null; }
-    slug = slug || 'breck';
+    slug = slug || defaultSlug;
     function getJson(url, opts) {
       return fetch(url, opts).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });
     }
@@ -643,6 +652,6 @@ dialog:not([open]),
     </nav>
   </noscript>
 
-  <script type="module" src="js/app.js?v=37"></script>
+  <script type="module" src="js/app.js?v=38"></script>
 </body>
 </html>

@@ -10,6 +10,7 @@
  */
 
 import { getActualScopeMeta } from '../core/observed_actuals.js';
+import { getRegionPrimaryCorridor } from '../core/region.js';
 import {
   AXIS_LIMIT_MIN,
   HISTOGRAM_MIN_OBS,
@@ -302,6 +303,7 @@ export function renderReceiptsSheetContent({
       if (typeof onTogglePicker === 'function') onTogglePicker();
     };
   }
+  const trunk = getRegionPrimaryCorridor() || 'I-70';
   if (subEl) {
     if (isAwaiting) {
       subEl.textContent = 'New model live · awaiting first graded trips';
@@ -309,10 +311,10 @@ export function renderReceiptsSheetContent({
       const tripWord = vm.count === 1 ? 'trip' : 'trips';
       subEl.textContent =
         vm.rangeKey === 'today'
-          ? 'Locked calls vs. I-70 radar & cameras'
-          : `${vm.count} graded ${tripWord} · I-70 radar & cameras`;
+          ? `Locked calls vs. ${trunk} radar & cameras`
+          : `${vm.count} graded ${tripWord} · ${trunk} radar & cameras`;
     } else {
-      subEl.textContent = 'Locked calls vs. I-70 radar & cameras';
+      subEl.textContent = `Locked calls vs. ${trunk} radar & cameras`;
     }
   }
 
@@ -411,7 +413,7 @@ export function renderReceiptsSheetContent({
     lockedHtml +
     archiveHtml +
     `<div class="ds-why-foot">` +
-    `<span class="ds-rc-foot-note">I-70 radar &amp; cameras · locked before departure</span>` +
+    `<span class="ds-rc-foot-note">${esc(trunk)} radar &amp; cameras · locked before departure</span>` +
     `<div class="ds-links-row"><a href="api/v1/receipts.json" target="_blank" rel="noopener">receipts.json</a></div>` +
     `</div>`;
 

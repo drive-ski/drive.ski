@@ -6,31 +6,9 @@
  * both WB and EB trips so future arrivals never display as `settled` actuals.
  */
 
-const SCOPE_RANK = Object.freeze({ i70_trunk: 3, cv_cam: 2, transit: 1, full: 0 });
+import { getRegionPrimaryCorridor, isToMountain } from './region.js';
 
-const SCOPE_META = Object.freeze({
-  i70_trunk: Object.freeze({
-    settledSuffix: 'I-70 actual',
-    inflightSuffix: 'I-70 en route',
-    note: 'I-70 + spur est.',
-    receiptTag: ' · I-70 radar',
-    whyDetail: 'I-70 radar; local spur estimated',
-  }),
-  transit: Object.freeze({
-    settledSuffix: 'transit actual',
-    inflightSuffix: 'transit en route',
-    note: 'transit GPS',
-    receiptTag: ' · transit',
-    whyDetail: 'transit GPS',
-  }),
-  cv_cam: Object.freeze({
-    settledSuffix: 'I-70 + cam actual',
-    inflightSuffix: 'I-70 + cam en route',
-    note: 'I-70 + cam',
-    receiptTag: ' · I-70 + cam',
-    whyDetail: 'I-70 radar + cameras',
-  }),
-});
+const SCOPE_RANK = Object.freeze({ trunk: 3, i70_trunk: 3, cv_cam: 2, transit: 1, full: 0 });
 
 const EMPTY_OBSERVED = Object.freeze({
   actualS: null,
@@ -52,17 +30,53 @@ function mergeScopes(a, b) {
   return (SCOPE_RANK[a] ?? -1) >= (SCOPE_RANK[b] ?? -1) ? a : b;
 }
 
-export function getActualScopeMeta(scope) {
-  return scope && Object.prototype.hasOwnProperty.call(SCOPE_META, scope) ? SCOPE_META[scope] : null;
+function resolveTrunkLabel(scope, trunkLabel = null) {
+  if (trunkLabel) return String(trunkLabel);
+  if (scope === 'i70_trunk') return 'I-70';
+  return getRegionPrimaryCorridor() || 'I-70';
+}
+
+export function getActualScopeMeta(scope, trunkLabel = null) {
+  if (!scope) return null;
+  if (scope === 'transit') {
+    return {
+      settledSuffix: 'transit actual',
+      inflightSuffix: 'transit en route',
+      note: 'transit GPS',
+      receiptTag: ' · transit',
+      whyDetail: 'transit GPS',
+    };
+  }
+  if (scope === 'i70_trunk' || scope === 'trunk') {
+    const trunk = resolveTrunkLabel(scope, trunkLabel);
+    return {
+      settledSuffix: `${trunk} actual`,
+      inflightSuffix: `${trunk} en route`,
+      note: `${trunk} + spur est.`,
+      receiptTag: ` · ${trunk} radar`,
+      whyDetail: `${trunk} radar; local spur estimated`,
+    };
+  }
+  if (scope === 'cv_cam') {
+    const trunk = resolveTrunkLabel(scope, trunkLabel);
+    return {
+      settledSuffix: `${trunk} + cam actual`,
+      inflightSuffix: `${trunk} + cam en route`,
+      note: `${trunk} + cam`,
+      receiptTag: ` · ${trunk} + cam`,
+      whyDetail: `${trunk} radar + cameras`,
+    };
+  }
+  return null;
 }
 
 /**
  * Format an honest, compact suffix for hero & curve observed actuals labels.
  * Preserves exact legacy wording ('actual' / 'en route') when scope is 'full' or absent.
  */
-export function formatActualScopeSuffix(scope, state = 'settled') {
+export function formatActualScopeSuffix(scope, state = 'settled', trunkLabel = null) {
   const isInflight = state === 'inflight';
-  const meta = getActualScopeMeta(scope);
+  const meta = getActualScopeMeta(scope, trunkLabel);
   if (meta) return isInflight ? meta.inflightSuffix : meta.settledSuffix;
   return isInflight ? 'en route' : 'actual';
 }
@@ -71,11 +85,12 @@ export function formatActualScopeSuffix(scope, state = 'settled') {
  * Format a compact plain-English provenance qualifier for non-full actual scopes.
  * Returns empty string for 'full' or absent scope (backward-compatible with pre-v34 feeds).
  */
-export function formatActualScopeNote(scope, spurPct = null) {
-  const meta = getActualScopeMeta(scope);
+export function formatActualScopeNote(scope, spurPct = null, trunkLabel = null) {
+  const meta = getActualScopeMeta(scope, trunkLabel);
   if (!meta) return '';
-  if (scope === 'i70_trunk' && Number.isFinite(spurPct) && spurPct >= 1) {
-    return `I-70 + ${Math.round(spurPct)}% spur est.`;
+  if ((scope === 'i70_trunk' || scope === 'trunk') && Number.isFinite(spurPct) && spurPct >= 1) {
+    const trunk = resolveTrunkLabel(scope, trunkLabel);
+    return `${trunk} + ${Math.round(spurPct)}% spur est.`;
   }
   return meta.note;
 }
@@ -197,13 +212,14 @@ export function resolveObservedActual({ dir, hour, feederS, row, obsBins = null,
   const safeFeederS = Math.max(0, Number(feederS));
   const enterMin = depMin + safeFeederS / 60;
 
-  // Causality Gate #1 (WB): origin has not even reached the I-70 gateway yet.
-  if (dir === 'wb' && feedNowMin !== null && enterMin >= feedNowMin) {
+  const goingUp = isToMountain(dir);
+  // Causality Gate #1 (to_mountain / wb): origin has not reached the corridor gateway yet.
+  if (goingUp && feedNowMin !== null && enterMin >= feedNowMin) {
     return { ...EMPTY_OBSERVED };
   }
 
   const hasBins = Boolean(
-    dir === 'wb' &&
+    goingUp &&
       obsBins &&
       Number(obsBins.step_m) > 0 &&
       obsBins.entries &&

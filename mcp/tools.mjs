@@ -8,6 +8,11 @@
  */
 
 import {
+  getRegionResortSlugs,
+  isToMountain,
+  normalizeRegionConfig,
+} from '../js/core/region.js';
+import {
   buildDayOptions,
   buildTripViewModel,
   formatDecimalClock,
@@ -34,6 +39,7 @@ import {
   resolveMcpLimit,
   resolveMcpResortSlug,
   resolveOriginToGeohash,
+  resolveToolBaseUrls,
   tryResolveOriginWithoutPlaces,
 } from './args.mjs';
 import { executeCompareResorts } from './compare.mjs';
@@ -135,14 +141,28 @@ function compactAlerts(rawAlerts) {
   }));
 }
 
-async function executeListResorts({ baseUrl, fetchImpl, timeoutMs }) {
+async function loadRegionContextIfNeeded({ baseUrl, regionId, fetchImpl, timeoutMs }) {
+  if (!regionId || regionId === 'co') return null;
+  let idx;
+  try {
+    idx = await fetchJson(baseUrl, 'api/v1/index.json', fetchImpl, { timeoutMs, cacheTtlS: 120 });
+  } catch {
+    throw new Error(`Region "${regionId}" catalog unavailable.`);
+  }
+  if (!idx?.region) {
+    throw new Error(`Region "${regionId}" catalog unavailable.`);
+  }
+  return normalizeRegionConfig(idx.region, idx.hubs || null, idx.resorts || null);
+}
+
+async function executeListResorts({ baseUrl, publicBaseUrl, fetchImpl, timeoutMs }) {
   const idx = await fetchJson(baseUrl, 'api/v1/index.json', fetchImpl, { timeoutMs, cacheTtlS: 120 });
   const rawResorts = Array.isArray(idx?.resorts) ? idx.resorts : [];
   return {
     generated_at_utc: idx?.generated_at_utc ?? null,
     local_time: idx?.local_time ?? null,
-    live_endpoint: idx?.endpoints?.live ?? 'https://drive.ski/api/v1/live.json',
-    compare_endpoint: idx?.endpoints?.compare ?? 'https://drive.ski/api/v1/compare.json',
+    live_endpoint: idx?.endpoints?.live ?? `${publicBaseUrl}/api/v1/live.json`,
+    compare_endpoint: idx?.endpoints?.compare ?? `${publicBaseUrl}/api/v1/compare.json`,
     resorts: rawResorts.map((r) => ({
       slug: String(r?.slug || ''),
       name: String(r?.name || ''),
@@ -153,15 +173,18 @@ async function executeListResorts({ baseUrl, fetchImpl, timeoutMs }) {
       data_quality: r?.data_quality ?? null,
       passes: Array.isArray(r?.passes) ? r.passes : [],
       pass_season: r?.pass_season ?? idx?.pass_season ?? null,
-      endpoint: r?.endpoint ?? (r?.slug ? `https://drive.ski/api/v1/resorts/${r.slug}.json` : null),
+      endpoint: r?.endpoint ?? (r?.slug ? `${publicBaseUrl}/api/v1/resorts/${r.slug}.json` : null),
     })),
     hubs: Array.isArray(idx?.hubs) ? idx.hubs : [],
     corridor_status_summary: isPlainObject(idx?.corridor_status_summary) ? idx.corridor_status_summary : {},
   };
 }
 
-async function executeCorridorStatus(safeArgs, { baseUrl, fetchImpl, timeoutMs }) {
-  const filter = resolveMcpCorridor(safeArgs.corridor);
+async function executeCorridorStatus(safeArgs, { baseUrl, regionCfg = null, fetchImpl, timeoutMs }) {
+  let filter = null;
+  if (!regionCfg) {
+    filter = resolveMcpCorridor(safeArgs.corridor);
+  }
   let live;
   try {
     live = await fetchJson(baseUrl, 'api/v1/live.json', fetchImpl, { timeoutMs, cacheTtlS: 120 });
@@ -173,6 +196,10 @@ async function executeCorridorStatus(safeArgs, { baseUrl, fetchImpl, timeoutMs }
     }
   }
   const allCorridors = isPlainObject(live?.corridors) ? live.corridors : {};
+  if (regionCfg) {
+    const liveKeys = Object.keys(allCorridors);
+    filter = resolveMcpCorridor(safeArgs.corridor, liveKeys.length > 0 ? liveKeys : null, regionCfg);
+  }
   const corridors = filter ? (allCorridors[filter] ? { [filter]: allCorridors[filter] } : {}) : allCorridors;
   return {
     generated_at_utc: live?.generated_at_utc ?? null,
@@ -259,16 +286,17 @@ async function executeAccuracyReceipts(safeArgs, { baseUrl, fetchImpl, timeoutMs
   };
 }
 
-async function executeSkiDeparture(safeArgs, { baseUrl, fetchImpl, timeoutMs, nowMs }) {
-  const slug = resolveMcpResortSlug(safeArgs.resort);
+async function executeSkiDeparture(safeArgs, { baseUrl, publicBaseUrl, regionCfg = null, fetchImpl, timeoutMs, nowMs }) {
+  const slug = resolveMcpResortSlug(safeArgs.resort, regionCfg);
   if (!slug) {
-    throw new Error('Unknown resort. Valid slugs: breck, keystone, copper, vail, bc, abasin, loveland, wp, eldora.');
+    const validList = [...getRegionResortSlugs(regionCfg)].join(', ');
+    throw new Error(`Unknown resort. Valid slugs: ${validList}.`);
   }
-  const dirResolved = resolveMcpDirection(safeArgs.direction);
+  const dirResolved = resolveMcpDirection(safeArgs.direction, regionCfg);
   const arriveByHour = resolveMcpArriveBy(safeArgs.arrive_by);
   const confidenceLevel = resolveMcpEnum(safeArgs.confidence_level, 'confidence_level', VALID_CONFIDENCE_LEVELS, 'typical');
 
-  const fastOrigin = tryResolveOriginWithoutPlaces(safeArgs.origin);
+  const fastOrigin = tryResolveOriginWithoutPlaces(safeArgs.origin, regionCfg);
   const [resortFeed, feeders, places] = await Promise.all([
     fetchJson(baseUrl, `api/v1/resorts/${slug}.json`, fetchImpl, { timeoutMs, cacheTtlS: 120 }),
     fetchJson(baseUrl, 'api/v1/feeders.json', fetchImpl, { timeoutMs, cacheTtlS: 300 }).catch(() => null),
@@ -288,7 +316,7 @@ async function executeSkiDeparture(safeArgs, { baseUrl, fetchImpl, timeoutMs, no
   const dateResolved = resolveMcpDate(safeArgs.date, resortFeed.local_time || '', validDates);
   const originResolved = fastOrigin.resolved
     ? { geohash: fastOrigin.geohash, fallback: fastOrigin.fallback, note: fastOrigin.note }
-    : resolveOriginToGeohash(safeArgs.origin, places);
+    : resolveOriginToGeohash(safeArgs.origin, places, regionCfg);
 
   const vm = buildTripViewModel({
     resortFeed,
@@ -296,6 +324,7 @@ async function executeSkiDeparture(safeArgs, { baseUrl, fetchImpl, timeoutMs, no
     geohash: originResolved.geohash,
     dir: dirResolved.dir,
     dateIso: dateResolved.dateIso,
+    region: regionCfg,
   });
   if (!vm) throw new Error(`Unable to build departure model for ${slug}`);
 
@@ -324,7 +353,7 @@ async function executeSkiDeparture(safeArgs, { baseUrl, fetchImpl, timeoutMs, no
   const estArrHr = canComputeArr ? optHour + optPt.durationS / 3600 : null;
   const estArrivalLocal = estArrHr !== null ? formatDecimalClock(estArrHr) : null;
   const estAtLiftLocal =
-    estArrHr !== null && dirResolved.dir === 'wb' && Number.isFinite(vm.resort.parkToLiftMin)
+    estArrHr !== null && isToMountain(dirResolved.dir) && Number.isFinite(vm.resort.parkToLiftMin)
       ? formatDecimalClock(estArrHr + vm.resort.parkToLiftMin / 60)
       : null;
 
@@ -462,7 +491,7 @@ async function executeSkiDeparture(safeArgs, { baseUrl, fetchImpl, timeoutMs, no
       if (missExplanation) row.miss_explanation = missExplanation;
       return row;
     }),
-    short_url: buildShortUrl(slug, dirResolved.dir, vm.origin.geohash, vm.date?.date || null, vm.date?.key === 'outlook'),
+    short_url: buildShortUrl(slug, dirResolved.dir, vm.origin.geohash, vm.date?.date || null, vm.date?.key === 'outlook', publicBaseUrl),
   };
 }
 
@@ -472,7 +501,12 @@ export async function executeTool(
   { baseUrl = 'https://drive.ski', fetchImpl = fetch, timeoutMs = DEFAULT_UPSTREAM_TIMEOUT_MS, nowMs = Date.now() } = {},
 ) {
   const safeArgs = isPlainObject(args) ? args : {};
-  const ctx = { baseUrl, fetchImpl, timeoutMs, nowMs };
+  const { fetchBaseUrl, publicBaseUrl, regionId } = resolveToolBaseUrls(safeArgs.region, baseUrl);
+  const needsRegionCfg = name === 'get_corridor_status' || name === 'get_ski_departure' || name === 'compare_resorts';
+  const regionCfg = needsRegionCfg
+    ? await loadRegionContextIfNeeded({ baseUrl: fetchBaseUrl, regionId, fetchImpl, timeoutMs })
+    : null;
+  const ctx = { baseUrl: fetchBaseUrl, publicBaseUrl, regionId, regionCfg, fetchImpl, timeoutMs, nowMs };
   if (name === 'list_resorts') return executeListResorts(ctx);
   if (name === 'get_corridor_status') return executeCorridorStatus(safeArgs, ctx);
   if (name === 'get_accuracy_receipts') return executeAccuracyReceipts(safeArgs, ctx);

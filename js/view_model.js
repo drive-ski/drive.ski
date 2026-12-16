@@ -13,7 +13,17 @@ import {
   parseFeedNowMin,
   resolveObservedActual,
 } from './core/observed_actuals.js';
-import { decodeGeohash, encodeGeohash, haversineKm, isInColoradoGeohash } from './geohash.js';
+import { decodeGeohash, encodeGeohash, haversineKm, isInRegionGeohash } from './geohash.js';
+import {
+  DEFAULT_CO_HUBS,
+  getRegionConfig,
+  getRegionDefaultGeohash,
+  getRegionHubs,
+  getRegionShortName,
+  getRegionUnitSystem,
+  resolveDirKey,
+  resolveLiveCompass,
+} from './core/region.js';
 import {
   STORM_SPREAD_THRESHOLD_S,
   computeAsymmetricUncertaintyBands,
@@ -54,21 +64,17 @@ export {
   wbCost,
 };
 
-const RAW_HUBS = [
-  { id: 'denver', label: 'Denver', short: 'Denver', lat: 39.7392, lon: -104.9903 },
-  { id: 'boulder', label: 'Boulder', short: 'Boulder', lat: 40.0150, lon: -105.2705 },
-  { id: 'golden', label: 'Golden', short: 'Golden', lat: 39.7555, lon: -105.2211 },
-  { id: 'dia', label: 'Denver Airport (DEN)', short: 'DIA', lat: 39.8561, lon: -104.6737 },
-  { id: 'colorado-springs', label: 'Colorado Springs', short: 'Colo Springs', lat: 38.8339, lon: -104.8214 },
-  { id: 'fort-collins', label: 'Fort Collins', short: 'Fort Collins', lat: 40.5853, lon: -105.0844 },
-];
-
-export const CANONICAL_HUBS = RAW_HUBS.map((h) => ({
-  ...h,
-  geohash: encodeGeohash(h.lat, h.lon, 6),
-}));
+export const CANONICAL_HUBS = DEFAULT_CO_HUBS.map((h) => ({ ...h }));
 
 export const DEFAULT_HUB_GEOHASH = CANONICAL_HUBS[0].geohash;
+
+export function getCanonicalHubs(region = null) {
+  return getRegionHubs(region);
+}
+
+export function getDefaultHubGeohash(region = null) {
+  return getRegionDefaultGeohash(region);
+}
 
 const ROUTE_SHORT_MAP = {
   'US-6 Clear Creek': 'US-6',
@@ -101,7 +107,7 @@ export const STALE_FEED_THRESHOLD_S = 1200;
 export function shortRouteLabel(route) {
   if (!route) return '';
   if (ROUTE_SHORT_MAP[route]) return ROUTE_SHORT_MAP[route];
-  const m = String(route).match(/^((?:I|US|CO)-\d+)/i);
+  const m = String(route).match(/^((?:I|US|CO|CA|SR|NV|UT|WA|OR|WY|MT|HWY)-\d+)/i);
   return m ? m[1].toUpperCase() : String(route);
 }
 
@@ -110,15 +116,41 @@ export function formatTempF(tempC) {
   return `${Math.round((tempC * 9) / 5 + 32)}°F`;
 }
 
-export function formatSnowInHr(snowMmH) {
+export function formatTemp(tempC, unitSystem = null) {
+  if (!Number.isFinite(tempC)) return null;
+  const units = unitSystem || getRegionUnitSystem();
+  if (units === 'metric') return `${Math.round(tempC)}°C`;
+  return `${Math.round((tempC * 9) / 5 + 32)}°F`;
+}
+
+export function formatSpeed(mph, unitSystem = null) {
+  if (!Number.isFinite(mph)) return null;
+  const units = unitSystem || getRegionUnitSystem();
+  if (units === 'metric') return `${Math.round(mph * 1.609344)} km/h`;
+  return `${Math.round(mph)} mph`;
+}
+
+export function formatSnowInHr(snowMmH, unitSystem = null) {
   if (!Number.isFinite(snowMmH) || snowMmH <= 0.1) return null;
+  const units = unitSystem || getRegionUnitSystem();
+  if (units === 'metric') {
+    const cmHr = snowMmH / 10;
+    return `${cmHr < 0.2 ? '<0.2' : cmHr.toFixed(1)} cm/hr`;
+  }
   const inHr = snowMmH / 25.4;
   return `${inHr < 0.1 ? '<0.1' : inHr.toFixed(1)} in/hr`;
 }
 
-export function formatSnowLabel(snowMmH) {
+export function formatSnowLabel(snowMmH, unitSystem = null) {
   if (!Number.isFinite(snowMmH) || snowMmH <= 0.1) return null;
+  const units = unitSystem || getRegionUnitSystem();
   const inHr = snowMmH / 25.4;
+  if (units === 'metric') {
+    const cmHr = snowMmH / 10;
+    if (inHr < 0.1) return 'Light snow';
+    if (inHr < 0.25) return `Snow (${cmHr.toFixed(1)} cm/hr)`;
+    return `Heavy snow (${cmHr.toFixed(1)} cm/hr)`;
+  }
   if (inHr < 0.1) return 'Light snow';
   if (inHr < 0.25) return `Snow (${inHr.toFixed(1)} in/hr)`;
   return `Heavy snow (${inHr.toFixed(1)} in/hr)`;
@@ -182,20 +214,25 @@ export function interpFeeders(feeders, lat, lon) {
   return out;
 }
 
-export function resolveOriginZone(geohash, feeders = null) {
-  const safeHash = isInColoradoGeohash(geohash) ? geohash.toLowerCase().slice(0, 6) : DEFAULT_HUB_GEOHASH;
-  const pt = decodeGeohash(safeHash) || { lat: 39.7392, lon: -104.9903 };
+export function resolveOriginZone(geohash, feeders = null, region = null) {
+  const cfg = getRegionConfig(region);
+  const hubs = getRegionHubs(cfg);
+  const defaultHash = getRegionDefaultGeohash(cfg);
+  const safeHash = isInRegionGeohash(geohash, cfg) ? geohash.toLowerCase().slice(0, 6) : defaultHash;
+  const fallbackPt = hubs[0] ? { lat: hubs[0].lat, lon: hubs[0].lon } : { lat: 39.7392, lon: -104.9903 };
+  const pt = decodeGeohash(safeHash) || fallbackPt;
 
-  const nearestHub = CANONICAL_HUBS
+  const nearestHub = hubs
     .map((hub) => ({ hub, distKm: haversineKm(pt.lat, pt.lon, hub.lat, hub.lon) }))
     .sort((a, b) => a.distKm - b.distKm)[0];
 
-  const places = Array.isArray(feeders?.places) && feeders.places.length > 0 ? feeders.places : CANONICAL_HUBS;
+  const places = Array.isArray(feeders?.places) && feeders.places.length > 0 ? feeders.places : hubs;
   const nearestPlace = places
     .map((p) => ({ place: p, distKm: haversineKm(pt.lat, pt.lon, p.lat, p.lon) }))
     .sort((a, b) => a.distKm - b.distKm)[0];
 
   const shortPlace = compactPlaceName(nearestPlace.place.short || nearestPlace.place.label);
+  const regionZoneLabel = cfg?.region_id === 'co' ? 'Front Range' : getRegionShortName(cfg);
   let displayLabel;
   let fullLabel;
   if (nearestPlace.distKm <= PLACE_EXACT_KM) {
@@ -206,7 +243,7 @@ export function resolveOriginZone(geohash, feeders = null) {
     fullLabel = `Zone ${safeHash} (near ${nearestPlace.place.label})`;
   } else {
     displayLabel = `Zone ${safeHash}`;
-    fullLabel = `Zone ${safeHash} (Front Range)`;
+    fullLabel = `Zone ${safeHash} (${regionZoneLabel})`;
   }
 
   return {
@@ -328,7 +365,7 @@ function resolveTodayNowHour(routeDay, hourly, localTime) {
 }
 
 export function solveAdaptiveRouteDay(routeDay, dir, feederMap, resortMeta, localTime = '') {
-  const dirRoutes = routeDay?.[dir];
+  const dirRoutes = resolveDirKey(routeDay, dir);
   if (!dirRoutes || !feederMap) return null;
   const gwIds = Object.keys(dirRoutes);
   if (gwIds.length === 0) return null;
@@ -339,6 +376,9 @@ export function solveAdaptiveRouteDay(routeDay, dir, feederMap, resortMeta, loca
     const gwBlock = dirRoutes[gwId];
     const f = feederMap[gwId];
     if (!f || !Array.isArray(gwBlock?.hours)) continue;
+    const gwCompass = typeof gwBlock.compass === 'string' && gwBlock.compass.trim()
+      ? gwBlock.compass.trim().toLowerCase()
+      : null;
     for (const row of gwBlock.hours) {
       if (!byHour.has(row.h)) byHour.set(row.h, []);
       const totalS = Math.round(f.feederS + row.m_s);
@@ -352,6 +392,7 @@ export function solveAdaptiveRouteDay(routeDay, dir, feederMap, resortMeta, loca
       });
       byHour.get(row.h).push({
         gateway: gwId,
+        compass: gwCompass,
         route: gwBlock.route,
         routeShort: shortRouteLabel(gwBlock.route),
         totalS,
@@ -434,6 +475,7 @@ export function solveAdaptiveRouteDay(routeDay, dir, feederMap, resortMeta, loca
       hiS: win.hiS,
       distMi: win.distMi,
       gateway: win.gateway,
+      compass: win.compass || null,
       route: win.route,
       routeShort: win.routeShort,
       altRoute: alt ? alt.route : null,
@@ -513,6 +555,7 @@ export function solveAdaptiveRouteDay(routeDay, dir, feederMap, resortMeta, loca
     verdict,
     pastWindow: Boolean(pastWindow || !best),
     bestHour: best ? best.hour : null,
+    winningCompass: ref?.compass || null,
     recommendedRoute: ref?.route || '',
     recommendedRouteShort: ref?.routeShort || '',
     altRoute: ref?.altRoute || null,
@@ -528,9 +571,9 @@ export function solveAdaptiveRouteDay(routeDay, dir, feederMap, resortMeta, loca
 
 function solveFallbackFromHubSummary(resortFeed, dayMeta, dir, hubId) {
   let hubEntries = [];
-  if (dayMeta.key === 'today') hubEntries = resortFeed.summaries?.today?.[dir] || [];
-  else if (dayMeta.key === 'tomorrow') hubEntries = resortFeed.summaries?.tomorrow?.[dir] || [];
-  else hubEntries = (resortFeed.outlook_days || []).find((d) => d.date === dayMeta.date)?.[dir] || [];
+  if (dayMeta.key === 'today') hubEntries = resolveDirKey(resortFeed.summaries?.today, dir) || [];
+  else if (dayMeta.key === 'tomorrow') hubEntries = resolveDirKey(resortFeed.summaries?.tomorrow, dir) || [];
+  else hubEntries = resolveDirKey((resortFeed.outlook_days || []).find((d) => d.date === dayMeta.date), dir) || [];
 
   const summary = hubEntries.find((h) => h.hub === hubId) || hubEntries[0] || null;
   let bestHour = null;
@@ -610,10 +653,10 @@ function solveFallbackFromHubSummary(resortFeed, dayMeta, dir, hubId) {
   };
 }
 
-export function resolveDefaultDate(resortFeed, dir = 'wb', geohash = DEFAULT_HUB_GEOHASH, feeders = null) {
+export function resolveDefaultDate(resortFeed, dir = 'wb', geohash = null, feeders = null, region = null) {
   const days = buildDayOptions(resortFeed);
   if (days.length === 0) return null;
-  const origin = resolveOriginZone(geohash, feeders);
+  const origin = resolveOriginZone(geohash ?? getRegionDefaultGeohash(region), feeders, region);
 
   if (feeders && Array.isArray(resortFeed?.route_days) && resortFeed.route_days[0]) {
     const fMap = interpFeeders(feeders, origin.lat, origin.lon);
@@ -628,7 +671,7 @@ export function resolveDefaultDate(resortFeed, dir = 'wb', geohash = DEFAULT_HUB
     return days[0].date;
   }
 
-  const entries = resortFeed?.summaries?.today?.[dir] || [];
+  const entries = resolveDirKey(resortFeed?.summaries?.today, dir) || [];
   const hubEntry = entries.find((h) => h.hub === origin.hubId) || entries[0];
   if (hubEntry && (hubEntry.past_window || hubEntry.verdict === 'WINDOW_PASSED') && days[1]) {
     return days[1].date;
@@ -708,9 +751,8 @@ export function resolveHourAlert(vm, activePt) {
   return { headline: '', tone: 'none' };
 }
 
-function pickAlertSummary(resortFeed, dir, isToday) {
-  const live = resortFeed?.live_corridor?.[dir];
-  if (isToday && live?.has_closure) {
+function pickAlertSummary(resortFeed, liveCorridor, isToday) {
+  if (isToday && liveCorridor?.has_closure) {
     return { headline: `${resortFeed.resort.corridor_id} Closure Active`, tone: 'danger' };
   }
   const alerts = resortFeed?.active_alerts || [];
@@ -724,13 +766,13 @@ function pickAlertSummary(resortFeed, dir, isToday) {
   return { headline: '', tone: 'none' };
 }
 
-export function buildTripViewModel({ resortFeed, feeders = null, geohash = DEFAULT_HUB_GEOHASH, dir = 'wb', dateIso = null }) {
+export function buildTripViewModel({ resortFeed, feeders = null, geohash = null, dir = 'wb', dateIso = null, region = null }) {
   if (!resortFeed?.resort) return null;
-  const origin = resolveOriginZone(geohash, feeders);
+  const origin = resolveOriginZone(geohash ?? getRegionDefaultGeohash(region), feeders, region);
   const dayOptions = buildDayOptions(resortFeed);
   const resolvedDate =
     (dateIso && dayOptions.some((d) => d.date === dateIso) ? dateIso : null) ||
-    resolveDefaultDate(resortFeed, dir, geohash, feeders) ||
+    resolveDefaultDate(resortFeed, dir, origin.geohash, feeders, region) ||
     dayOptions[0]?.date;
 
   const dayMeta = dayOptions.find((d) => d.date === resolvedDate) || dayOptions[0];
@@ -744,9 +786,25 @@ export function buildTripViewModel({ resortFeed, feeders = null, geohash = DEFAU
       : null) ||
     solveFallbackFromHubSummary(resortFeed, dayMeta, dir, origin.hubId);
 
+  const liveCompass = solved.winningCompass || null;
+  const liveCorridor = resolveLiveCompass(
+    resortFeed.live_corridor,
+    dir,
+    liveCompass,
+    resortFeed.resort.corridor_id,
+    region,
+  );
+  const liveRoutes = resolveLiveCompass(
+    resortFeed.live_routes,
+    dir,
+    liveCompass,
+    resortFeed.resort.corridor_id,
+    region,
+  );
+
   const confPct = solved.confidencePct;
   const confTier = confPct >= 70 ? 'high' : confPct >= 45 ? 'mid' : 'low';
-  const alert = pickAlertSummary(resortFeed, dir, dayMeta.key === 'today');
+  const alert = pickAlertSummary(resortFeed, liveCorridor, dayMeta.key === 'today');
   const prov = resortFeed.resort.data_provenance || {};
   const hourly = computeAsymmetricUncertaintyBands(solved.hourly || [], {
     confidencePct: confPct,
@@ -799,6 +857,7 @@ export function buildTripViewModel({ resortFeed, feeders = null, geohash = DEFAU
     date: dayMeta,
     dayOptions,
     dir,
+    liveCompass,
     generatedAtUtc: resortFeed.generated_at_utc || '',
     localTime: resortFeed.local_time || '',
     minDepartHr,
@@ -809,7 +868,7 @@ export function buildTripViewModel({ resortFeed, feeders = null, geohash = DEFAU
     alertHeadline: alert.headline,
     alertTone: alert.tone,
     activeAlerts: resortFeed.active_alerts || [],
-    liveCorridor: resortFeed.live_corridor?.[dir] || null,
-    liveRoutes: resortFeed.live_routes?.[dir] || null,
+    liveCorridor,
+    liveRoutes,
   };
 }

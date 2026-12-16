@@ -26,6 +26,7 @@
     "mcp/summary.mjs",
     "mcp/manifest.json",
     "js/geohash.js",
+    "js/core/region.js",
     "js/uncertainty.js",
     "js/view_model.js",
     "js/places_search.js",

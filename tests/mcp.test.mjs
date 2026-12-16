@@ -13,6 +13,11 @@ import {
   buildPastMissExplanationMcp,
 } from '../mcp/summary.mjs';
 import {
+  buildShortUrl,
+  resolveMcpCorridor,
+  resolveServerBaseUrl,
+} from '../mcp/args.mjs';
+import {
   MAX_MCP_BATCH,
   MAX_MCP_BYTES,
   TOOL_DEFINITIONS,
@@ -87,7 +92,7 @@ function validateJsonSchema(schema, value, p = '$') {
   }
 }
 
-const CORRIDOR_KEY_RE = /^(I|US|CO)-\d+$/;
+const CORRIDOR_KEY_RE = /^(I|US|CO|CA|SR|NV|UT|WA|OR|WY|MT)-\d+$/;
 
 function assertPureSnakeCase(val, p = '$') {
   if (Array.isArray(val)) {
@@ -1360,5 +1365,283 @@ test('MCP plan_ski_return prompt and :15 summary/breakdown/miss_explanation cont
     assert.ok(byteLen(sc) <= 8192, `get_ski_departure exceeded 8 KB: ${byteLen(sc)} B`);
   } finally {
     server.close();
+  }
+});
+
+test('multi-region MCP supports --region CLI/env resolution, subdomain short_url, widened corridors, and California Tahoe feeds', async () => {
+  // 1. CLI --region and DRIVE_SKI_REGION env resolution
+  assert.equal(resolveServerBaseUrl([], {}), 'https://drive.ski');
+  assert.equal(resolveServerBaseUrl(['--region', 'co'], {}), 'https://co.drive.ski');
+  assert.equal(resolveServerBaseUrl(['--region=ca'], {}), 'https://ca.drive.ski');
+  assert.equal(resolveServerBaseUrl([], { DRIVE_SKI_REGION: 'ca' }), 'https://ca.drive.ski');
+  assert.equal(
+    resolveServerBaseUrl(['--region', 'ca'], { DRIVE_SKI_BASE_URL: 'http://127.0.0.1:9999' }),
+    'http://127.0.0.1:9999',
+  );
+
+  // 2. Canonical subdomain short URLs vs local fixture URLs
+  assert.equal(
+    buildShortUrl('breck', 'wb', '9xj64f', null, false, 'https://co.drive.ski'),
+    'https://co.drive.ski/?to=breck&dir=wb&at=9xj64f&utm_source=mcp',
+  );
+  assert.equal(
+    buildShortUrl('palisades', 'to_mountain', '9qce2x', null, false, 'https://ca.drive.ski'),
+    'https://ca.drive.ski/?to=palisades&dir=to_mountain&at=9qce2x&utm_source=mcp',
+  );
+  assert.equal(
+    buildShortUrl('breck', 'wb', '9xj64f', null, false, 'http://127.0.0.1:8787'),
+    'https://drive.ski/?to=breck&dir=wb&at=9xj64f&utm_source=mcp',
+  );
+
+  // 3. Widened corridor normalization across western states
+  const caCorrs = ['I-80', 'US-50', 'SR-89', 'SR-267', 'CA-88', 'NV-431'];
+  assert.equal(resolveMcpCorridor('i80', caCorrs), 'I-80');
+  assert.equal(resolveMcpCorridor('sr89', caCorrs), 'SR-89');
+  assert.equal(resolveMcpCorridor('nv 431', caCorrs), 'NV-431');
+  assert.equal(resolveMcpCorridor('ca-88', caCorrs), 'CA-88');
+  assert.throws(() => resolveMcpCorridor('I-99', caCorrs), /Unknown corridor/);
+
+  // 4. End-to-end California Tahoe tool calls via region="ca" (with concurrency safety alongside CO!)
+  const caIndex = {
+    generated_at_utc: '2026-12-16T14:00:00Z',
+    local_time: '2026-12-16 06:00 PST',
+    region: {
+      region_id: 'ca',
+      name: 'California: Lake Tahoe & I-80 Donner Corridor',
+      short_name: 'California · Tahoe',
+      subdomain: 'ca.drive.ski',
+      state_codes: ['CA', 'NV'],
+      timezone: 'America/Los_Angeles',
+      unit_system: 'imperial',
+      coverage_bounds: { lat_min: 37.1, lat_max: 39.75, lon_min: -122.65, lon_max: -119.45 },
+      zip_ranges: [[94000, 96199], [89400, 89799]],
+      default_resort: 'palisades',
+      default_hub: 'sacramento',
+      primary_corridor: 'I-80',
+      direction_semantics: {
+        canonical_keys: ['to_mountain', 'from_mountain'],
+        legacy_keys: {},
+        corridors: {
+          'I-80': { to_mountain: 'EB', from_mountain: 'WB' },
+          'SR-89': { to_mountain: 'SB', from_mountain: 'NB' },
+        },
+      },
+    },
+    hubs: [
+      { id: 'sacramento', label: 'Sacramento', short: 'Sacramento', lat: 38.5816, lon: -121.4944 },
+      { id: 'reno', label: 'Reno', short: 'Reno', lat: 39.5296, lon: -119.8138 },
+    ],
+    resorts: [
+      { slug: 'palisades', name: 'Palisades Tahoe', corridor_id: 'I-80', resort_type: 'destination_town', passes: ['ikon'], lift_open: '09:00', lift_close: '16:00', data_quality: 'high' },
+    ],
+    corridor_status_summary: { 'I-80': { status: 'SLOW' } },
+  };
+  const caFeeders = {
+    bounds: { lat_min: 38.5, lat_max: 39.6, lon_min: -121.6, lon_max: -119.7, step_deg: 1.1, rows: 2, cols: 2 },
+    gateways: [{ id: 'g_i80_applegate', short: 'I-80 Donner EB' }],
+    places: caIndex.hubs,
+    dur_min: [45, 90, 60, 140],
+    dist_km: [70, 130, 90, 210],
+  };
+  const caPalisades = {
+    schema_version: '2.0',
+    generated_at_utc: '2026-12-16T14:00:00Z',
+    local_time: '2026-12-16 06:00 PST',
+    resort: {
+      slug: 'palisades',
+      name: 'Palisades Tahoe',
+      short: 'Palisades',
+      corridor_id: 'I-80',
+      passes: ['ikon'],
+      pass_season: '2026-27',
+      lift_open: '09:00',
+      lift_close: '16:00',
+      park_to_lift_min: 15,
+      data_provenance: { data_quality: 'high' },
+    },
+    active_alerts: [],
+    live_corridor: {
+      eb: { status: 'SLOW', has_closure: false, coverage_pct: 90, mean_mph: 38, freshness_s: 60 },
+      wb: { status: 'FLOWING', has_closure: false, coverage_pct: 88, mean_mph: 62, freshness_s: 60 },
+    },
+    route_days: [
+      {
+        date: '2026-12-16',
+        day_label: 'Wed Dec 16',
+        horizon_days: 0,
+        day_kind: 'weekday',
+        to_mountain: {
+          g_i80_applegate: {
+            route: 'I-80 Donner EB',
+            compass: 'eb',
+            dist_m: 120000,
+            hours: [
+              { h: 5, m_s: 4800, lo_s: 4500, hi_s: 5200, d_m: 5, st: 'OPEN', cl: false, cf: 82, sn: 0, tc: -2, r: 'early', past: true, act_s: 4950, act_st: 'settled', act_scope: 'trunk', act_cov: 88, act_mph: 54 },
+              { h: 6, m_s: 5100, lo_s: 4800, hi_s: 5700, d_m: 12, st: 'SLOW', cl: false, cf: 80, sn: 4, tc: -3, r: 'R-2 chain control', past: false },
+              { h: 7, m_s: 5700, lo_s: 5200, hi_s: 6500, d_m: 22, st: 'SLOW', cl: false, cf: 78, sn: 4, tc: -3, r: 'R-2 chain control', past: false },
+            ],
+          },
+        },
+      },
+    ],
+  };
+  const caCompare = {
+    schema_version: '2.0',
+    generated_at_utc: '2026-12-16T14:00:00Z',
+    local_time: '2026-12-16 06:00 PST',
+    pass_season: '2026-27',
+    valid_dates: ['2026-12-16'],
+    resorts: {
+      palisades: {
+        name: 'Palisades Tahoe',
+        short: 'Palisades',
+        corridor_id: 'I-80',
+        passes: ['ikon'],
+        lift_open: '09:00',
+        lift_close: '16:00',
+        data_quality: 'high',
+        live_corridor_status: { eb: 'SLOW', wb: 'FLOWING' },
+        routes: { g_i80_applegate: 'I-80 Donner EB' },
+      },
+    },
+    days: [
+      {
+        date: '2026-12-16',
+        day_label: 'Wed Dec 16',
+        day_kind: 'weekday',
+        horizon_days: 0,
+        is_holiday: false,
+        resorts: {
+          palisades: {
+            to_mountain: {
+              g_i80_applegate: { compass: 'eb', h: [[6, 5100, 4800, 5700, 12, 0, 80, 0], [7, 5700, 5200, 6500, 22, 0, 78, 0]] },
+            },
+          },
+        },
+      },
+    ],
+  };
+  const caLive = {
+    generated_at_utc: '2026-12-16T14:00:00Z',
+    local_time: '2026-12-16 06:00 PST',
+    corridors: {
+      'I-80': { eb: { status: 'SLOW', mean_mph: 38 } },
+      'SR-89': { sb: { status: 'FLOWING', mean_mph: 44 } },
+    },
+    active_alerts: [],
+  };
+
+  const seenUrls = [];
+  const caFetch = async (url) => {
+    const s = String(url);
+    seenUrls.push(s);
+    if (s.endsWith('/api/v1/index.json')) return new Response(JSON.stringify(caIndex), { status: 200 });
+    if (s.endsWith('/api/v1/feeders.json')) return new Response(JSON.stringify(caFeeders), { status: 200 });
+    if (s.endsWith('/api/v1/resorts/palisades.json')) return new Response(JSON.stringify(caPalisades), { status: 200 });
+    if (s.endsWith('/api/v1/compare.json')) return new Response(JSON.stringify(caCompare), { status: 200 });
+    if (s.endsWith('/api/v1/live.json')) return new Response(JSON.stringify(caLive), { status: 200 });
+    return new Response('Not Found', { status: 404 });
+  };
+
+  const listCa = assertToolResultContract(
+    'list_resorts',
+    await handleMcpRequest(
+      { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_resorts', arguments: { region: 'ca' } } },
+      { baseUrl: 'https://drive.ski', fetchImpl: caFetch },
+    ),
+  );
+  assert.equal(listCa.live_endpoint, 'https://ca.drive.ski/api/v1/live.json');
+  assert.equal(listCa.resorts[0].endpoint, 'https://ca.drive.ski/api/v1/resorts/palisades.json');
+
+  const corrCa = assertToolResultContract(
+    'get_corridor_status',
+    await handleMcpRequest(
+      { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'get_corridor_status', arguments: { region: 'ca', corridor: 'sr89' } } },
+      { baseUrl: 'https://drive.ski', fetchImpl: caFetch },
+    ),
+  );
+  assert.deepEqual(Object.keys(corrCa.corridors), ['SR-89']);
+
+  const depCa = assertToolResultContract(
+    'get_ski_departure',
+    await handleMcpRequest(
+      {
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'tools/call',
+        params: { name: 'get_ski_departure', arguments: { region: 'ca', resort: 'Palisades Tahoe', origin: 'Sacramento', direction: 'to_mountain' } },
+      },
+      { baseUrl: 'https://drive.ski', fetchImpl: caFetch },
+    ),
+  );
+  assert.equal(depCa.direction, 'to_mountain');
+  assert.equal(depCa.origin.hub_id, 'sacramento');
+  assert.equal(depCa.live_corridor.status, 'SLOW');
+  assert.equal(depCa.hourly[0].actual_scope, 'trunk');
+  assert.match(depCa.short_url, /^https:\/\/ca\.drive\.ski\/\?to=palisades&dir=to_mountain&/);
+  assert.ok(seenUrls.every((u) => u.startsWith('https://ca.drive.ski/')), 'region="ca" must route fetches to ca.drive.ski');
+  assert.ok(byteLen(depCa) <= 8192);
+
+  const cmpCa = assertToolResultContract(
+    'compare_resorts',
+    await handleMcpRequest(
+      {
+        jsonrpc: '2.0',
+        id: 4,
+        method: 'tools/call',
+        params: { name: 'compare_resorts', arguments: { region: 'ca', origin: 'Sacramento', direction: 'to_mountain' } },
+      },
+      { baseUrl: 'https://drive.ski', fetchImpl: caFetch },
+    ),
+  );
+  assert.equal(cmpCa.direction, 'to_mountain');
+  assert.equal(cmpCa.resorts[0].slug, 'palisades');
+  assert.equal(cmpCa.resorts[0].corridor_status, 'SLOW');
+  assert.match(cmpCa.resorts[0].short_url, /^https:\/\/ca\.drive\.ski\/\?to=palisades&dir=to_mountain&/);
+  assert.ok(byteLen(cmpCa) <= 7168);
+
+  // 5. Explicit region="co" on apex drive.ski keeps bare apex URL; reserved subdomains rejected; failed non-CO catalog fails closed
+  const { server: coSrv, baseUrl: coBaseUrl } = await makeFixtureServer();
+  try {
+    const coExplicit = assertToolResultContract(
+      'get_ski_departure',
+      await handleMcpRequest(
+        { jsonrpc: '2.0', id: 50, method: 'tools/call', params: { name: 'get_ski_departure', arguments: { region: 'co', resort: 'breck', origin: 'Denver' } } },
+        { baseUrl: coBaseUrl },
+      ),
+    );
+    assert.match(coExplicit.short_url, /^https:\/\/drive\.ski\/\?to=breck&dir=wb&/);
+
+    const reservedErr = await handleMcpRequest(
+      { jsonrpc: '2.0', id: 51, method: 'tools/call', params: { name: 'list_resorts', arguments: { region: 'mcp' } } },
+      { baseUrl: coBaseUrl },
+    );
+    assertToolErrorContract(reservedErr, /^Invalid region:/);
+
+    const failClosedCa = await handleMcpRequest(
+      { jsonrpc: '2.0', id: 52, method: 'tools/call', params: { name: 'get_ski_departure', arguments: { region: 'ca', resort: 'palisades', origin: 'Sacramento' } } },
+      { baseUrl: 'https://drive.ski', fetchImpl: async () => new Response('Unavailable', { status: 503 }) },
+    );
+    assertToolErrorContract(failClosedCa, /^Region "ca" catalog unavailable\.$/);
+
+    // 6. Concurrent CO + CA calls in the same isolate never cross-contaminate region state
+    const [coRep, caRep] = await Promise.all([
+      handleMcpRequest(
+        { jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'get_ski_departure', arguments: { resort: 'breck', origin: 'Denver' } } },
+        { baseUrl: coBaseUrl },
+      ),
+      handleMcpRequest(
+        { jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'get_ski_departure', arguments: { region: 'ca', resort: 'palisades', origin: 'Sacramento', direction: 'to_mountain' } } },
+        { baseUrl: 'https://drive.ski', fetchImpl: caFetch },
+      ),
+    ]);
+    const coSc = assertToolResultContract('get_ski_departure', coRep);
+    const caSc = assertToolResultContract('get_ski_departure', caRep);
+    assert.equal(coSc.resort.slug, 'breck');
+    assert.equal(coSc.origin.hub_id, 'denver');
+    assert.equal(caSc.resort.slug, 'palisades');
+    assert.equal(caSc.origin.hub_id, 'sacramento');
+  } finally {
+    coSrv.close();
   }
 });

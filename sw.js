@@ -1,5 +1,5 @@
 /* drive.ski service worker: network-first HTML/data/analytics, cache-first versioned shell */
-const ASSET_VERSION = '37';
+const ASSET_VERSION = '38';
 const SHELL_CACHE = `drive-ski-shell-v${ASSET_VERSION}`;
 const DATA_CACHE = `drive-ski-data-v${ASSET_VERSION}`;
 const VER_QS = `?v=${ASSET_VERSION}`;
@@ -12,6 +12,7 @@ const SHELL_URLS = [
   `./js/app.js${VER_QS}`,
   `./js/core/live_refresh.js${VER_QS}`,
   `./js/core/observed_actuals.js${VER_QS}`,
+  `./js/core/region.js${VER_QS}`,
   `./js/curve.js${VER_QS}`,
   `./js/geohash.js${VER_QS}`,
   `./js/places_search.js${VER_QS}`,
@@ -25,22 +26,43 @@ const SHELL_URLS = [
   `./icons/icon.svg${VER_QS}`,
 ];
 
+function stripServerTiming(response) {
+  if (
+    !response ||
+    !response.headers ||
+    typeof response.headers.has !== 'function' ||
+    !response.headers.has('server-timing') ||
+    typeof Response !== 'function' ||
+    typeof Headers !== 'function'
+  ) {
+    return response;
+  }
+  const headers = new Headers(response.headers);
+  headers.delete('server-timing');
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
 async function precacheFresh(cache) {
   await Promise.all(
     SHELL_URLS.map(async (url) => {
       const req = url.includes(VER_QS) ? new Request(url) : new Request(url, { cache: 'reload' });
       const res = await fetch(req);
       if (!res.ok) throw new Error(`Precache failed (${res.status}): ${url}`);
-      await cache.put(url, res);
+      await cache.put(url, url === './' ? stripServerTiming(res) : res);
     }),
   );
 }
 
-function saveToCache(event, cacheName, cacheKey, response) {
+function saveToCache(event, cacheName, cacheKey, response, { stripTiming = false } = {}) {
   const copy = response.clone();
+  const toStore = stripTiming ? stripServerTiming(copy) : copy;
   const write = caches
     .open(cacheName)
-    .then((cache) => cache.put(cacheKey, copy))
+    .then((cache) => cache.put(cacheKey, toStore))
     .catch(() => {});
   if (typeof event.waitUntil === 'function') event.waitUntil(write);
 }
@@ -71,7 +93,7 @@ async function networkFirst(
       }
       const preloaded = await preloadResponse;
       if (preloaded && preloaded.ok && !preloaded.redirected) {
-        saveToCache(event, cacheName, cacheKey, preloaded);
+        saveToCache(event, cacheName, cacheKey, preloaded, { stripTiming: isNavigate });
         return preloaded;
       }
       if (preloaded && preloaded.type === 'opaqueredirect') {
@@ -81,7 +103,7 @@ async function networkFirst(
     const fetchReq = bypassHttpCache ? new Request(req, { cache: 'no-cache' }) : req;
     const res = await fetch(fetchReq);
     if (res.ok && !res.redirected) {
-      saveToCache(event, cacheName, cacheKey, res);
+      saveToCache(event, cacheName, cacheKey, res, { stripTiming: isNavigate });
     }
     return res;
   } catch {

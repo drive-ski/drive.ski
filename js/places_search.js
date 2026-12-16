@@ -1,13 +1,14 @@
 /**
- * drive.ski - Self-Hosted Local-First Colorado Autocomplete Engine
+ * drive.ski - Self-Hosted Local-First Regional Autocomplete Engine
  *
- * Searches the bundled US Census + OSM Colorado ZIPs, cities, towns, and
- * neighborhoods (/api/v1/places.json) 100% locally inside the browser with
- * ZERO external network requests. Handles ZIP codes, neighborhoods, cities,
- * and pasted street addresses containing a Colorado ZIP or city name.
+ * Searches the bundled regional ZIPs, cities, towns, and neighborhoods
+ * (/api/v1/places.json) 100% locally inside the browser with ZERO external
+ * network requests. Handles ZIP codes, neighborhoods, cities, and pasted
+ * street addresses containing a regional ZIP or city name.
  */
 
 import { encodeGeohash, parseLatLonString } from './geohash.js';
+import { extractRegionZip, getRegionStateNames } from './core/region.js';
 
 function norm(str) {
   return String(str ?? '')
@@ -17,20 +18,15 @@ function norm(str) {
     .trim();
 }
 
-function extractZip(raw) {
-  const m = String(raw || '').match(/\b(80\d{3}|81\d{3})\b/);
-  return m ? m[1] : null;
-}
-
 /**
- * Rank local Colorado places/ZIPs against user query.
+ * Rank local regional places/ZIPs against user query.
  * Each tuple in placesBundle.p is [label, sublabel, geohash6].
  */
-export function searchLocalPlaces(placesBundle, rawQuery, limit = 6) {
+export function searchLocalPlaces(placesBundle, rawQuery, limit = 6, region = null) {
   const qRaw = String(rawQuery || '').trim();
   if (qRaw.length < 2) return [];
 
-  const direct = parseLatLonString(qRaw);
+  const direct = parseLatLonString(qRaw, region);
   if (direct) {
     return [{
       label: 'Use coordinates',
@@ -44,10 +40,11 @@ export function searchLocalPlaces(placesBundle, rawQuery, limit = 6) {
   if (!Array.isArray(rows) || rows.length === 0) return [];
 
   const qNorm = norm(qRaw);
-  const embeddedZip = extractZip(qRaw);
+  const embeddedZip = extractRegionZip(qRaw, region);
   const qTokens = qNorm.split(' ').filter((t) => t.length >= 2);
+  const stateNames = new Set(getRegionStateNames(region));
   // If user pasted a comma-separated address like "7500 Grandview Ave, Arvada, CO"
-  const commaParts = qRaw.split(',').map((p) => norm(p)).filter((p) => p.length >= 3 && p !== 'co' && p !== 'colorado');
+  const commaParts = qRaw.split(',').map((p) => norm(p)).filter((p) => p.length >= 3 && !stateNames.has(p));
 
   const scored = [];
   for (let i = 0; i < rows.length; i += 1) {

@@ -5,6 +5,7 @@
  * feeds. Deploy with `wrangler deploy` on Cloudflare Workers free tier.
  */
 
+import { canonicalPublicBaseUrl } from './args.mjs';
 import { protocolHeadersForPost, readBoundedText } from './http.mjs';
 import {
   MAX_MCP_BATCH,
@@ -29,7 +30,14 @@ const CORS_HEADERS = {
 export default {
   async fetch(request, env = {}) {
     const url = new URL(request.url);
-    const baseUrl = env.DRIVE_SKI_BASE_URL || 'https://drive.ski';
+    const isRegionHost =
+      url.hostname.endsWith('.drive.ski') && url.hostname !== 'mcp.drive.ski' && url.hostname !== 'www.drive.ski';
+    const envBase = typeof env.DRIVE_SKI_BASE_URL === 'string' ? env.DRIVE_SKI_BASE_URL.trim() : '';
+    const baseUrl =
+      isRegionHost && (!envBase || envBase === 'https://drive.ski')
+        ? `https://${url.hostname}`
+        : (envBase || 'https://drive.ski');
+    const publicBaseUrl = canonicalPublicBaseUrl(baseUrl);
 
     if (request.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: CORS_HEADERS });
@@ -44,8 +52,8 @@ export default {
           endpoint: '/mcp',
           tools: TOOL_DEFINITIONS.map((t) => t.name),
           resources: RESOURCE_DEFINITIONS.map((r) => r.uri),
-          serverCard: 'https://drive.ski/.well-known/mcp/server-card.json',
-          docs: 'https://drive.ski/agents.html',
+          serverCard: `${publicBaseUrl}/.well-known/mcp/server-card.json`,
+          docs: `${publicBaseUrl}/agents.html`,
         }, null, 2),
         {
           status: 200,

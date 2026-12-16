@@ -7,12 +7,13 @@
  */
 
 import { getActualScopeMeta } from '../js/core/observed_actuals.js';
+import { isFromMountain, isToMountain } from '../js/core/region.js';
 import {
   formatDecimalClock,
   formatDurationHuman,
   formatHeroBounds,
   formatSnowLabel,
-  formatTempF,
+  formatTemp,
 } from '../js/view_model.js';
 
 const ROAD_CONDITION_LABELS = Object.freeze({
@@ -85,7 +86,7 @@ export function buildDriveBreakdownMcp(activePt, vm) {
   const parts = apportionDelayMinutes(activePt.attr, delayMin);
 
   const snowTxt = formatSnowLabel(activePt.snowMmH);
-  const tempTxt = formatTempF(activePt.tempC);
+  const tempTxt = formatTemp(activePt.tempC);
   const weatherLabel = [snowTxt, tempTxt].filter(Boolean).join(', ') || null;
   const roadCondition = isTodayVm(vm) && !activePt.past ? formatRoadCondLabel(vm?.liveCorridor?.road_condition) : null;
 
@@ -165,8 +166,10 @@ export function buildDepartureSummaryMcp({
   detour,
   candidatesAtOpt,
 }) {
-  const fromLbl = vm.dir === 'wb' ? vm.origin.displayLabel : vm.resort.short;
-  const toLbl = vm.dir === 'wb' ? vm.resort.short : vm.origin.displayLabel;
+  const goingUp = isToMountain(vm.dir);
+  const goingHome = isFromMountain(vm.dir);
+  const fromLbl = goingUp ? vm.origin.displayLabel : vm.resort.short;
+  const toLbl = goingUp ? vm.resort.short : vm.origin.displayLabel;
   const dayLbl = vm.date?.shortLabel || vm.date?.date || 'today';
 
   if (vm.pastWindow || !optPt || !Number.isFinite(optHour)) {
@@ -182,9 +185,9 @@ export function buildDepartureSummaryMcp({
   const routeName = optPt.route || vm.recommendedRoute || vm.resort.corridorId;
   const bdClause = formatBreakdownClause(breakdown);
   const timingTail =
-    vm.dir === 'wb' && estAtLift && vm.resort.liftOpen
+    goingUp && estAtLift && vm.resort.liftOpen
       ? ` to reach the lift around ${estAtLift} (first chair ${vm.resort.liftOpen})`
-      : vm.dir === 'eb' && estArrival && vm.resort.liftClose
+      : goingHome && estArrival && vm.resort.liftClose
         ? ` after ${vm.resort.liftClose} last chair (home around ${estArrival})`
         : estArrival
           ? ` (arriving around ${estArrival})`
@@ -212,7 +215,7 @@ export function buildDepartureSummaryMcp({
 export function buildCompareSummaryMcp({ originLabel, dayLabel, dir, passFilter, ranked }) {
   const open = (ranked || []).filter((r) => r.verdict !== 'DONT_GO' && r.verdict !== 'WINDOW_PASSED' && r.optimal_duration_human);
   const scope = passFilter ? `${passFilter.toUpperCase()} ` : '';
-  const dirPhrase = dir === 'eb' ? `back to ${originLabel}` : `from ${originLabel}`;
+  const dirPhrase = isFromMountain(dir) ? `back to ${originLabel}` : `from ${originLabel}`;
   if (open.length === 0) {
     return `No open ${scope}ski departures ${dirPhrase} (${dayLabel || 'today'}).`;
   }

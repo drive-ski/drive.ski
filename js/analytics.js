@@ -8,6 +8,7 @@
  */
 
 import { looksLikeStreetQuery } from './places_search.js';
+import { getRegionTimezone, isFromMountain } from './core/region.js';
 
 /**
  * Runtime analytics config. Served network-first with cache fallback via sw.js
@@ -29,7 +30,6 @@ const SESSION_IDLE_MS = 30 * 60 * 1000;
 const MAX_PAYLOAD_BYTES = 15 * 1024;
 const MAX_QUEUE_SIZE = 60;
 const DAY_MS = 24 * 60 * 60 * 1000;
-const CORRIDOR_TZ = 'America/Denver';
 
 const BOT_UA_RE =
   /bot|crawl|spider|slurp|headless|lighthouse|pagespeed|playwright|puppeteer|phantom|facebookexternalhit|whatsapp|slackbot|discordbot|twitterbot|telegrambot|linkedinbot|applebot|imessagelinkpreview|curl\/|wget\/|python-requests/i;
@@ -129,10 +129,10 @@ export function extractSafeUtm(rawSearch = '') {
   return out;
 }
 
-export function getMountainClockParts(nowMs = Date.now()) {
+export function getMountainClockParts(nowMs = Date.now(), tz = null) {
   const d = new Date(nowMs);
   const fmt = new Intl.DateTimeFormat('en-US', {
-    timeZone: CORRIDOR_TZ,
+    timeZone: tz || getRegionTimezone(),
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
@@ -512,7 +512,7 @@ export function buildTripEventProps({ vm, activePt = null, feeders = null, resor
   const bestPt = vm.bestHour !== null ? vm.hourly.find((h) => h.hour === vm.bestHour) : vm.hourly[0];
   const pt = activePt || bestPt || null;
   const activeHour = pt && Number.isFinite(pt.hour) ? Math.round(pt.hour) : null;
-  const lead = computeLeadMetrics(vm.date?.date, vm.bestHour ?? activeHour ?? (vm.dir === 'eb' ? 15 : 7), nowMs);
+  const lead = computeLeadMetrics(vm.date?.date, vm.bestHour ?? activeHour ?? (isFromMountain(vm.dir) ? 15 : 7), nowMs);
   const genMs = resortFeed?.generated_at_utc ? Date.parse(resortFeed.generated_at_utc) : NaN;
   const feedAgeS = Number.isFinite(genMs) ? Math.max(0, Math.round((nowMs - genMs) / 1000)) : null;
   return {

@@ -4,6 +4,7 @@
  */
 
 import { normalizeActualScope } from '../core/observed_actuals.js';
+import { getRegionCorridorMeta, resolveDirectionSemantics } from '../core/region.js';
 
 export const RANGE_META = {
   today: { label: 'Today', days: 1 },
@@ -41,24 +42,50 @@ export function formatClockLabel(windowOrHour) {
   return min === '00' ? `${hr} ${meridiem}` : `${hr}:${min} ${meridiem}`;
 }
 
-export function shortTripTitle(label, windowOrHour) {
-  const clean = String(label || 'Corridor')
-    .replace(/^I-70\s+WB\s*->\s*/i, '')
-    .replace(/\s*->\s*I-70\s+EB$/i, ' → Home')
+const HIGHWAY_PREFIX_RE = /^(?:I|US|CO|CA|SR|NV|UT|WA|OR|WY|MT|HWY)-\d+\s+(?:WB|EB|NB|SB)\s*->\s*/i;
+const HIGHWAY_RETURN_RE = /\s*->\s*(?:I|US|CO|CA|SR|NV|UT|WA|OR|WY|MT|HWY)-\d+\s+(?:WB|EB|NB|SB)$/i;
+const CORRIDOR_ID_RE = /\b((?:I|US|CO|CA|SR|NV|UT|WA|OR|WY|MT|HWY)-\d+)\b/i;
+
+function isGoingHomeReceipt(label, direction = null) {
+  const dirClean = String(direction || '').trim().toLowerCase();
+  if (dirClean === 'from_mountain' || dirClean === 'home') return true;
+  if (dirClean === 'to_mountain' || dirClean === 'up') return false;
+  const sem = resolveDirectionSemantics();
+  if (dirClean && sem.legacyKeys?.from_mountain && dirClean === sem.legacyKeys.from_mountain) return true;
+  if (dirClean && sem.legacyKeys?.to_mountain && dirClean === sem.legacyKeys.to_mountain) return false;
+
+  const s = String(label || '');
+  const corrMatch = s.match(CORRIDOR_ID_RE);
+  const meta = getRegionCorridorMeta(corrMatch ? corrMatch[1].toUpperCase() : null);
+  if (meta.to_mountain === 'EB') {
+    if (/\bWB\b/i.test(s) && !HIGHWAY_PREFIX_RE.test(s)) return true;
+    if (/->\s*(?:I|US|CO|CA|SR|NV|UT|WA|OR|WY|MT|HWY)-\d+\s+WB\b/i.test(s)) return true;
+    return false;
+  }
+  return /->\s*I-70\s+EB/i.test(s) || /\bEB\b/i.test(s);
+}
+
+export function shortTripTitle(label, windowOrHour, direction = null) {
+  let clean = String(label || 'Corridor')
+    .replace(HIGHWAY_PREFIX_RE, '')
+    .replace(HIGHWAY_RETURN_RE, ' → Home')
     .replace(/Breckenridge/gi, 'Breck')
     .replace(/Copper Mountain/gi, 'Copper')
     .replace(/Arapahoe Basin/gi, 'A-Basin')
     .replace(/->/g, '→')
     .trim();
+  if (isGoingHomeReceipt(label, direction) && !clean.includes('→ Home') && !HIGHWAY_RETURN_RE.test(String(label || ''))) {
+    clean = clean.replace(/\s+(?:EB|WB|NB|SB)$/i, ' → Home');
+  }
   const clock = formatClockLabel(windowOrHour);
   return clock ? `${clean} · ${clock}` : clean;
 }
 
-export function shortCorridorGroup(label) {
+export function shortCorridorGroup(label, direction = null) {
   const s = String(label || 'Corridor');
-  if (/->\s*I-70\s+EB/i.test(s) || /\bEB\b/i.test(s)) return 'Going Home';
+  if (isGoingHomeReceipt(s, direction)) return 'Going Home';
   return s
-    .replace(/I-70\s+WB\s*->\s*/i, 'I-70 → ')
+    .replace(/^((?:I|US|CO|CA|SR|NV|UT|WA|OR|WY|MT|HWY)-\d+)\s+(?:WB|EB|NB|SB)\s*->\s*/i, '$1 → ')
     .replace(/Breckenridge/gi, 'Breck')
     .replace(/Copper Mountain/gi, 'Copper')
     .replace(/Arapahoe Basin/gi, 'A-Basin')
@@ -220,11 +247,12 @@ export function normalizeReceiptItems(receipts) {
     const key = `${isCurrentBuild ? 'cur' : 'arc'}|${g.target_date || ''}|${g.label || ''}|${g.best_window || ''}`;
     const prev = dedupGraded.get(key);
     if (!prev || (g.freeze_tag === 'd0_am' && prev.freeze_tag !== 'd0_am')) {
+      const gDir = g.direction || g.dir || null;
       dedupGraded.set(key, {
         targetDate: String(g.target_date || ''),
         label: String(g.label || ''),
-        groupLabel: shortCorridorGroup(g.label),
-        title: shortTripTitle(g.label, g.best_window),
+        groupLabel: shortCorridorGroup(g.label, gDir),
+        title: shortTripTitle(g.label, g.best_window, gDir),
         predictedHuman: g.predicted_trunk_human || g.predicted_duration_human || '--',
         actualHuman: g.actual_trunk_human || '--',
         errorMin: Number(g.error_min),
@@ -251,14 +279,15 @@ export function normalizeReceiptItems(receipts) {
           ? h.build_scope === 'current_build'
           : Boolean(currentRev && h.model_rev === currentRev);
     if (!isCurrentBuild) continue;
-    const title = shortTripTitle(h.label || h.slug, h.hour_label || '');
+    const hDir = h.direction || h.dir || null;
+    const title = shortTripTitle(h.label || h.slug, h.hour_label || '', hDir);
     const key = `cur|${h.target_date || ''}|${title}`;
     if (seenKeys.has(key)) continue;
     seenKeys.add(key);
     items.push({
       targetDate: String(h.target_date || ''),
       label: String(h.label || h.slug || ''),
-      groupLabel: shortCorridorGroup(h.label || h.slug),
+      groupLabel: shortCorridorGroup(h.label || h.slug, hDir),
       title,
       predictedHuman: h.predicted_human || '--',
       actualHuman: h.actual_human || '--',

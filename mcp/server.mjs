@@ -3,16 +3,18 @@
  * drive.ski - Zero-Dependency Local Stdio MCP Server
  *
  * Run directly with Node 18+:
- *   node mcp/server.mjs
+ *   node mcp/server.mjs [--region co|ca]
  *
  * Optional env:
+ *   DRIVE_SKI_REGION=co|ca
  *   DRIVE_SKI_BASE_URL=https://drive.ski
  */
 
 import readline from 'node:readline';
+import { resolveServerBaseUrl } from './args.mjs';
 import { handleMcpRequest } from './tools.mjs';
 
-const baseUrl = process.env.DRIVE_SKI_BASE_URL || 'https://drive.ski';
+const baseUrl = resolveServerBaseUrl(process.argv.slice(2), process.env);
 
 const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
 

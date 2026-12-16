@@ -10,20 +10,29 @@ import {
   normalizeResortSlug,
   parseLatLonString,
 } from '../js/geohash.js';
-import { CANONICAL_HUBS, DEFAULT_HUB_GEOHASH } from '../js/view_model.js';
+import {
+  DEFAULT_CO_REGION,
+  getRegionCorridors,
+  getRegionDefaultGeohash,
+  getRegionDefaultHubLabel,
+  getRegionHubs,
+  getRegionResortAliases,
+  getRegionShortName,
+  getRegionStateNames,
+  isInRegionBounds,
+  normalizeRegionId,
+  resolveDirectionSemantics,
+  resolveRegionBaseUrl,
+} from '../js/core/region.js';
 import { searchLocalPlaces } from '../js/places_search.js';
 
-export const VALID_CORRIDORS = ['I-70', 'US-6', 'US-285', 'US-40', 'CO-119', 'CO-72', 'US-24'];
-const VALID_CORRIDOR_SET = new Set(VALID_CORRIDORS);
+export const VALID_CORRIDORS = [...DEFAULT_CO_REGION.corridors];
 export const VALID_PASSES = ['epic', 'ikon', 'independent'];
 export const VALID_CONFIDENCE_LEVELS = ['typical', 'conservative'];
 export const VALID_DETAIL_MODES = ['summary', 'full'];
 export const VALID_SORT_BY = ['duration', 'delay', 'confidence'];
 
-const COLORADO_LAT_MIN = 36.5;
-const COLORADO_LAT_MAX = 41.5;
-const COLORADO_LON_MIN = -109.5;
-const COLORADO_LON_MAX = -102.0;
+const CORRIDOR_INPUT_RE = /^(I|US|CO|CA|SR|NV|UT|WA|OR|WY|MT)[\s-]?(\d+)$/;
 
 const MCP_RESORT_ALIASES = {
   'breck-ski-resort': 'breck',
@@ -50,22 +59,13 @@ const MCP_RESORT_ALIASES = {
   'eldora-ski-area': 'eldora',
 };
 
-const MCP_DIRECTION_ALIASES = {
-  'going-up': 'wb',
-  going_up: 'wb',
-  'going up': 'wb',
-  'to-resort': 'wb',
-  to_resort: 'wb',
-  outbound: 'wb',
-  morning: 'wb',
-  'going-home': 'eb',
-  going_home: 'eb',
-  'going home': 'eb',
-  return: 'eb',
-  returning: 'eb',
-  inbound: 'eb',
-  afternoon: 'eb',
-};
+const MCP_TO_MOUNTAIN_ALIASES = new Set([
+  'going-up', 'going_up', 'going up', 'to-resort', 'to_resort', 'outbound', 'morning',
+]);
+
+const MCP_FROM_MOUNTAIN_ALIASES = new Set([
+  'going-home', 'going_home', 'going home', 'return', 'returning', 'inbound', 'afternoon',
+]);
 
 export function isPlainObject(val) {
   return Boolean(val) && typeof val === 'object' && !Array.isArray(val);
@@ -93,48 +93,161 @@ export function bandBounds(pt) {
   return { lowS, highS };
 }
 
-export function buildShortUrl(slug, dir, geohash, dateIso, includeDate) {
-  const urlParams = new URLSearchParams({ to: slug, dir, at: geohash });
-  if (includeDate && dateIso) urlParams.set('date', dateIso);
-  urlParams.set('utm_source', 'mcp');
-  return `https://drive.ski/?${urlParams.toString()}`;
+export function canonicalPublicBaseUrl(baseUrl = 'https://drive.ski') {
+  try {
+    const u = new URL(String(baseUrl || 'https://drive.ski'));
+    if (u.protocol === 'https:' && (u.hostname === 'drive.ski' || u.hostname.endsWith('.drive.ski'))) {
+      if (u.hostname === 'mcp.drive.ski' || u.hostname === 'www.drive.ski') return 'https://drive.ski';
+      return `${u.protocol}//${u.host}`;
+    }
+  } catch { /* fall through */ }
+  return 'https://drive.ski';
 }
 
-export function resolveMcpResortSlug(raw) {
-  if (typeof raw !== 'string') return null;
-  const direct = normalizeResortSlug(raw);
-  if (direct) return direct;
-  const stripped = raw
-    .trim()
-    .replace(/,?\s*(?:co|colorado)\s*$/i, '')
-    .replace(/[.!/]+$/g, '')
-    .trim();
-  const afterStrip = normalizeResortSlug(stripped);
-  if (afterStrip) return afterStrip;
-  const slugKey = stripped.toLowerCase().replace(/[\s_]+/g, '-').replace(/-+/g, '-');
-  return MCP_RESORT_ALIASES[slugKey] || null;
+export function inferHostRegionId(baseUrl = '') {
+  try {
+    const u = new URL(String(baseUrl || ''));
+    if (u.hostname.endsWith('.drive.ski')) {
+      const sub = u.hostname.slice(0, -'.drive.ski'.length).toLowerCase();
+      if (sub && sub !== 'www' && sub !== 'mcp') return normalizeRegionId(sub);
+    }
+  } catch { /* ignore */ }
+  return null;
 }
 
-export function resolveMcpDirection(raw) {
-  if (raw === undefined || raw === null) return { dir: 'wb', fallback: false, note: null };
-  if (typeof raw === 'string') {
-    const trimmed = raw.trim();
-    if (!trimmed) return { dir: 'wb', fallback: false, note: null };
-    const direct = normalizeDirection(trimmed);
-    if (direct) return { dir: direct, fallback: false, note: null };
-    const alias = MCP_DIRECTION_ALIASES[trimmed.toLowerCase()];
-    if (alias) return { dir: alias, fallback: false, note: null };
-    const clipped = trimmed.length > 32 ? `${trimmed.slice(0, 29)}...` : trimmed;
+export function resolveMcpRegion(raw) {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== 'string') {
+    throw new Error('Invalid region: expected a region ID such as co or ca.');
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const norm = normalizeRegionId(trimmed);
+  if (!norm) {
+    throw new Error('Invalid region: expected a region ID such as co or ca.');
+  }
+  return norm;
+}
+
+export function resolveServerBaseUrl(argv = [], env = {}) {
+  const explicitUrl = typeof env?.DRIVE_SKI_BASE_URL === 'string' ? env.DRIVE_SKI_BASE_URL.trim() : '';
+  if (explicitUrl) return explicitUrl;
+  let cliRegion = null;
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = String(argv[i] || '');
+    if (arg === '--region' && i + 1 < argv.length) {
+      cliRegion = String(argv[i + 1] || '').trim();
+      i += 1;
+    } else if (arg.startsWith('--region=')) {
+      cliRegion = arg.slice('--region='.length).trim();
+    }
+  }
+  const regionRaw = cliRegion || (typeof env?.DRIVE_SKI_REGION === 'string' ? env.DRIVE_SKI_REGION.trim() : '');
+  if (regionRaw) {
+    const norm = normalizeRegionId(regionRaw);
+    if (norm) return resolveRegionBaseUrl(norm);
+  }
+  return 'https://drive.ski';
+}
+
+export function resolveToolBaseUrls(regionArg, defaultBaseUrl = 'https://drive.ski') {
+  const explicitRegionId = resolveMcpRegion(regionArg);
+  const hostRegionId = inferHostRegionId(defaultBaseUrl);
+  const isPublicDriveSki = (() => {
+    try {
+      const u = new URL(String(defaultBaseUrl || 'https://drive.ski'));
+      return u.protocol === 'https:' && (u.hostname === 'drive.ski' || u.hostname.endsWith('.drive.ski'));
+    } catch { return false; }
+  })();
+  if (explicitRegionId) {
+    // Keep bare apex https://drive.ski for CO when caller passes documented default region="co"
+    if (explicitRegionId === 'co' && !hostRegionId) {
+      return {
+        fetchBaseUrl: defaultBaseUrl,
+        publicBaseUrl: canonicalPublicBaseUrl(defaultBaseUrl),
+        regionId: 'co',
+        explicitRegion: true,
+      };
+    }
+    const publicBaseUrl = resolveRegionBaseUrl(explicitRegionId);
     return {
-      dir: 'wb',
-      fallback: true,
-      note: `Unrecognized direction "${clipped}"; defaulted to wb (Going Up). Use wb or eb.`,
+      fetchBaseUrl: isPublicDriveSki ? publicBaseUrl : defaultBaseUrl,
+      publicBaseUrl,
+      regionId: explicitRegionId,
+      explicitRegion: true,
     };
   }
   return {
-    dir: 'wb',
+    fetchBaseUrl: defaultBaseUrl,
+    publicBaseUrl: canonicalPublicBaseUrl(defaultBaseUrl),
+    regionId: hostRegionId || 'co',
+    explicitRegion: Boolean(hostRegionId),
+  };
+}
+
+export function buildShortUrl(slug, dir, geohash, dateIso, includeDate, baseUrl = 'https://drive.ski') {
+  const urlParams = new URLSearchParams({ to: slug, dir, at: geohash });
+  if (includeDate && dateIso) urlParams.set('date', dateIso);
+  urlParams.set('utm_source', 'mcp');
+  const origin = canonicalPublicBaseUrl(baseUrl);
+  return `${origin}/?${urlParams.toString()}`;
+}
+
+function buildStateSuffixRegex(region = null) {
+  const names = getRegionStateNames(region)
+    .map((s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    .filter(Boolean);
+  if (names.length === 0) return null;
+  return new RegExp(`,?\\s*(?:${names.join('|')})\\s*$`, 'i');
+}
+
+export function resolveMcpResortSlug(raw, region = null) {
+  if (typeof raw !== 'string') return null;
+  const direct = normalizeResortSlug(raw, null, region);
+  if (direct) return direct;
+  const stateRe = buildStateSuffixRegex(region);
+  const stripped = raw
+    .trim()
+    .replace(stateRe || /,?\s*(?:co|colorado)\s*$/i, '')
+    .replace(/[.!/]+$/g, '')
+    .trim();
+  const afterStrip = normalizeResortSlug(stripped, null, region);
+  if (afterStrip) return afterStrip;
+  const slugKey = stripped.toLowerCase().replace(/[\s_]+/g, '-').replace(/-+/g, '-');
+  const regAliases = getRegionResortAliases(region);
+  if (regAliases[slugKey]) return normalizeResortSlug(regAliases[slugKey], null, region);
+  if (!region || region.region_id === 'co') {
+    const legacy = MCP_RESORT_ALIASES[slugKey];
+    if (legacy) return normalizeResortSlug(legacy, null, region);
+  }
+  return null;
+}
+
+export function resolveMcpDirection(raw, region = null) {
+  const sem = resolveDirectionSemantics(region);
+  const defaultUp = sem.toMountainKey;
+  const defaultDown = sem.fromMountainKey;
+  const hint = defaultUp === 'wb' ? 'wb or eb' : 'to_mountain or from_mountain';
+  if (raw === undefined || raw === null) return { dir: defaultUp, fallback: false, note: null };
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return { dir: defaultUp, fallback: false, note: null };
+    const direct = normalizeDirection(trimmed, region);
+    if (direct) return { dir: direct, fallback: false, note: null };
+    const low = trimmed.toLowerCase();
+    if (MCP_TO_MOUNTAIN_ALIASES.has(low)) return { dir: defaultUp, fallback: false, note: null };
+    if (MCP_FROM_MOUNTAIN_ALIASES.has(low)) return { dir: defaultDown, fallback: false, note: null };
+    const clipped = trimmed.length > 32 ? `${trimmed.slice(0, 29)}...` : trimmed;
+    return {
+      dir: defaultUp,
+      fallback: true,
+      note: `Unrecognized direction "${clipped}"; defaulted to ${defaultUp} (Going Up). Use ${hint}.`,
+    };
+  }
+  return {
+    dir: defaultUp,
     fallback: true,
-    note: 'Unrecognized direction value; defaulted to wb (Going Up). Use wb or eb.',
+    note: `Unrecognized direction value; defaulted to ${defaultUp} (Going Up). Use ${hint}.`,
   };
 }
 
@@ -253,76 +366,75 @@ export function resolveMcpLimit(raw, defaultVal, minVal = 1, maxVal = 50) {
   return Math.min(maxVal, n);
 }
 
-export function resolveMcpCorridor(raw) {
+export function resolveMcpCorridor(raw, validCorridors = null, region = null) {
+  const allowed = Array.isArray(validCorridors) && validCorridors.length > 0
+    ? validCorridors
+    : getRegionCorridors(region);
+  const allowedSet = new Set(allowed);
   if (raw === undefined || raw === null) return null;
   if (typeof raw !== 'string') {
-    throw new Error(`Unknown corridor. Valid corridors: ${VALID_CORRIDORS.join(', ')}.`);
+    throw new Error(`Unknown corridor. Valid corridors: ${allowed.join(', ')}.`);
   }
   const trimmed = raw.trim().toUpperCase();
   if (!trimmed) return null;
-  const norm = trimmed.match(/^(I|US|CO)[\s-]?(\d+)$/);
+  const norm = trimmed.match(CORRIDOR_INPUT_RE);
   const candidate = norm ? `${norm[1]}-${norm[2]}` : trimmed;
-  if (!VALID_CORRIDOR_SET.has(candidate)) {
-    throw new Error(`Unknown corridor. Valid corridors: ${VALID_CORRIDORS.join(', ')}.`);
+  if (!allowedSet.has(candidate)) {
+    throw new Error(`Unknown corridor. Valid corridors: ${allowed.join(', ')}.`);
   }
   return candidate;
 }
 
-function isWithinColorado(lat, lon) {
-  return (
-    Number.isFinite(lat) &&
-    Number.isFinite(lon) &&
-    lat >= COLORADO_LAT_MIN &&
-    lat <= COLORADO_LAT_MAX &&
-    lon >= COLORADO_LON_MIN &&
-    lon <= COLORADO_LON_MAX
-  );
-}
+export function tryResolveOriginWithoutPlaces(originRaw, region = null) {
+  const defaultHash = getRegionDefaultGeohash(region);
+  const defaultHubLabel = getRegionDefaultHubLabel(region);
+  const regionLabel = getRegionShortName(region);
+  const hubs = getRegionHubs(region);
 
-export function tryResolveOriginWithoutPlaces(originRaw) {
   if (originRaw === undefined || originRaw === null) {
-    return { resolved: true, geohash: DEFAULT_HUB_GEOHASH, fallback: false, note: null };
+    return { resolved: true, geohash: defaultHash, fallback: false, note: null };
   }
   if (isPlainObject(originRaw)) {
     const lat = Number(originRaw.lat ?? originRaw.latitude);
     const lon = Number(originRaw.lon ?? originRaw.lng ?? originRaw.longitude);
-    if (isWithinColorado(lat, lon)) {
+    if (isInRegionBounds(lat, lon, region)) {
       return { resolved: true, geohash: encodeGeohash(lat, lon, 6), fallback: false, note: null };
     }
     return {
       resolved: true,
-      geohash: DEFAULT_HUB_GEOHASH,
+      geohash: defaultHash,
       fallback: true,
-      note: 'Origin coordinates are outside Colorado coverage; defaulted to Denver.',
+      note: `Origin coordinates are outside ${regionLabel} coverage; defaulted to ${defaultHubLabel}.`,
     };
   }
   if (typeof originRaw !== 'string' && typeof originRaw !== 'number') {
     return {
       resolved: true,
-      geohash: DEFAULT_HUB_GEOHASH,
+      geohash: defaultHash,
       fallback: true,
-      note: 'Unrecognized origin value; defaulted to Denver.',
+      note: `Unrecognized origin value; defaulted to ${defaultHubLabel}.`,
     };
   }
   const q = String(originRaw).trim();
-  if (!q) return { resolved: true, geohash: DEFAULT_HUB_GEOHASH, fallback: false, note: null };
+  if (!q) return { resolved: true, geohash: defaultHash, fallback: false, note: null };
 
-  const latLon = parseLatLonString(q);
+  const latLon = parseLatLonString(q, region);
   if (latLon) {
-    if (isWithinColorado(latLon.lat, latLon.lon)) {
+    if (isInRegionBounds(latLon.lat, latLon.lon, region)) {
       return { resolved: true, geohash: encodeGeohash(latLon.lat, latLon.lon, 6), fallback: false, note: null };
     }
     return {
       resolved: true,
-      geohash: DEFAULT_HUB_GEOHASH,
+      geohash: defaultHash,
       fallback: true,
-      note: 'Origin coordinates are outside Colorado coverage; defaulted to Denver.',
+      note: `Origin coordinates are outside ${regionLabel} coverage; defaulted to ${defaultHubLabel}.`,
     };
   }
 
   const lower = q.toLowerCase();
-  const hubQuery = lower.replace(/,?\s*(?:co|colorado)\s*$/i, '').trim();
-  const hubHit = CANONICAL_HUBS.find(
+  const stateRe = buildStateSuffixRegex(region);
+  const hubQuery = lower.replace(stateRe || /,?\s*(?:co|colorado)\s*$/i, '').trim();
+  const hubHit = hubs.find(
     (h) =>
       h.id === lower ||
       h.id === hubQuery ||
@@ -335,7 +447,7 @@ export function tryResolveOriginWithoutPlaces(originRaw) {
 
   if (isValidGeohash(q) && q.length >= 5 && q.length <= 7 && !/^\d{5}$/.test(q)) {
     const pt = decodeGeohash(q);
-    if (pt && isWithinColorado(pt.lat, pt.lon)) {
+    if (pt && isInRegionBounds(pt.lat, pt.lon, region)) {
       return { resolved: true, geohash: lower.slice(0, 6), fallback: false, note: null };
     }
   }
@@ -343,19 +455,19 @@ export function tryResolveOriginWithoutPlaces(originRaw) {
   return { resolved: false, geohash: null, fallback: false, note: null };
 }
 
-export function resolveOriginToGeohash(originRaw, placesBundle) {
-  const fast = tryResolveOriginWithoutPlaces(originRaw);
+export function resolveOriginToGeohash(originRaw, placesBundle, region = null) {
+  const fast = tryResolveOriginWithoutPlaces(originRaw, region);
   if (fast.resolved) {
     return { geohash: fast.geohash, fallback: fast.fallback, note: fast.note };
   }
   const q = String(originRaw).trim();
-  const localHits = searchLocalPlaces(placesBundle, q, 1);
+  const localHits = searchLocalPlaces(placesBundle, q, 1, region);
   if (localHits.length > 0) return { geohash: localHits[0].geohash, fallback: false, note: null };
 
   const clipped = q.length > 48 ? `${q.slice(0, 45)}...` : q;
   return {
-    geohash: DEFAULT_HUB_GEOHASH,
+    geohash: getRegionDefaultGeohash(region),
     fallback: true,
-    note: `Origin "${clipped}" is outside Colorado coverage or unrecognized; defaulted to Denver.`,
+    note: `Origin "${clipped}" is outside ${getRegionShortName(region)} coverage or unrecognized; defaulted to ${getRegionDefaultHubLabel(region)}.`,
   };
 }

@@ -7,28 +7,16 @@
  */
 
 import {
-  buildShortPath,
-  encodeGeohash,
-  hasOutOfRangeGeohashParam,
-  isInColoradoBounds,
-  isInColoradoGeohash,
-  normalizeDirection,
-  normalizeResortSlug,
-  parseLatLonString,
-  parseRouteUrl,
+  buildShortPath, encodeGeohash, hasOutOfRangeGeohashParam, isInRegionBounds,
+  isInRegionGeohash, normalizeDirection, normalizeResortSlug, parseLatLonString, parseRouteUrl,
 } from './geohash.js';
 import {
-  CANONICAL_HUBS,
-  DEFAULT_HUB_GEOHASH,
-  buildReliabilityMeter,
-  buildTripViewModel,
-  formatHeroBounds,
-  formatHourParts,
-  resolveDefaultActiveHour,
-  resolveDetourNotice,
-  resolveFeedFreshness,
-  resolveHourAlert,
-  resolvePointAtHour,
+  flipDirection, getRegionDefaultGeohash, getRegionDefaultHubLabel, getRegionDefaultResort,
+  getRegionHubs, getRegionShortName, isToMountain, resolveDirectionSemantics, setRegionConfig,
+} from './core/region.js';
+import {
+  buildReliabilityMeter, buildTripViewModel, formatHeroBounds, formatHourParts,
+  resolveDefaultActiveHour, resolveDetourNotice, resolveFeedFreshness, resolveHourAlert, resolvePointAtHour,
 } from './view_model.js';
 import { attachCurveScrub, renderWaveCurve } from './curve.js';
 import {
@@ -80,9 +68,9 @@ const state = {
   places: null,
   resortCache: createTtlFeedCache({ ttlMs: RESORT_CACHE_TTL_MS }),
   receiptsCache: createTtlFeedCache({ ttlMs: RECEIPTS_CACHE_TTL_MS }),
-  resort: 'breck',
-  dir: 'wb',
-  geohash: DEFAULT_HUB_GEOHASH,
+  resort: getRegionDefaultResort(),
+  dir: resolveDirectionSemantics().toMountainKey,
+  geohash: getRegionDefaultGeohash(),
   date: null,
   explicitDate: false,
   selectedHour: null,
@@ -206,7 +194,8 @@ function updateFreshnessIndicator(vm) {
 function syncBrowserUrl(vm) {
   const shortPath = buildShortPath({ resort: state.resort, dir: state.dir, geohash: state.geohash, date: vm.date.date, includeDate: vm.date.key === 'outlook' });
   const shortEl = document.getElementById('ds-short-display');
-  if (shortEl) shortEl.textContent = `drive.ski/${shortPath}`;
+  const hostLabel = window.location.host || 'drive.ski';
+  if (shortEl) shortEl.textContent = `${hostLabel}/${shortPath}`;
   try { window.history.replaceState(null, '', `./${shortPath}`); } catch { /* ignore */ }
 }
 
@@ -215,14 +204,15 @@ function renderMadlib(vm) {
   const dateWord = document.getElementById('ds-date-word');
   const originBtn = `<button type="button" class="ds-tap" popovertarget="ds-origin-pop" id="ds-origin-word">${esc(vm.origin.displayLabel)}</button>`;
   const resortBtn = `<button type="button" class="ds-tap" popovertarget="ds-resort-pop" id="ds-resort-word">${esc(vm.resort.short)}</button>`;
+  const goingUp = isToMountain(vm.dir);
   body.innerHTML =
-    vm.dir === 'wb'
+    goingUp
       ? `${originBtn}<span class="ds-arrow" aria-hidden="true">→</span>${resortBtn}`
       : `${resortBtn}<span class="ds-arrow" aria-hidden="true">→</span>${originBtn}`;
   dateWord.textContent = vm.date.shortLabel;
 
   const sheetTitle = document.getElementById('ds-resort-sheet-title');
-  if (sheetTitle) sheetTitle.textContent = vm.dir === 'wb' ? 'Destination' : 'Leaving Resort';
+  if (sheetTitle) sheetTitle.textContent = goingUp ? 'Destination' : 'Leaving Resort';
 }
 
 function renderHero(vm, activePt) {
@@ -406,7 +396,7 @@ function renderResortPicker() {
 function renderPickers(vm) {
   const hubGrid = document.getElementById('ds-hub-grid');
   if (hubGrid) {
-    hubGrid.innerHTML = CANONICAL_HUBS.map(
+    hubGrid.innerHTML = getRegionHubs().map(
       (h) =>
         `<button type="button" class="ds-choice" data-geohash="${esc(h.geohash)}" aria-pressed="${vm.origin.snapped && vm.origin.hubId === h.id}">${esc(h.short)}</button>`,
     ).join('');
@@ -547,7 +537,7 @@ function renderAll() {
     renderWhySheet(vm, activePt);
   }
   syncBrowserUrl(vm);
-  document.title = `${vm.origin.displayLabel} -> ${vm.resort.short} | drive.ski`;
+  document.title = `${vm.origin.displayLabel} -> ${vm.resort.short} | ${window.location.host || 'drive.ski'}`;
   trackTripView(vm, activePt);
 }
 
@@ -586,6 +576,7 @@ async function refreshLiveData() {
   ]);
   if (indexRes.status === 'fulfilled' && indexRes.value) {
     state.index = indexRes.value;
+    if (indexRes.value.region) setRegionConfig(indexRes.value.region, indexRes.value.hubs || null, indexRes.value.resorts || null);
   }
   if (resortRes.status !== 'fulfilled') {
     updateFreshnessIndicator(state.vm);
@@ -684,13 +675,13 @@ function wireOriginSearch() {
     }
 
     if (placesMod?.looksLikeStreetQuery(q)) {
-      suggest.innerHTML = '<div class="ds-suggest__item"><span>Enter your 5-digit Colorado ZIP code, city, or tap GPS</span></div>';
+      suggest.innerHTML = `<div class="ds-suggest__item"><span>Enter your 5-digit ${esc(getRegionShortName())} ZIP code, city, or tap GPS</span></div>`;
       suggest.hidden = false;
       return;
     }
 
     if (q.length >= 3) {
-      suggest.innerHTML = '<div class="ds-suggest__item"><span>No Colorado ZIP or city match; try a 5-digit ZIP or GPS</span></div>';
+      suggest.innerHTML = `<div class="ds-suggest__item"><span>No ${esc(getRegionShortName())} ZIP or city match; try a 5-digit ZIP or GPS</span></div>`;
       suggest.hidden = false;
       return;
     }
@@ -733,13 +724,13 @@ function wireOriginSearch() {
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         const { latitude, longitude } = pos.coords || {};
-        if (!isInColoradoBounds(latitude, longitude)) {
-          state.geohash = DEFAULT_HUB_GEOHASH;
+        if (!isInRegionBounds(latitude, longitude)) {
+          state.geohash = getRegionDefaultGeohash();
           state.selectedHour = null;
           persistState();
           hidePopover('ds-origin-pop');
           renderAll();
-          showToast('Outside Colorado coverage; showing Denver');
+          showToast(`Outside ${getRegionShortName()} coverage; showing ${getRegionDefaultHubLabel()}`);
           return;
         }
         selectZone(encodeGeohash(latitude, longitude, 6), 'gps');
@@ -755,7 +746,7 @@ function wireOriginSearch() {
 
 function wireControls() {
   document.getElementById('ds-flip-dir')?.addEventListener('click', () => {
-    state.dir = state.dir === 'wb' ? 'eb' : 'wb';
+    state.dir = flipDirection(state.dir);
     state.selectedHour = null;
     state.pendingTripTrigger = 'dir_flip';
     persistState();
@@ -766,13 +757,13 @@ function wireControls() {
     win: window,
     doc: document,
     nav: navigator,
-    getShareUrl: () => `https://drive.ski/${buildShortPath({
+    getShareUrl: () => `${window.location.origin || 'https://drive.ski'}/${buildShortPath({
       resort: state.resort, dir: state.dir, geohash: state.geohash,
       date: state.date, includeDate: state.vm?.date?.key === 'outlook',
     })}`,
     getShareText: () => (state.vm
-      ? `${state.vm.origin.displayLabel} ${state.vm.dir === 'wb' ? '->' : '<-'} ${state.vm.resort.short} (${state.vm.date.shortLabel})`
-      : 'drive.ski'),
+      ? `${state.vm.origin.displayLabel} ${isToMountain(state.vm.dir) ? '->' : '<-'} ${state.vm.resort.short} (${state.vm.date.shortLabel})`
+      : (window.location.host || 'drive.ski')),
     onShared: (shareMethod) => {
       const curVm = state.vm;
       analyticsBridge.defer((m) => m.analytics.track('link_shared', { ...buildTripProps(m, curVm), share_method: shareMethod }));
@@ -839,12 +830,12 @@ async function init() {
   const urlGeohashOutOfRange =
     !parsed.geohash && hasOutOfRangeGeohashParam(window.location.search, window.location.hash, window.location.pathname);
 
-  state.resort = normalizeResortSlug(parsed.resort) || normalizeResortSlug(saved.resort) || 'breck';
-  state.dir = normalizeDirection(parsed.dir) || normalizeDirection(saved.dir) || 'wb';
+  state.resort = normalizeResortSlug(parsed.resort) || normalizeResortSlug(saved.resort) || getRegionDefaultResort();
+  state.dir = normalizeDirection(parsed.dir) || normalizeDirection(saved.dir) || resolveDirectionSemantics().toMountainKey;
   state.geohash =
-    (isInColoradoGeohash(parsed.geohash) && parsed.geohash) ||
-    (!urlGeohashOutOfRange && isInColoradoGeohash(saved.geohash) && saved.geohash) ||
-    DEFAULT_HUB_GEOHASH;
+    (isInRegionGeohash(parsed.geohash) && parsed.geohash) ||
+    (!urlGeohashOutOfRange && isInRegionGeohash(saved.geohash) && saved.geohash) ||
+    getRegionDefaultGeohash();
   if (parsed.date) {
     state.date = parsed.date;
     state.explicitDate = true;
@@ -879,7 +870,9 @@ async function init() {
     fetchJson,
     onIndex: (idx) => {
       state.index = idx;
+      if (idx?.region) setRegionConfig(idx.region, idx.hubs || null, idx.resorts || null);
       renderResortPicker();
+      if (state.vm) renderPickers(state.vm);
     },
     onPreview: ({ feedersData }) => {
       if (feedersData) state.feeders = feedersData;
@@ -895,7 +888,7 @@ async function init() {
       try {
         if (needsRender) renderAll();
         else trackTripView(state.vm, getCurrentActivePoint(state.vm));
-        if (urlGeohashOutOfRange) showToast('Outside Colorado coverage; showing Denver');
+        if (urlGeohashOutOfRange) showToast(`Outside ${getRegionShortName()} coverage; showing ${getRegionDefaultHubLabel()}`);
       } catch (err) {
         trackClientError('render', err);
         const statEl = document.getElementById('ds-stat');

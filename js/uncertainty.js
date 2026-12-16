@@ -6,6 +6,8 @@
  * corridor sensor coverage. Formats human-readable "+Xm / -Ym" hero bounds.
  */
 
+import { isToMountain } from './core/region.js';
+
 const MIN_FREE_FLOW_S = 1800;
 const SLOPE_NORM_S = 600;
 const FLAT_UP_MULT = 1.12;
@@ -360,7 +362,7 @@ export function computeGoldenWindows(
     openHrs.length >= 2 &&
     sorted.some((h) => !h.past && h.closed && h.hour > openHrs[0] && h.hour < openHrs[openHrs.length - 1]);
 
-  if (dir === 'wb') {
+  if (isToMountain(dir)) {
     const viable = samples
       .map((s) => {
         const arrH = s.t + s.durationS / 3600;
@@ -678,7 +680,7 @@ export function selectSkiDayWindow(
   const p2lH = Math.max(0, Number.isFinite(Number(parkToLiftMin)) ? Number(parkToLiftMin) : GOLDEN_DEFAULT_PARK_TO_LIFT_MIN) / 60;
   const upcoming = isToday ? hourly.filter((e) => !e.past) : hourly.slice();
 
-  if (dir === 'wb') {
+  if (isToMountain(dir)) {
     const viable = upcoming.filter((e) => e.hour + e.durationS / 3600 <= closeHr - 2.0);
     if (viable.length === 0) return { best: null, pastWindow: isToday, options: [] };
     const openPool = viable.filter((e) => !e.closed);

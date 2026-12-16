@@ -13,6 +13,8 @@ import {
   haversineKm,
   isInColoradoBounds,
   isInColoradoGeohash,
+  isInRegionBounds,
+  isInRegionGeohash,
   isValidGeohash,
   isValidIsoDate,
   normalizeDirection,
@@ -29,6 +31,9 @@ import {
   formatHeroBounds,
   formatHeroDuration,
   formatHourParts,
+  formatSnowLabel,
+  formatSpeed,
+  formatTemp,
   hasPrimaryClosureAtHour,
   interpFeeders,
   isVolatileRange,
@@ -58,8 +63,25 @@ import { buildReceiptsSupplements, renderReceiptsSupplementsHtml } from '../js/s
 import {
   buildErrorHistogramBins,
   clusterDotObservations,
+  shortCorridorGroup,
+  shortTripTitle,
   summarizeReceiptsScope,
 } from '../js/sheets/receipts_data.js';
+import {
+  formatActualScopeNote,
+  formatActualScopeSuffix,
+  resolveObservedActual,
+} from '../js/core/observed_actuals.js';
+import {
+  getRegionConfig,
+  getRegionDefaultGeohash,
+  getRegionHubs,
+  getRegionTimezone,
+  resetRegionConfig,
+  setRegionConfig,
+} from '../js/core/region.js';
+import { getMountainClockParts } from '../js/analytics.js';
+import { buildEarlyBouncePayload } from '../js/core/live_refresh.js';
 import {
   buildReceiptsPlotSvg,
   buildReceiptsViewModel,
@@ -1667,6 +1689,7 @@ test('public repository files contain zero em-dashes, PII, or banned vendor/ML/C
     'about.html',
     'styles/app.css',
     'js/app.js',
+    'js/core/region.js',
     'js/uncertainty.js',
     'js/view_model.js',
     'js/curve.js',
@@ -2583,9 +2606,9 @@ test('URL, geohash, GPS, and XSS hardening recover gracefully on garbage params 
   assert.equal(resolveOriginZone('dr5reg').geohash, '9xj64f');
   assert.equal(buildShortPath({ resort: 'breck', dir: 'wb', geohash: 'dr5reg' }), '?breck/wb/9xj64f');
 
-  // app.js validates GPS bounds, escapes autocomplete geohash, and avoids inline style attributes
+  // app.js validates GPS bounds via region helper, escapes autocomplete geohash, and avoids inline style attributes
   const appSrc = fs.readFileSync(path.join(ROOT, 'js', 'app.js'), 'utf8');
-  assert.match(appSrc, /isInColoradoBounds\(latitude,\s*longitude\)/);
+  assert.match(appSrc, /isInRegionBounds\(latitude,\s*longitude\)/);
   assert.match(appSrc, /esc\(m\.geohash\)/);
   assert.equal(appSrc.includes('style="color:var(--muted)'), false);
 });
@@ -2677,13 +2700,14 @@ test('instant-load critical path: inline critical CSS parity, modulepreload orde
   assert.match(indexSrc, new RegExp(`<link rel="preload" href="styles/app\\.css\\?v=${ver}" as="style"`));
   assert.match(indexSrc, new RegExp(`<noscript><link rel="stylesheet" href="styles/app\\.css\\?v=${ver}" /></noscript>`));
 
-  // 3. Importmap precedes modulepreload links, and exactly the 7 critical modules are modulepreloaded with ?v=<ASSET_VERSION>
+  // 3. Importmap precedes modulepreload links, and exactly the 8 critical modules are modulepreloaded with ?v=<ASSET_VERSION>
   const importMapIdx = indexSrc.indexOf('<script type="importmap">');
   const firstPreloadIdx = indexSrc.indexOf('<link rel="modulepreload"');
   assert.ok(importMapIdx > 0 && firstPreloadIdx > importMapIdx, 'importmap must precede modulepreload links');
   const preloads = [...indexSrc.matchAll(/<link rel="modulepreload" href="([^"]+)" \/>/g)].map((m) => m[1]);
   assert.deepEqual(preloads, [
     `js/app.js?v=${ver}`,
+    `js/core/region.js?v=${ver}`,
     `js/geohash.js?v=${ver}`,
     `js/view_model.js?v=${ver}`,
     `js/curve.js?v=${ver}`,
@@ -2813,4 +2837,347 @@ test('Claude plugin bundle in plugins/drive-ski satisfies directory validation, 
   assert.equal(lightIconBuf.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
   assert.equal(lightIconBuf.readUInt32BE(16), 512);
   assert.equal(lightIconBuf.readUInt32BE(20), 512);
+});
+
+test('multi-region hydration supports California Tahoe two-sided basin, ascending I-80 ribbon, Caltrans R-1/R-2/R-3, and metric units without breaking CO', () => {
+  const caRegion = {
+    region_id: 'ca',
+    name: 'California: Lake Tahoe & I-80 Donner Corridor',
+    short_name: 'California · Tahoe',
+    subdomain: 'ca.drive.ski',
+    aliases: ['ca', 'california', 'tahoe'],
+    state_codes: ['CA', 'NV'],
+    timezone: 'America/Los_Angeles',
+    unit_system: 'imperial',
+    coverage_bounds: { lat_min: 37.1, lat_max: 39.75, lon_min: -122.65, lon_max: -119.45 },
+    zip_ranges: [[94000, 96199], [89400, 89799]],
+    default_resort: 'palisades',
+    default_hub: 'sacramento',
+    primary_corridor: 'I-80',
+    direction_semantics: {
+      canonical_keys: ['to_mountain', 'from_mountain'],
+      legacy_keys: {},
+      default_catchment: 'west_slope',
+      corridors: {
+        'I-80': { to_mountain: 'EB', from_mountain: 'WB', to_mountain_mp_descending: false },
+        'US-50': { to_mountain: 'EB', from_mountain: 'WB', to_mountain_mp_descending: false },
+        'SR-89': { to_mountain: 'SB', from_mountain: 'NB', to_mountain_mp_descending: true },
+      },
+    },
+    corridor_landmarks: {
+      'I-80': [
+        { mp: 119, name: 'Auburn' },
+        { mp: 145, name: 'Baxter', preferred_mid: true },
+        { mp: 174, name: 'Donner Summit', preferred_mid: true },
+        { mp: 185, name: 'Truckee' },
+        { mp: 201, name: 'Floriston' },
+      ],
+    },
+  };
+  const caHubs = [
+    { id: 'sacramento', label: 'Sacramento', short: 'Sacramento', lat: 38.5816, lon: -121.4944 },
+    { id: 'sf', label: 'San Francisco', short: 'SF', lat: 37.7749, lon: -122.4194 },
+    { id: 'reno', label: 'Reno', short: 'Reno', lat: 39.5296, lon: -119.8138 },
+  ];
+  const caResorts = [
+    { slug: 'palisades', name: 'Palisades Tahoe', corridor_id: 'I-80' },
+    { slug: 'northstar', name: 'Northstar California', corridor_id: 'I-80' },
+  ];
+
+  try {
+    // 1. CO index.json without coverage_bounds keeps full CO resort coverage (never shrinks to Front Range grid)
+    setRegionConfig({ region_id: 'co', bounds: { lat_min: 38.76, lat_max: 40.64, lon_min: -105.36, lon_max: -104.6 } });
+    assert.equal(isInRegionBounds(39.4802, -106.0667), true, 'CO Breckenridge must stay inside CO coverage bounds');
+    assert.equal(shortCorridorGroup('Breckenridge -> I-70 EB'), 'Going Home');
+    assert.equal(shortCorridorGroup('I-70 EB'), 'Going Home');
+
+    // 2. Hydrate California / Tahoe
+    setRegionConfig(caRegion, caHubs, caResorts);
+    assert.equal(getRegionConfig().region_id, 'ca');
+    assert.equal(getRegionTimezone(), 'America/Los_Angeles');
+    assert.equal(getRegionHubs().length, 3);
+    const sacHash = getRegionDefaultGeohash();
+    const renoHash = getRegionHubs().find((h) => h.id === 'reno').geohash;
+
+    // Bounds & geohash validation
+    assert.equal(isInRegionBounds(38.5816, -121.4944), true);
+    assert.equal(isInRegionBounds(39.1969, -120.2357), true);
+    assert.equal(isInRegionBounds(39.7392, -104.9903), false, 'Denver must be outside CA coverage');
+    assert.equal(isInRegionGeohash(sacHash), true);
+    assert.equal(isInRegionGeohash('9xj64f'), false);
+
+    // Dynamic resort slugs & semantic direction URLs
+    assert.equal(normalizeResortSlug('Palisades Tahoe'), 'palisades');
+    assert.equal(normalizeDirection('up'), 'to_mountain');
+    assert.equal(normalizeDirection('home'), 'from_mountain');
+    assert.deepEqual(parseRouteUrl(`?palisades/to_mountain/${sacHash}`), {
+      resort: 'palisades', dir: 'to_mountain', geohash: sacHash, date: null,
+    });
+    assert.equal(
+      buildShortPath({ resort: 'palisades', dir: 'to_mountain', geohash: sacHash }),
+      `?palisades/to_mountain/${sacHash}`,
+    );
+
+    // Places search uses CA/NV zip_ranges and strips CA/NV state tokens
+    const caPlaces = {
+      p: [
+        ['95814', 'Sacramento', sacHash],
+        ['Sacramento', 'City', sacHash],
+        ['Reno', 'City', renoHash],
+      ],
+    };
+    assert.equal(searchLocalPlaces(caPlaces, '123 Capitol Mall, Sacramento, CA 95814')[0].label, '95814');
+    assert.equal(searchLocalPlaces(caPlaces, '456 Virginia St, Reno, NV')[0].label, 'Reno');
+
+    // Widened shortRouteLabel highway prefixes
+    assert.equal(shortRouteLabel('CA-88 Carson Pass'), 'CA-88');
+    assert.equal(shortRouteLabel('SR-89 Truckee River'), 'SR-89');
+    assert.equal(shortRouteLabel('NV-431 Mt Rose'), 'NV-431');
+    assert.equal(shortRouteLabel('UT-210 Little Cottonwood'), 'UT-210');
+    assert.equal(shortRouteLabel('HWY-99 Sea to Sky'), 'HWY-99');
+
+    // Two-sided Tahoe basin: Sacramento -> I-80 EB liveCorridor; Reno -> I-80 WB liveCorridor
+    const tahoeFeeders = {
+      bounds: { lat_min: 38.5, lat_max: 39.6, lon_min: -121.6, lon_max: -119.7, step_deg: 1.1, rows: 2, cols: 2 },
+      gateways: [
+        { id: 'g_i80_applegate', short: 'I-80 Donner EB' },
+        { id: 'g_i80_floriston', short: 'I-80 Reno WB' },
+      ],
+      places: caHubs,
+      // (0,0) SW=Sacramento: Applegate 45m, Floriston 180m; (1,1) NE=Reno: Applegate 140m, Floriston 25m
+      dur_min: [45, 180, 90, 120, 60, 160, 140, 25],
+      dist_km: [70, 260, 130, 180, 90, 230, 210, 35],
+    };
+    const palisadesFeed = {
+      schema_version: '2.0',
+      generated_at_utc: '2026-12-16T14:00:00Z',
+      local_time: '2026-12-16 06:00 PST',
+      resort: {
+        slug: 'palisades',
+        name: 'Palisades Tahoe',
+        short: 'Palisades',
+        corridor_id: 'I-80',
+        lift_open: '09:00',
+        lift_close: '16:00',
+        park_to_lift_min: 15,
+        data_provenance: { data_quality: 'high' },
+      },
+      active_alerts: [],
+      live_corridor: {
+        eb: {
+          status: 'SLOW',
+          has_closure: false,
+          coverage_pct: 90,
+          freshness_s: 60,
+          operational_controls: { chain_control_level: 'R-2' },
+          worst_stretches: [
+            { mp_from: 119, mp_to: 155, status: 'FLOWING', mean_speed_mph: 62, min_speed_mph: 58 },
+            { mp_from: 155, mp_to: 185, status: 'SLOW', mean_speed_mph: 32, min_speed_mph: 24 },
+          ],
+          incidents: [
+            { type: 'Caltrans R-2 Chain Control', mp: 160, end_mp: 182, is_closure: false },
+          ],
+        },
+        wb: {
+          status: 'FLOWING',
+          has_closure: false,
+          coverage_pct: 85,
+          freshness_s: 60,
+          worst_stretches: [
+            { mp_from: 185, mp_to: 201, status: 'FLOWING', mean_speed_mph: 64, min_speed_mph: 60 },
+          ],
+          incidents: [],
+        },
+      },
+      route_days: [
+        {
+          date: '2026-12-16',
+          day_label: 'Wed Dec 16',
+          horizon_days: 0,
+          day_kind: 'weekday',
+          to_mountain: {
+            g_i80_applegate: {
+              route: 'I-80 Donner EB',
+              compass: 'eb',
+              dist_m: 120000,
+              hours: [
+                { h: 6, m_s: 5400, lo_s: 5000, hi_s: 6200, d_m: 15, st: 'SLOW', cl: false, cf: 80, sn: 6, tc: -3, r: 'R-2 chain control', past: false },
+                { h: 7, m_s: 6000, lo_s: 5500, hi_s: 7000, d_m: 25, st: 'SLOW', cl: false, cf: 78, sn: 6, tc: -3, r: 'R-2 chain control', past: false },
+              ],
+            },
+            g_i80_floriston: {
+              route: 'I-80 Reno WB',
+              compass: 'wb',
+              dist_m: 55000,
+              hours: [
+                { h: 6, m_s: 2400, lo_s: 2200, hi_s: 2700, d_m: 0, st: 'OPEN', cl: false, cf: 85, sn: 0, tc: -2, r: 'clear', past: false },
+                { h: 7, m_s: 2500, lo_s: 2300, hi_s: 2800, d_m: 2, st: 'OPEN', cl: false, cf: 85, sn: 0, tc: -2, r: 'clear', past: false },
+              ],
+            },
+          },
+        },
+      ],
+    };
+
+    const vmSac = buildTripViewModel({ resortFeed: palisadesFeed, feeders: tahoeFeeders, geohash: sacHash, dir: 'to_mountain' });
+    const vmReno = buildTripViewModel({ resortFeed: palisadesFeed, feeders: tahoeFeeders, geohash: renoHash, dir: 'to_mountain' });
+    assert.equal(vmSac.liveCompass, 'eb');
+    assert.equal(vmSac.liveCorridor.status, 'SLOW');
+    assert.equal(vmReno.liveCompass, 'wb');
+    assert.equal(vmReno.liveCorridor.status, 'FLOWING');
+
+    // Ascending I-80 EB ribbon renders Auburn (MP 119) on left -> Truckee (MP 185) on right with R-2 overlay
+    const segSac = buildCorridorSegments(vmSac.liveCorridor, vmSac.resort, 'to_mountain', { compass: vmSac.liveCompass });
+    assert.equal(segSac.dirLabel, 'Eastbound');
+    assert.equal(segSac.leftLabel, 'Auburn (MP 119)');
+    assert.equal(segSac.rightLabel, 'Truckee (MP 185)');
+    assert.equal(segSac.ribbon[0].mpLo, 119);
+    assert.match(segSac.tractionLabel, /R-2 chain control · MP 160-182/);
+
+    // Reno WB approach flips to descending (Floriston MP 201 on left -> Truckee MP 185 on right)
+    const segReno = buildCorridorSegments(vmReno.liveCorridor, vmReno.resort, 'to_mountain', { compass: vmReno.liveCompass });
+    assert.equal(segReno.dirLabel, 'Westbound');
+    assert.equal(segReno.leftLabel, 'Floriston (MP 201)');
+    assert.equal(segReno.rightLabel, 'Truckee (MP 185)');
+
+    // Caltrans R-2 & R-3 pills in why_sheet.js
+    const pillsSac = extractRoadPills(vmSac, vmSac.hourly[0]);
+    assert.ok(pillsSac.some((p) => p.kind === 'chain_control' && /R-2: Chains or 4WD\/AWD/.test(p.text)));
+
+    // Observed actuals scope uses I-80 (never I-70!) and respects to_mountain causality
+    assert.equal(formatActualScopeSuffix('trunk', 'settled'), 'I-80 actual');
+    assert.equal(formatActualScopeSuffix('cv_cam', 'settled'), 'I-80 + cam actual');
+    assert.equal(formatActualScopeNote('trunk', 15), 'I-80 + 15% spur est.');
+    const preGw = resolveObservedActual({
+      dir: 'to_mountain',
+      hour: 6,
+      feederS: 3600,
+      row: { past: true, act_s: 4000, act_st: 'settled', act_scope: 'trunk' },
+      feedNowMin: 390,
+    });
+    assert.equal(preGw.actualS, null, 'to_mountain pre-gateway causality must suppress actual');
+
+    // Receipts do NOT misclassify Eastbound Going-Up trips on I-80 as Going Home
+    assert.equal(shortCorridorGroup('I-80 EB -> Palisades', 'to_mountain'), 'I-80 → Palisades');
+    assert.equal(shortCorridorGroup('I-80 EB -> Palisades'), 'I-80 → Palisades');
+    assert.equal(shortCorridorGroup('Palisades -> I-80 WB', 'from_mountain'), 'Going Home');
+    assert.equal(shortTripTitle('I-80 EB -> Palisades', '7:00 AM', 'to_mountain'), 'Palisades · 7 AM');
+
+    const rcSub = { textContent: '' };
+    const rcBody = { innerHTML: '', querySelectorAll: () => [] };
+    renderReceiptsSheetContent({
+      rangeBtn: { textContent: '', setAttribute: () => {}, onclick: null },
+      subEl: rcSub,
+      bodyEl: rcBody,
+      receipts: { local_time: '2026-12-16 14:00 PST', summary: {}, graded_receipts: [] },
+    });
+    assert.equal(rcSub.textContent, 'Locked calls vs. I-80 radar & cameras');
+    assert.match(rcBody.innerHTML, /I-80 radar &amp; cameras/);
+
+    // Timezone respected in analytics.js and live_refresh.js (UTC 07:30 -> 23:30 prev day PST vs 00:30 same day MST)
+    const utcMs = Date.parse('2026-12-16T07:30:00Z');
+    assert.equal(getMountainClockParts(utcMs).used_date_mt, '2026-12-15');
+    const storeMap = new Map();
+    const fakeStore = { getItem: (k) => storeMap.get(k) ?? null, setItem: (k, v) => storeMap.set(k, v) };
+    buildEarlyBouncePayload({ events: [{ event: 'session_start', properties: {} }], nowMs: utcMs, localStore: fakeStore, sessionStore: fakeStore });
+    assert.equal(JSON.parse(storeMap.get('drive_ski_analytics_v1')).lastVisitDay, '2026-12-15');
+
+    // Metric unit_system formatting
+    setRegionConfig({ ...caRegion, region_id: 'bc', unit_system: 'metric' }, caHubs, caResorts);
+    assert.equal(formatTemp(-4), '-4°C');
+    assert.equal(formatSpeed(60), '97 km/h');
+    assert.equal(formatSnowLabel(20), 'Heavy snow (2.0 cm/hr)');
+  } finally {
+    resetRegionConfig();
+  }
+});
+
+test('js/core/region.js hydrates synchronously from globalThis.__dsRegion on module boot', async () => {
+  const prev = globalThis.__dsRegion;
+  try {
+    globalThis.__dsRegion = {
+      region: {
+        region_id: 'ca',
+        short_name: 'California · Tahoe',
+        timezone: 'America/Los_Angeles',
+        default_resort: 'palisades',
+        default_hub: 'sacramento',
+        primary_corridor: 'I-80',
+        coverage_bounds: { lat_min: 37.1, lat_max: 39.75, lon_min: -122.65, lon_max: -119.45 },
+      },
+      hubs: [{ id: 'sacramento', label: 'Sacramento', short: 'Sacramento', lat: 38.5816, lon: -121.4944 }],
+    };
+    const booted = await import('../js/core/region.js?boot_test=1');
+    assert.equal(booted.getRegionConfig().region_id, 'ca');
+    assert.equal(booted.getRegionTimezone(), 'America/Los_Angeles');
+    assert.equal(booted.getRegionDefaultResort(), 'palisades');
+    assert.equal(booted.isInRegionBounds(38.5816, -121.4944), true);
+    assert.equal(booted.isInRegionBounds(39.7392, -104.9903), false);
+    booted.resetRegionConfig();
+  } finally {
+    if (prev === undefined) delete globalThis.__dsRegion;
+    else globalThis.__dsRegion = prev;
+  }
+});
+
+test('service worker strips Server-Timing header from cached navigation responses before cache.put', async () => {
+  const swSrc = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+  const listeners = {};
+  const stores = new Map();
+  const origin = 'https://ca.drive.ski';
+  const toKey = (reqOrUrl) => new URL(typeof reqOrUrl === 'string' ? reqOrUrl : reqOrUrl.url, origin).href;
+  const openStore = (name) => {
+    if (!stores.has(name)) stores.set(name, new Map());
+    const map = stores.get(name);
+    return { put: async (k, v) => { map.set(toKey(k), v); } };
+  };
+  const sandbox = {
+    URL,
+    Request: class FakeRequest {
+      constructor(input, init = {}) {
+        this.url = typeof input === 'string' ? input : input.url;
+        this.method = init.method || input?.method || 'GET';
+        this.mode = init.mode || input?.mode || 'cors';
+        this.cache = init.cache || input?.cache || 'default';
+      }
+    },
+    Response,
+    Headers,
+    caches: {
+      open: async (name) => openStore(name),
+      keys: async () => [...stores.keys()],
+      delete: async (k) => stores.delete(k),
+      match: async () => undefined,
+    },
+    fetch: async () =>
+      new Response('<html><body>ok</body></html>', {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Server-Timing': 'geo;desc="US-CA"',
+        },
+      }),
+    self: {
+      location: { origin },
+      skipWaiting: () => Promise.resolve(),
+      clients: { claim: () => Promise.resolve() },
+      addEventListener: (type, fn) => { listeners[type] = fn; },
+    },
+  };
+  vm.runInNewContext(swSrc, sandbox);
+
+  let respP = null;
+  const waits = [];
+  listeners.fetch({
+    request: { url: `${origin}/?palisades/to_mountain/9qce2x`, method: 'GET', mode: 'navigate', cache: 'default' },
+    respondWith: (p) => { respP = p; },
+    waitUntil: (p) => { waits.push(p); },
+  });
+  const liveRes = await respP;
+  await Promise.all(waits);
+  assert.equal(liveRes.headers.get('server-timing'), 'geo;desc="US-CA"', 'live response keeps Server-Timing');
+  const ver = swSrc.match(/const ASSET_VERSION = '(\d+)';/)[1];
+  const cachedNav = stores.get(`drive-ski-shell-v${ver}`).get(`${origin}/`);
+  assert.ok(cachedNav, 'navigation response must be cached under stripped key');
+  assert.equal(cachedNav.headers.has('server-timing'), false, 'cached navigation MUST strip Server-Timing');
 });
