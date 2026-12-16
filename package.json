@@ -23,6 +23,7 @@
     "mcp/args.mjs",
     "mcp/compare.mjs",
     "mcp/http.mjs",
+    "mcp/summary.mjs",
     "mcp/manifest.json",
     "js/geohash.js",
     "js/uncertainty.js",

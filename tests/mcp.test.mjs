@@ -8,6 +8,11 @@ import { fileURLToPath } from 'node:url';
 
 import worker from '../mcp/worker.mjs';
 import {
+  buildDepartureSummaryMcp,
+  buildDriveBreakdownMcp,
+  buildPastMissExplanationMcp,
+} from '../mcp/summary.mjs';
+import {
   MAX_MCP_BATCH,
   MAX_MCP_BYTES,
   TOOL_DEFINITIONS,
@@ -511,6 +516,20 @@ test('stdio MCP server handles 2025-06-18 negotiation, tools/list, and all 5 too
     assert.equal(typeof depZip.optimal_depart_local, 'string');
     assert.ok(Number.isInteger(depZip.optimal_duration_s) && depZip.optimal_duration_s > 0);
     assert.equal(typeof depZip.optimal_duration_human, 'string');
+    assert.equal(typeof depZip.summary, 'string');
+    assert.ok(depZip.summary.includes(depZip.optimal_depart_local), 'summary must lead with optimal :15 leave clock');
+    assert.equal(typeof depZip.estimated_arrival_local, 'string');
+    assert.equal(typeof depZip.estimated_at_lift_local, 'string');
+    assert.ok(depZip.drive_breakdown && depZip.drive_breakdown.clear_road_min > 0);
+    assert.equal(
+      depZip.drive_breakdown.clear_road_min + depZip.drive_breakdown.delay_min,
+      Math.round(depZip.optimal_duration_s / 60),
+      'drive_breakdown clear_road_min + delay_min must reconcile to optimal_duration_s',
+    );
+    assert.ok(Array.isArray(depZip.candidates_at_optimal_depart) && depZip.candidates_at_optimal_depart.length >= 2);
+    assert.equal(depZip.candidates_at_optimal_depart[0].duration_human, depZip.optimal_duration_human);
+    assert.equal('park_to_lift_note' in depZip.resort, false, 'must NOT expose resort-specific parking notes');
+    assert.equal('segments' in (depZip.live_corridor || {}), false, 'must NOT expose zone-by-zone segments');
     assert.deepEqual(depZip.resort.passes, ['epic']);
     assert.equal(depZip.resort.pass_season, '2026-27');
     assert.match(depZip.traction_law_summary, /Code 15/);
@@ -544,6 +563,10 @@ test('stdio MCP server handles 2025-06-18 negotiation, tools/list, and all 5 too
     const cmp = assertToolResultContract('compare_resorts', byId[8]);
     assert.equal(cmp.resort_count, 9);
     assert.equal(cmp.resorts[0].rank, 1);
+    assert.equal(typeof cmp.summary, 'string');
+    assert.ok(cmp.summary.length > 20);
+    assert.equal(typeof cmp.resorts[0].optimal_depart_local, 'string');
+    assert.equal(typeof cmp.resorts[0].optimal_duration_human, 'string');
     assert.ok(byteLen(cmp) <= 7168, `compare_resorts (9 resorts) exceeded 7 KB: ${byteLen(cmp)} B`);
   } finally {
     server.close();
@@ -1021,7 +1044,7 @@ test('MCP protocol handler returns clean JSON-RPC 2.0 errors, strict parameter v
   try {
     // 1. Prompts/resources list, read, and get endpoints return documented read-only contracts
     const promptsReply = await handleMcpRequest({ jsonrpc: '2.0', id: 1, method: 'prompts/list' }, { baseUrl });
-    assert.equal(promptsReply.result.prompts.length, 2);
+    assert.equal(promptsReply.result.prompts.length, 3);
     for (const p of promptsReply.result.prompts) {
       assert.ok(typeof p.description === 'string' && p.description.length > 10);
     }
@@ -1232,4 +1255,110 @@ test('MCP handles upstream timeouts, corrupt JSON, empty feeds, and worker paylo
   assert.equal(overBytes.status, 413);
   assert.equal((await overBytes.json()).error.code, -32600);
   assert.equal(TOOL_DEFINITIONS.length, 5);
+});
+
+test('MCP plan_ski_return prompt and :15 summary/breakdown/miss_explanation contracts', async () => {
+  // 1. Direct unit checks on mcp/summary.mjs: apportionment floor/top-up/trim, sub-5m suppression, miss diagnosis, & unattributed fallback
+  const bdSplit = buildDriveBreakdownMcp(
+    { durationS: 3600, delayMin: 17, attr: { t: 5, w: 3, l: 0.4 }, snowMmH: 0, tempC: -2, past: false, closed: false },
+    { date: { key: 'today' }, liveCorridor: { road_condition: 'slushy' } },
+  );
+  assert.equal(bdSplit.clear_road_min, 43);
+  assert.equal(bdSplit.delay_min, 17);
+  assert.equal(bdSplit.traffic_min + bdSplit.weather_min + bdSplit.live_min, 17);
+  assert.ok(bdSplit.live_min >= 1, 'non-zero live attribution must preserve 1-minute floor');
+  assert.equal(bdSplit.road_condition, 'Slushy');
+
+  const bdTrim = buildDriveBreakdownMcp(
+    { durationS: 3600, delayMin: 5, attr: { t: 100, w: 1, l: 1 }, past: false, closed: false },
+    { date: { key: 'tomorrow' }, liveCorridor: { road_condition: 'icy' } },
+  );
+  assert.equal(bdTrim.traffic_min + bdTrim.weather_min + bdTrim.live_min, 5);
+  assert.equal(bdTrim.road_condition, null, 'live road_condition must not leak onto Tomorrow');
+
+  const bdSmall = buildDriveBreakdownMcp(
+    { durationS: 3600, delayMin: 4, attr: { t: 3, w: 1, l: 0 }, past: false, closed: false },
+    { date: { key: 'tomorrow' } },
+  );
+  assert.equal(bdSmall.delay_min, 0);
+  assert.equal(bdSmall.traffic_min, 0);
+  assert.equal(bdSmall.weather_min, 0);
+  assert.equal(bdSmall.live_min, 0);
+
+  const bdUnattr = buildDriveBreakdownMcp(
+    { durationS: 4200, delayMin: 12, attr: null, past: false, closed: false },
+    { date: { key: 'tomorrow' } },
+  );
+  const sumUnattr = buildDepartureSummaryMcp({
+    vm: {
+      dir: 'wb',
+      origin: { displayLabel: 'Denver' },
+      resort: { short: 'Breck', corridorId: 'I-70', liftOpen: '08:55', liftClose: '16:00' },
+      date: { key: 'tomorrow', shortLabel: 'Tomorrow' },
+      liveCorridor: { traction_law_summary: 'Code 15 active today' },
+    },
+    optHour: 6.75,
+    optPt: { durationS: 4200, durationHuman: '1h10m', route: 'I-70 Floyd Hill', closed: false },
+    breakdown: bdUnattr,
+    estArrival: '7:55 AM',
+    estAtLift: '8:25 AM',
+    detour: null,
+    candidatesAtOpt: [],
+  });
+  assert.match(sumUnattr, /\(\+12m delay\)/, 'unattributed delay must use (+Nm delay) fallback');
+  assert.doesNotMatch(sumUnattr, /Traction law active/, 'Today live traction law must not leak onto Tomorrow summary');
+
+  const missSlow = buildPastMissExplanationMcp({
+    past: true,
+    durationS: 3600,
+    actualS: 4560,
+    actualHuman: '1h16m',
+    actualState: 'settled',
+    actualReason: 'heavy snow, traction law code 15',
+  });
+  assert.match(missSlow, /^Ran \+16m slower than forecast/);
+  assert.match(missSlow, /winter tire rules/);
+  assert.equal(
+    buildPastMissExplanationMcp({ past: true, durationS: 3600, actualS: 4440, actualState: 'settled' }),
+    null,
+    '+14m difference (< 15m threshold) must return null',
+  );
+  const missInflight = buildPastMissExplanationMcp({
+    past: true,
+    durationS: 3600,
+    actualS: 4800,
+    actualState: 'inflight',
+    actualMeanMph: 28,
+  });
+  assert.match(missInflight, /^Tracking \+20m slower than forecast \(28 mph observed\)/);
+
+  // 2. Prompts/list + plan_ski_return prompt contract
+  const listRes = await handleMcpRequest({ jsonrpc: '2.0', id: 1, method: 'prompts/list' });
+  assert.ok(listRes.result.prompts.some((p) => p.name === 'plan_ski_return'));
+  const retRes = await handleMcpRequest({
+    jsonrpc: '2.0',
+    id: 2,
+    method: 'prompts/get',
+    params: { name: 'plan_ski_return', arguments: { resort: 'abasin', origin: 'Boulder' } },
+  });
+  assert.match(retRes.result.messages[0].content.text, /direction="eb"/);
+  assert.match(retRes.result.messages[0].content.text, /abasin/);
+
+  // 3. Full get_ski_departure contract: :15 candidates parity, <= 8 KB cap, zero resort/zone leakage
+  const { server, baseUrl } = await makeFixtureServer();
+  try {
+    const res = await handleMcpRequest(
+      { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'get_ski_departure', arguments: { resort: 'breck', origin: 'Denver', date: '2026-12-06' } } },
+      { baseUrl },
+    );
+    const sc = assertToolResultContract('get_ski_departure', res);
+    assert.ok(sc.summary.includes('Leave Denver'), `expected decision-ready summary, got: ${sc.summary}`);
+    assert.ok(sc.candidates_at_optimal_depart.length >= 2);
+    assert.equal(sc.candidates_at_optimal_depart[0].duration_human, sc.optimal_duration_human);
+    assert.equal('park_to_lift_note' in sc.resort, false);
+    assert.equal('live_routes' in sc, false);
+    assert.ok(byteLen(sc) <= 8192, `get_ski_departure exceeded 8 KB: ${byteLen(sc)} B`);
+  } finally {
+    server.close();
+  }
 });

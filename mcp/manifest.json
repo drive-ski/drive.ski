@@ -19,7 +19,7 @@
       }
     ]
   },
-  "instructions": "Drive.Ski is a zero-auth, read-only Colorado ski travel timing and CDOT radar telemetry server covering 9 resorts (Breckenridge, Keystone, Copper, Vail, Beaver Creek, A-Basin, Loveland, Winter Park, Eldora) across I-70, US-6, US-285, US-40, CO-119, CO-72, and US-24. Call get_ski_departure for one resort's hourly curve and arrive-by leave time, compare_resorts to rank resorts or filter by Epic/Ikon/Independent pass, get_corridor_status for live CDOT speeds, closures, and traction/chain laws, list_resorts for resort metadata, and get_accuracy_receipts for radar-graded forecast accuracy. Include short_url in user replies when present.",
+  "instructions": "Drive.Ski is a zero-auth, read-only Colorado ski travel timing and CDOT radar telemetry server covering 9 resorts (Breckenridge, Keystone, Copper, Vail, Beaver Creek, A-Basin, Loveland, Winter Park, Eldora) across I-70, US-6, US-285, US-40, CO-119, CO-72, and US-24. Call get_ski_departure for one resort's :15 optimal leave time, reconciled clear-road vs delay drive_breakdown, candidates_at_optimal_depart route alternatives, arrival/lift clock, hourly curve, and arrive-by solver; compare_resorts to rank resorts with :15 leave times or filter by Epic/Ikon/Independent pass; get_corridor_status for live CDOT speeds, closures, and traction/chain laws; list_resorts for metadata; get_accuracy_receipts for radar-graded forecast accuracy. Lead replies with optimal_depart_local, summary, active closures or traction/chain laws, uncertainty range, and short_url.",
   "resources": [
     {
       "uri": "drive://resorts",
@@ -88,6 +88,28 @@
       ]
     },
     {
+      "name": "plan_ski_return",
+      "title": "Plan Colorado Ski Return Drive",
+      "description": "Recommend the best eastbound return leave time relative to lift close, rush trade-offs, route options, and drive.ski link.",
+      "arguments": [
+        {
+          "name": "resort",
+          "description": "Colorado resort name or slug (e.g. abasin, breck, vail, eldora).",
+          "required": true
+        },
+        {
+          "name": "origin",
+          "description": "Front Range destination city or CO ZIP code (defaults to Denver).",
+          "required": false
+        },
+        {
+          "name": "date",
+          "description": "Optional YYYY-MM-DD, today, or tomorrow.",
+          "required": false
+        }
+      ]
+    },
+    {
       "name": "pick_fastest_resort",
       "title": "Pick Fastest Colorado Ski Resort",
       "description": "Compare all 9 Colorado ski resorts by drive time, delay, and pass access to choose the cleanest drive.",
@@ -114,7 +136,7 @@
     {
       "name": "get_ski_departure",
       "title": "Get Ski Departure Timing",
-      "description": "Best leave/return window, arrive-by time, hourly range (low_s-high_s), route, traction/chain status, and short_url for one CO resort. Read-only; use compare_resorts for multiple.",
+      "description": "Optimal :15 leave/return time, pre-synthesized summary, reconciled clear-road vs delay breakdown, :15 route candidates, arrive-by solver, hourly range (low_s-high_s), traction/chain status, and short_url for one CO resort. Read-only; use compare_resorts for multiple.",
       "annotations": {
         "title": "Get Ski Departure Timing",
         "readOnlyHint": true,
@@ -161,6 +183,7 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
+          "summary",
           "generated_at_utc",
           "local_time",
           "feed_age_s",
@@ -186,9 +209,13 @@
           "optimal_depart_local",
           "optimal_duration_s",
           "optimal_duration_human",
+          "estimated_arrival_local",
+          "estimated_at_lift_local",
           "recommended_route",
           "alt_route",
           "alt_delta_min",
+          "detour_notice",
+          "drive_breakdown",
           "reason",
           "alert_headline",
           "alert_tone",
@@ -196,6 +223,7 @@
           "adaptive_mode",
           "arrive_by_recommendation",
           "golden_windows",
+          "candidates_at_optimal_depart",
           "candidates_at_best_hour",
           "strategy_options",
           "traction_law_summary",
@@ -207,6 +235,7 @@
           "short_url"
         ],
         "properties": {
+          "summary": { "type": "string" },
           "generated_at_utc": { "type": ["string", "null"] },
           "local_time": { "type": ["string", "null"] },
           "feed_age_s": { "type": ["integer", "null"] },
@@ -276,9 +305,42 @@
           "optimal_depart_local": { "type": ["string", "null"] },
           "optimal_duration_s": { "type": ["integer", "null"] },
           "optimal_duration_human": { "type": ["string", "null"] },
+          "estimated_arrival_local": { "type": ["string", "null"] },
+          "estimated_at_lift_local": { "type": ["string", "null"] },
           "recommended_route": { "type": "string" },
           "alt_route": { "type": ["string", "null"] },
           "alt_delta_min": { "type": ["integer", "null"] },
+          "detour_notice": {
+            "type": ["object", "null"],
+            "additionalProperties": false,
+            "required": ["detour_name", "closed_label"],
+            "properties": {
+              "detour_name": { "type": "string" },
+              "closed_label": { "type": "string" }
+            }
+          },
+          "drive_breakdown": {
+            "type": ["object", "null"],
+            "additionalProperties": false,
+            "required": [
+              "clear_road_min",
+              "delay_min",
+              "traffic_min",
+              "weather_min",
+              "live_min",
+              "weather_label",
+              "road_condition"
+            ],
+            "properties": {
+              "clear_road_min": { "type": "integer" },
+              "delay_min": { "type": "integer" },
+              "traffic_min": { "type": "integer" },
+              "weather_min": { "type": "integer" },
+              "live_min": { "type": "integer" },
+              "weather_label": { "type": ["string", "null"] },
+              "road_condition": { "type": ["string", "null"] }
+            }
+          },
           "reason": { "type": "string" },
           "alert_headline": { "type": "string" },
           "alert_tone": { "type": "string" },
@@ -330,6 +392,21 @@
                 "peak_hour": { "type": "number" },
                 "start_clock": { "type": ["string", "null"] },
                 "end_clock": { "type": ["string", "null"] }
+              }
+            }
+          },
+          "candidates_at_optimal_depart": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["route", "duration_s", "duration_human", "delta_min", "closed"],
+              "properties": {
+                "route": { "type": "string" },
+                "duration_s": { "type": "integer" },
+                "duration_human": { "type": "string" },
+                "delta_min": { "type": "integer" },
+                "closed": { "type": "boolean" }
               }
             }
           },
@@ -430,8 +507,11 @@
                   }
                 },
                 "actual_s": { "type": ["integer", "null"] },
+                "actual_human": { "type": ["string", "null"] },
+                "actual_delta_min": { "type": ["integer", "null"] },
                 "actual_state": { "type": ["string", "null"], "enum": ["settled", "inflight", null] },
                 "actual_scope": { "type": ["string", "null"], "enum": ["full", "i70_trunk", "transit", "cv_cam", null] },
+                "miss_explanation": { "type": ["string", "null"] },
                 "past": { "type": "boolean" }
               }
             }
@@ -443,7 +523,7 @@
     {
       "name": "compare_resorts",
       "title": "Compare Ski Resorts",
-      "description": "Rank up to 9 CO resorts by drive time, delay, confidence, Epic/Ikon pass, and arrive-by time in one read-only call. Use get_ski_departure for hourly curves.",
+      "description": "Rank up to 9 CO resorts with :15 optimal leave times, drive duration, delay, lift hours, confidence, Epic/Ikon pass filter, and arrive-by time in one read-only call. Use get_ski_departure for hourly curves and drive breakdown.",
       "annotations": {
         "title": "Compare Ski Resorts",
         "readOnlyHint": true,
@@ -500,6 +580,7 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
+          "summary",
           "generated_at_utc",
           "local_time",
           "pass_season",
@@ -522,6 +603,7 @@
           "resorts"
         ],
         "properties": {
+          "summary": { "type": "string" },
           "generated_at_utc": { "type": ["string", "null"] },
           "local_time": { "type": ["string", "null"] },
           "pass_season": { "type": ["string", "null"] },
@@ -561,9 +643,15 @@
                 "name",
                 "passes",
                 "verdict",
+                "lift_open",
+                "lift_close",
                 "best_hour",
                 "best_duration_s",
                 "best_duration_human",
+                "optimal_depart_hour",
+                "optimal_depart_local",
+                "optimal_duration_s",
+                "optimal_duration_human",
                 "low_s",
                 "high_s",
                 "delay_min",
@@ -581,9 +669,15 @@
                 "name": { "type": "string" },
                 "passes": { "type": "array", "items": { "type": "string" } },
                 "verdict": { "type": "string" },
+                "lift_open": { "type": "string" },
+                "lift_close": { "type": "string" },
                 "best_hour": { "type": ["integer", "null"] },
                 "best_duration_s": { "type": ["integer", "null"] },
                 "best_duration_human": { "type": ["string", "null"] },
+                "optimal_depart_hour": { "type": ["number", "null"] },
+                "optimal_depart_local": { "type": ["string", "null"] },
+                "optimal_duration_s": { "type": ["integer", "null"] },
+                "optimal_duration_human": { "type": ["string", "null"] },
                 "low_s": { "type": ["integer", "null"] },
                 "high_s": { "type": ["integer", "null"] },
                 "delay_min": { "type": ["integer", "null"] },

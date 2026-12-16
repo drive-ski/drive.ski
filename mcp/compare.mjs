@@ -8,10 +8,15 @@
 
 import {
   computeAsymmetricUncertaintyBands,
+  computeGoldenWindows,
   formatDecimalClock,
   formatDurationHuman,
   interpFeeders,
+  resolveDefaultActiveHour,
+  resolveEffectiveLiftTiming,
+  resolveMinDepartHour,
   resolveOriginZone,
+  resolvePointAtHour,
   solveAdaptiveRouteDay,
   solveArriveBy,
 } from '../js/view_model.js';
@@ -31,6 +36,7 @@ import {
   tryResolveOriginWithoutPlaces,
 } from './args.mjs';
 import { DEFAULT_UPSTREAM_TIMEOUT_MS, fetchJson } from './http.mjs';
+import { buildCompareSummaryMcp } from './summary.mjs';
 
 function tupleToHourRow(row) {
   const dMin = Number.isFinite(row[4]) ? row[4] : 0;
@@ -107,6 +113,39 @@ export function solveCompareResortOnDay(
     dataQuality: meta.data_quality || 'high',
     horizonDays: dayObj.horizon_days ?? 0,
   });
+  const liftTiming = resolveEffectiveLiftTiming({
+    liftOpen: meta.lift_open,
+    liftOpenWeekend: meta.lift_open_weekend,
+    parkToLiftMin: meta.park_to_lift_min,
+    parkToLiftWeekendMin: meta.park_to_lift_weekend_min,
+    resortType: meta.resort_type,
+    dayKind: dayObj.day_kind,
+    isHoliday: Boolean(dayObj.is_holiday),
+  });
+  const minDepartHr = resolveMinDepartHour(localTime, {
+    date: dayObj.date,
+    horizonDays: dayObj.horizon_days ?? 0,
+  });
+  const goldenWindows = solved.pastWindow
+    ? []
+    : computeGoldenWindows(hourly, {
+        dir,
+        liftOpen: liftTiming.liftOpen,
+        liftClose: meta.lift_close,
+        hasEveningTown: Boolean(meta.has_evening_town),
+        parkToLiftMin: liftTiming.parkToLiftMin,
+        minDepartHr,
+      });
+  const optHour = resolveDefaultActiveHour({
+    hourly,
+    bestHour: solved.bestHour,
+    pastWindow: Boolean(solved.pastWindow),
+    goldenWindows,
+    minDepartHr,
+    localTime,
+    date: { date: dayObj.date, horizonDays: dayObj.horizon_days ?? 0 },
+  });
+  const optPt = Number.isFinite(optHour) ? resolvePointAtHour(hourly, optHour) : null;
   const bestPt = solved.bestHour !== null ? hourly.find((h) => h.hour === solved.bestHour) || null : null;
   const arriveByRec = arriveByHour !== null ? solveArriveBy(hourly, { arriveByHour, confidenceLevel }) : null;
   return {
@@ -115,6 +154,9 @@ export function solveCompareResortOnDay(
     solved,
     hourly,
     bestPt,
+    optHour,
+    optPt,
+    liftTiming,
     arriveByRec,
     pastWindow: Boolean(solved.pastWindow),
   };
@@ -226,13 +268,11 @@ export async function executeCompareResorts(
           compareFeed.local_time || '',
           solveOpts,
         );
-    const { solved, hourly, bestPt, arriveByRec } = res;
+    const { solved, hourly, bestPt, optHour, optPt, liftTiming, arriveByRec } = res;
     const useArriveBy = Boolean(arriveByRec?.feasible);
-    let refPt = bestPt;
+    let refPt = optPt || bestPt;
     if (useArriveBy && Number.isFinite(arriveByRec.leave_by_hour) && hourly.length > 0) {
-      refPt = hourly.reduce((a, b) =>
-        Math.abs(b.hour - arriveByRec.leave_by_hour) < Math.abs(a.hour - arriveByRec.leave_by_hour) ? b : a,
-      );
+      refPt = resolvePointAtHour(hourly, arriveByRec.leave_by_hour) || refPt;
     }
 
     const bestDurS = useArriveBy
@@ -243,6 +283,14 @@ export async function executeCompareResorts(
     const bestDurHuman = useArriveBy
       ? arriveByRec.expected_duration_human
       : bestPt?.durationHuman || (Number.isFinite(bestDurS) ? formatDurationHuman(bestDurS) : null);
+    const optDurS = useArriveBy
+      ? arriveByRec.expected_duration_s
+      : Number.isFinite(optPt?.durationS)
+        ? Math.round(optPt.durationS)
+        : bestDurS;
+    const optDurHuman = useArriveBy
+      ? arriveByRec.expected_duration_human
+      : optPt?.durationHuman || bestDurHuman;
     const { lowS, highS } = bandBounds(refPt);
     const delayMin = Number.isFinite(refPt?.delayMin) ? Math.round(refPt.delayMin) : null;
     const corridorRaw = meta.live_corridor_status;
@@ -261,13 +309,19 @@ export async function executeCompareResorts(
       name: String(meta.name || slug),
       passes: Array.isArray(meta.passes) ? meta.passes : [],
       verdict: solved?.verdict || 'WINDOW_PASSED',
+      lift_open: liftTiming?.liftOpen || String(meta.lift_open || ''),
+      lift_close: String(meta.lift_close || ''),
       best_hour: Number.isFinite(solved?.bestHour) ? Math.round(solved.bestHour) : null,
       best_duration_s: bestDurS,
       best_duration_human: bestDurHuman,
+      optimal_depart_hour: Number.isFinite(optHour) ? optHour : null,
+      optimal_depart_local: Number.isFinite(optHour) ? formatDecimalClock(optHour) : null,
+      optimal_duration_s: optDurS,
+      optimal_duration_human: optDurHuman,
       low_s: lowS,
       high_s: highS,
       delay_min: delayMin,
-      recommended_route: (useArriveBy ? arriveByRec.route : solved?.recommendedRoute) || '',
+      recommended_route: (useArriveBy ? arriveByRec.route : optPt?.route || solved?.recommendedRoute) || '',
       corridor_status: corridorStatus,
       data_quality: String(meta.data_quality || 'high'),
       caveat: String(meta.caveat || ''),
@@ -293,8 +347,16 @@ export async function executeCompareResorts(
   });
 
   const ranked = solvedRows.map(({ _tier, ...row }, idx) => ({ rank: idx + 1, ...row }));
+  const summary = buildCompareSummaryMcp({
+    originLabel: originZone.displayLabel,
+    dayLabel: dayObj.day_label ?? null,
+    dir: dirResolved.dir,
+    passFilter,
+    ranked,
+  });
 
   return {
+    summary,
     generated_at_utc: compareFeed.generated_at_utc ?? null,
     local_time: compareFeed.local_time ?? null,
     pass_season: compareFeed.pass_season ?? null,

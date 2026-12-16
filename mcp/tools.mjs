@@ -12,6 +12,7 @@ import {
   buildTripViewModel,
   formatDecimalClock,
   resolveDefaultActiveHour,
+  resolveDetourNotice,
   resolveFeedFreshness,
   resolvePointAtHour,
   resolveReliabilityTier,
@@ -37,6 +38,11 @@ import {
 } from './args.mjs';
 import { executeCompareResorts } from './compare.mjs';
 import { DEFAULT_UPSTREAM_TIMEOUT_MS, fetchJson } from './http.mjs';
+import {
+  buildDepartureSummaryMcp,
+  buildDriveBreakdownMcp,
+  buildPastMissExplanationMcp,
+} from './summary.mjs';
 import manifest from './manifest.json' with { type: 'json' };
 
 export {
@@ -90,9 +96,6 @@ function compactLiveCorridor(raw) {
     'freshness_s',
     'road_condition',
     'surface_temp_c',
-    'traction_law_summary',
-    'chain_law_summary',
-    'mexl_status',
   ];
   for (const k of scalarKeys) {
     if (raw[k] !== undefined) out[k] = raw[k];
@@ -106,13 +109,16 @@ function compactLiveCorridor(raw) {
     out.worst_stretches = degraded.length > 0 ? degraded.slice(0, 4) : raw.worst_stretches.slice(0, 2);
   }
   if (Array.isArray(raw.incidents) && raw.incidents.length > 0) {
-    out.incidents = raw.incidents.slice(0, 6).map((inc) => ({
+    const rankedInc = raw.incidents
+      .slice()
+      .sort((a, b) => Number(Boolean(b?.is_closure)) - Number(Boolean(a?.is_closure)));
+    out.incidents = rankedInc.slice(0, 4).map((inc) => ({
       type: inc?.type ?? null,
       severity: inc?.severity ?? null,
       is_closure: Boolean(inc?.is_closure),
       mp: Number.isFinite(inc?.mp) ? inc.mp : null,
       end_mp: Number.isFinite(inc?.end_mp) ? inc.end_mp : null,
-      desc: clipText(inc?.desc || '', 160),
+      desc: clipText(inc?.desc || '', 120),
     }));
   }
   return out;
@@ -301,7 +307,45 @@ async function executeSkiDeparture(safeArgs, { baseUrl, fetchImpl, timeoutMs, no
   const arriveByRecommendation =
     arriveByHour !== null ? solveArriveBy(hourlyList, { arriveByHour, confidenceLevel }) : null;
 
+  const formatCandidates = (pt) =>
+    (pt?.candidates || []).map((c) => ({
+      route: c.route,
+      duration_s: Math.round(c.totalS),
+      duration_human: c.durationHuman,
+      delta_min: Math.round(c.deltaMin ?? 0),
+      closed: Boolean(c.closed),
+    }));
+  const candidatesAtOpt = formatCandidates(optPt);
+  const candidatesAtBest = formatCandidates(bestPt);
+
+  const canComputeArr = Boolean(
+    optPt && !optPt.closed && Number.isFinite(optHour) && Number.isFinite(optPt.durationS),
+  );
+  const estArrHr = canComputeArr ? optHour + optPt.durationS / 3600 : null;
+  const estArrivalLocal = estArrHr !== null ? formatDecimalClock(estArrHr) : null;
+  const estAtLiftLocal =
+    estArrHr !== null && dirResolved.dir === 'wb' && Number.isFinite(vm.resort.parkToLiftMin)
+      ? formatDecimalClock(estArrHr + vm.resort.parkToLiftMin / 60)
+      : null;
+
+  const rawDetour = optPt ? resolveDetourNotice(vm, optPt) : null;
+  const detourNotice = rawDetour
+    ? { detour_name: rawDetour.detourName, closed_label: rawDetour.closedLabel }
+    : null;
+  const driveBreakdown = buildDriveBreakdownMcp(optPt, vm);
+  const summary = buildDepartureSummaryMcp({
+    vm,
+    optHour,
+    optPt,
+    breakdown: driveBreakdown,
+    estArrival: estArrivalLocal,
+    estAtLift: estAtLiftLocal,
+    detour: detourNotice,
+    candidatesAtOpt,
+  });
+
   return {
+    summary,
     generated_at_utc: vm.generatedAtUtc || null,
     local_time: vm.localTime || null,
     feed_age_s: freshness.ageS,
@@ -348,9 +392,13 @@ async function executeSkiDeparture(safeArgs, { baseUrl, fetchImpl, timeoutMs, no
     optimal_depart_local: Number.isFinite(optHour) ? formatDecimalClock(optHour) : null,
     optimal_duration_s: Number.isFinite(optPt?.durationS) ? Math.round(optPt.durationS) : null,
     optimal_duration_human: optPt?.durationHuman || null,
-    recommended_route: vm.recommendedRoute || '',
+    estimated_arrival_local: estArrivalLocal,
+    estimated_at_lift_local: estAtLiftLocal,
+    recommended_route: optPt?.route || vm.recommendedRoute || '',
     alt_route: vm.altRoute || null,
     alt_delta_min: Number.isFinite(vm.altDeltaMin) ? Math.round(vm.altDeltaMin) : null,
+    detour_notice: detourNotice,
+    drive_breakdown: driveBreakdown,
     reason: vm.reason || '',
     alert_headline: vm.alertHeadline || '',
     alert_tone: vm.alertTone || 'none',
@@ -366,13 +414,8 @@ async function executeSkiDeparture(safeArgs, { baseUrl, fetchImpl, timeoutMs, no
       start_clock: formatDecimalClock(w.startHr),
       end_clock: formatDecimalClock(w.endHr),
     })),
-    candidates_at_best_hour: (bestPt?.candidates || []).map((c) => ({
-      route: c.route,
-      duration_s: Math.round(c.totalS),
-      duration_human: c.durationHuman,
-      delta_min: Math.round(c.deltaMin ?? 0),
-      closed: Boolean(c.closed),
-    })),
+    candidates_at_optimal_depart: candidatesAtOpt,
+    candidates_at_best_hour: candidatesAtBest,
     strategy_options: (vm.strategyOptions || []).map((s) => ({
       key: s.key,
       label: s.label,
@@ -390,7 +433,8 @@ async function executeSkiDeparture(safeArgs, { baseUrl, fetchImpl, timeoutMs, no
     live_corridor: compactLiveCorridor(vm.liveCorridor),
     hourly: hourlyList.map((h) => {
       const { lowS, highS } = bandBounds(h);
-      return {
+      const missExplanation = buildPastMissExplanationMcp(h);
+      const row = {
         hour: Math.round(h.hour),
         label: h.label,
         duration_s: Math.round(h.durationS),
@@ -413,6 +457,10 @@ async function executeSkiDeparture(safeArgs, { baseUrl, fetchImpl, timeoutMs, no
         actual_scope: h.actualScope || null,
         past: Boolean(h.past),
       };
+      if (h.actualHuman) row.actual_human = h.actualHuman;
+      if (Number.isFinite(h.actualDeltaMin)) row.actual_delta_min = Math.round(h.actualDeltaMin);
+      if (missExplanation) row.miss_explanation = missExplanation;
+      return row;
     }),
     short_url: buildShortUrl(slug, dirResolved.dir, vm.origin.geohash, vm.date?.date || null, vm.date?.key === 'outlook'),
   };
@@ -492,7 +540,27 @@ function getMcpPrompt(name, rawArgs = {}) {
           role: 'user',
           content: {
             type: 'text',
-            text: `Call get_ski_departure(resort=${JSON.stringify(resort)}, origin=${JSON.stringify(origin)}${extras}) and summarize the best departure window, travel-time range, recommended route, active traction/chain laws or closures, and the drive.ski short_url.`,
+            text: `Call get_ski_departure(resort=${JSON.stringify(resort)}, origin=${JSON.stringify(origin)}${extras}) and summarize the optimal :15 departure time, travel-time range, clear-road vs delay breakdown, route candidates at optimal departure, active traction/chain laws or closures, and the drive.ski short_url.`,
+          },
+        },
+      ],
+    };
+  }
+  if (cleanName === 'plan_ski_return') {
+    const rawResort = optTrimmedStr(args, 'resort');
+    if (!rawResort) throw rpcInvalidParams('Invalid params: plan_ski_return requires resort');
+    const resort = resolveMcpResortSlug(rawResort) || rawResort;
+    const origin = optTrimmedStr(args, 'origin') || 'Denver';
+    const date = optTrimmedStr(args, 'date');
+    const extras = date ? `, date=${JSON.stringify(date)}` : '';
+    return {
+      description: 'Plan the best eastbound return time from a Colorado ski resort after last chair.',
+      messages: [
+        {
+          role: 'user',
+          content: {
+            type: 'text',
+            text: `Call get_ski_departure(resort=${JSON.stringify(resort)}, origin=${JSON.stringify(origin)}, direction="eb"${extras}) and summarize the best return leave time relative to lift close, whether leaving early or waiting avoids an afternoon rush, route alternatives, road conditions, and the drive.ski short_url.`,
           },
         },
       ],
