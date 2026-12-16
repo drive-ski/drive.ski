@@ -2788,7 +2788,8 @@ test('Claude plugin bundle in plugins/drive-ski satisfies directory validation, 
     /thomasset/i,
     /\bpoplar\b/i,
     /\$[A-Z][A-Z0-9_]{2,}/,
-    /\b(curl|wget|npx|npm\s+install|pip\s+install|brew\s+install)\b/i,
+    /\b(curl|wget|npx|npm|pnpm|yarn|pip|brew)\b/i,
+    /\.mcp\.json|CLAUDE\.md|settings\.json|SessionStart|--allowedTools/i,
     /\bicon\.png\b.*\b(sh|bash|exec|run)\b/i,
   ];
   for (const rel of textFiles) {
@@ -2796,6 +2797,9 @@ test('Claude plugin bundle in plugins/drive-ski satisfies directory validation, 
     assert.ok(Buffer.byteLength(text, 'utf8') < 16 * 1024, `${rel} exceeds 16 KB`);
     for (const rx of forbidden) {
       assert.equal(rx.test(text), false, `Forbidden pattern ${rx} matched in plugins/drive-ski/${rel}`);
+    }
+    if (rel.startsWith('skills/') || rel.startsWith('commands/')) {
+      assert.equal(/https?:\/\//i.test(text), false, `Web address found in ${rel}`);
     }
   }
 });

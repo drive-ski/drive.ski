@@ -5,7 +5,7 @@ description: "Live Colorado mountain corridor traffic, departure timing, arrive-
 
 # Colorado Ski Traffic & Departure Timing (Drive.Ski)
 
-Use the bundled `drive-ski` remote MCP server (`https://drive.ski/mcp`, read-only, zero auth) for live Colorado ski-corridor conditions and departure timing across 9 Front Range resorts: Arapahoe Basin (`abasin`), Beaver Creek (`bc`), Breckenridge (`breck`), Copper Mountain (`copper`), Eldora (`eldora`), Keystone (`keystone`), Loveland (`loveland`), Vail (`vail`), and Winter Park (`wp`).
+Use the bundled `drive-ski` remote MCP server (read-only, zero auth) for live Colorado ski-corridor conditions and departure timing across 9 Front Range resorts: Arapahoe Basin (`abasin`), Beaver Creek (`bc`), Breckenridge (`breck`), Copper Mountain (`copper`), Eldora (`eldora`), Keystone (`keystone`), Loveland (`loveland`), Vail (`vail`), and Winter Park (`wp`).
 
 ## Tool Selection
 
@@ -23,4 +23,4 @@ Use the bundled `drive-ski` remote MCP server (`https://drive.ski/mcp`, read-onl
   * If US-6 Loveland Pass closes between Arapahoe Basin and I-70 Exit 216, Arapahoe Basin requires detouring through Eisenhower Tunnel to Silverthorne Exit 205 and approaching eastbound on US-6 (+25m free-flow plus any live tunnel delay). Keystone's primary route already runs via Exit 205 and stays unaffected west of MP 223.
   * Never invent parallel highway detours inside single-canyon pinch points such as Georgetown Hill or Floyd Hill. Only cite real escape routes (US-285 via Hoosier Pass, US-6 Clear Creek Canyon, US-6 Loveland Pass when open).
 * **Preserve uncertainty and duration format:** Format durations of 60 minutes or longer as `XhYm` (for example `1h35m`, not `95m`). Include the tool's asymmetric range (`lo` / `hi`) and provenance caveats whenever coverage is partial or weather risk is elevated.
-* **Cite canonical links:** Include the `url` returned by the tool (or the resort guide under `https://drive.ski/resorts/<slug>/`) so the user can inspect the interactive curve directly.
+* **Cite canonical links:** Include the `url` returned by the tool so the user can inspect the interactive curve directly.

@@ -13,7 +13,7 @@
       "name": "drive-ski",
       "source": "./plugins/drive-ski",
       "description": "Live Colorado ski-corridor traffic, optimal departure windows, resort comparisons, and radar accuracy receipts across 9 Front Range resorts.",
-      "version": "2.1.0",
+      "version": "2.1.1",
       "homepage": "https://drive.ski/mcp-server/",
       "repository": "https://github.com/drive-ski/drive.ski",
       "license": "MIT",
