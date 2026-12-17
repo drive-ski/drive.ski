@@ -28,8 +28,8 @@
   <meta name="twitter:image" content="https://drive.ski/icons/og-card.png" />
   <meta name="twitter:image:alt" content="drive.ski corridor departure wave card showing an early morning clear window before the peak rush, powered by CDOT Wavetronix radar and NOAA/NWS forecasts." />
   <link rel="manifest" href="manifest.webmanifest" />
-  <link rel="icon" type="image/svg+xml" href="icons/icon.svg?v=38" />
-  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=38" />
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg?v=39" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=39" />
   <link rel="alternate" type="application/json" title="Drive.Ski Master Catalog" href="api/v1/index.json" />
   <link rel="alternate" type="application/json" title="Drive.Ski Corridor Feed" href="api/v1/corridor.json" />
   <link rel="describedby" type="text/plain" title="Agent Handbook (llms.txt)" href="llms.txt" />
@@ -210,6 +210,23 @@ html, body {
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.01em;
 }
+.ds-journey {
+  margin-top: 2px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 5px;
+}
+.ds-journey[hidden] { display: none; }
+.ds-journey strong { color: var(--ink); font-weight: 600; }
+.ds-journey__arr { color: var(--gold); font-weight: 600; }
+.ds-journey__ref { color: var(--faint); font-size: 12px; }
+.ds-journey__ref--warn { color: var(--amber); font-weight: 600; }
 
 .ds-detour {
   margin-top: 6px;
@@ -343,36 +360,38 @@ html, body {
 dialog:not([open]),
 .ds-toast[hidden] { display: none; }
   </style>
-  <link rel="preload" href="styles/app.css?v=38" as="style" onload="this.onload=null;this.rel='stylesheet'" />
-  <noscript><link rel="stylesheet" href="styles/app.css?v=38" /></noscript>
+  <link rel="preload" href="styles/app.css?v=39" as="style" onload="this.onload=null;this.rel='stylesheet'" />
+  <noscript><link rel="stylesheet" href="styles/app.css?v=39" /></noscript>
   <script type="importmap">
   {
     "imports": {
-      "./js/analytics.js": "./js/analytics.js?v=38",
-      "./js/core/live_refresh.js": "./js/core/live_refresh.js?v=38",
-      "./js/core/observed_actuals.js": "./js/core/observed_actuals.js?v=38",
-      "./js/core/region.js": "./js/core/region.js?v=38",
-      "./js/curve.js": "./js/curve.js?v=38",
-      "./js/geohash.js": "./js/geohash.js?v=38",
-      "./js/places_search.js": "./js/places_search.js?v=38",
-      "./js/sheets/corridor_ribbon.js": "./js/sheets/corridor_ribbon.js?v=38",
-      "./js/sheets/receipts.js": "./js/sheets/receipts.js?v=38",
-      "./js/sheets/receipts_data.js": "./js/sheets/receipts_data.js?v=38",
-      "./js/sheets/receipts_supplements.js": "./js/sheets/receipts_supplements.js?v=38",
-      "./js/uncertainty.js": "./js/uncertainty.js?v=38",
-      "./js/view_model.js": "./js/view_model.js?v=38",
-      "./js/why_sheet.js": "./js/why_sheet.js?v=38"
+      "./js/analytics.js": "./js/analytics.js?v=39",
+      "./js/core/golden.js": "./js/core/golden.js?v=39",
+      "./js/core/live_refresh.js": "./js/core/live_refresh.js?v=39",
+      "./js/core/observed_actuals.js": "./js/core/observed_actuals.js?v=39",
+      "./js/core/region.js": "./js/core/region.js?v=39",
+      "./js/curve.js": "./js/curve.js?v=39",
+      "./js/geohash.js": "./js/geohash.js?v=39",
+      "./js/places_search.js": "./js/places_search.js?v=39",
+      "./js/sheets/corridor_ribbon.js": "./js/sheets/corridor_ribbon.js?v=39",
+      "./js/sheets/receipts.js": "./js/sheets/receipts.js?v=39",
+      "./js/sheets/receipts_data.js": "./js/sheets/receipts_data.js?v=39",
+      "./js/sheets/receipts_supplements.js": "./js/sheets/receipts_supplements.js?v=39",
+      "./js/uncertainty.js": "./js/uncertainty.js?v=39",
+      "./js/view_model.js": "./js/view_model.js?v=39",
+      "./js/why_sheet.js": "./js/why_sheet.js?v=39"
     }
   }
   </script>
-  <link rel="modulepreload" href="js/app.js?v=38" />
-  <link rel="modulepreload" href="js/core/region.js?v=38" />
-  <link rel="modulepreload" href="js/geohash.js?v=38" />
-  <link rel="modulepreload" href="js/view_model.js?v=38" />
-  <link rel="modulepreload" href="js/curve.js?v=38" />
-  <link rel="modulepreload" href="js/uncertainty.js?v=38" />
-  <link rel="modulepreload" href="js/core/observed_actuals.js?v=38" />
-  <link rel="modulepreload" href="js/core/live_refresh.js?v=38" />
+  <link rel="modulepreload" href="js/app.js?v=39" />
+  <link rel="modulepreload" href="js/core/region.js?v=39" />
+  <link rel="modulepreload" href="js/geohash.js?v=39" />
+  <link rel="modulepreload" href="js/view_model.js?v=39" />
+  <link rel="modulepreload" href="js/curve.js?v=39" />
+  <link rel="modulepreload" href="js/uncertainty.js?v=39" />
+  <link rel="modulepreload" href="js/core/golden.js?v=39" />
+  <link rel="modulepreload" href="js/core/observed_actuals.js?v=39" />
+  <link rel="modulepreload" href="js/core/live_refresh.js?v=39" />
   <script>
   (function () {
     var reg = (window.__dsRegion && (window.__dsRegion.region || window.__dsRegion)) || null;
@@ -522,6 +541,7 @@ dialog:not([open]),
         <section class="ds-hero" aria-live="polite">
           <div class="ds-time" id="ds-time">--:--</div>
           <div class="ds-stat" id="ds-stat">Loading corridor timing...</div>
+          <div class="ds-journey" id="ds-journey" hidden></div>
           <div class="ds-detour" id="ds-detour" hidden></div>
         </section>
 
@@ -652,6 +672,6 @@ dialog:not([open]),
     </nav>
   </noscript>
 
-  <script type="module" src="js/app.js?v=38"></script>
+  <script type="module" src="js/app.js?v=39"></script>
 </body>
 </html>

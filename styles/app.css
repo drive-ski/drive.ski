@@ -175,6 +175,23 @@ html, body {
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.01em;
 }
+.ds-journey {
+  margin-top: 2px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 5px;
+}
+.ds-journey[hidden] { display: none; }
+.ds-journey strong { color: var(--ink); font-weight: 600; }
+.ds-journey__arr { color: var(--gold); font-weight: 600; }
+.ds-journey__ref { color: var(--faint); font-size: 12px; }
+.ds-journey__ref--warn { color: var(--amber); font-weight: 600; }
 
 .ds-detour {
   margin-top: 6px;
@@ -868,6 +885,7 @@ dialog:not([open]),
   line-height: 1.45;
   color: var(--ink-soft);
 }
+.ds-note-sub { margin-top: 4px; color: var(--muted); font-size: 12px; }
 .ds-receipt-row {
   background: var(--paper);
   border: 1px solid var(--line);

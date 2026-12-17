@@ -226,6 +226,9 @@
           "confidence_pct",
           "adaptive_mode",
           "arrive_by_recommendation",
+          "golden_window_status",
+          "golden_window_summary",
+          "parking_context",
           "golden_windows",
           "candidates_at_optimal_depart",
           "candidates_at_best_hour",
@@ -382,20 +385,62 @@
               "note": { "type": "string" }
             }
           },
+          "golden_window_status": { "type": "string", "enum": ["active", "closing", "passed", "none"] },
+          "golden_window_summary": { "type": "string" },
+          "parking_context": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "demand_tier",
+              "access_min",
+              "lift_to_car_min",
+              "lot_cutoff_local",
+              "reservation_note",
+              "active_portals"
+            ],
+            "properties": {
+              "demand_tier": { "type": "string", "enum": ["quiet_weekday", "normal_weekend", "high_demand_peak"] },
+              "access_min": { "type": ["integer", "null"] },
+              "lift_to_car_min": { "type": ["integer", "null"] },
+              "lot_cutoff_local": { "type": ["string", "null"] },
+              "reservation_note": { "type": ["string", "null"] },
+              "active_portals": { "type": "array", "items": { "type": "string" } }
+            }
+          },
           "golden_windows": {
             "type": "array",
             "items": {
               "type": "object",
               "additionalProperties": false,
-              "required": ["kind", "label", "start_hour", "end_hour", "peak_hour", "start_clock", "end_clock"],
+              "required": [
+                "kind",
+                "label",
+                "window_label",
+                "start_hour",
+                "end_hour",
+                "peak_hour",
+                "start_clock",
+                "end_clock",
+                "arrives_lot_clock",
+                "at_lift_clock",
+                "demand_tier",
+                "access_min",
+                "status"
+              ],
               "properties": {
                 "kind": { "type": "string" },
                 "label": { "type": "string" },
+                "window_label": { "type": "string" },
                 "start_hour": { "type": "number" },
                 "end_hour": { "type": "number" },
                 "peak_hour": { "type": "number" },
                 "start_clock": { "type": ["string", "null"] },
-                "end_clock": { "type": ["string", "null"] }
+                "end_clock": { "type": ["string", "null"] },
+                "arrives_lot_clock": { "type": ["string", "null"] },
+                "at_lift_clock": { "type": ["string", "null"] },
+                "demand_tier": { "type": "string" },
+                "access_min": { "type": ["integer", "null"] },
+                "status": { "type": "string", "enum": ["active", "closing"] }
               }
             }
           },
@@ -668,6 +713,8 @@
                 "data_quality",
                 "caveat",
                 "confidence_pct",
+                "golden_window_status",
+                "golden_window_clock",
                 "arrive_by_leave_clock",
                 "short_url"
               ],
@@ -694,6 +741,8 @@
                 "data_quality": { "type": "string" },
                 "caveat": { "type": "string" },
                 "confidence_pct": { "type": "integer" },
+                "golden_window_status": { "type": "string", "enum": ["active", "closing", "passed", "none"] },
+                "golden_window_clock": { "type": ["string", "null"] },
                 "arrive_by_leave_clock": { "type": ["string", "null"] },
                 "short_url": { "type": "string" }
               }

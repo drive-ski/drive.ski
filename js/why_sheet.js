@@ -516,8 +516,12 @@ export function renderWhySheetContent({ titleEl, subEl, bodyEl, vm, activePt, on
         const accessTxt = rawNote
           ? `~${p2l}m ${/to lift$/i.test(rawNote) ? rawNote : `via ${rawNote}`}`
           : (p2l <= 20 ? `~${p2l}m park to lift` : `~${p2l}m park & walk/shuttle`);
+        const cutoffHr = vm.resort?.lotCutoffLocal ? parseClock(vm.resort.lotCutoffLocal) : null;
+        const cutoffFmt = cutoffHr !== null ? formatHourParts(cutoffHr) : null;
+        const cutoffTxt = cutoffFmt ? ` · target lot by ${cutoffFmt.main} ${cutoffFmt.ampm}` : '';
+        const rezTxt = vm.resort?.reservationNote ? `<div class="ds-note-sub">${esc(vm.resort.reservationNote)}</div>` : '';
         sections.push(
-          `<div class="ds-note-box">First chair ${esc(openFmt.main)} ${esc(openFmt.ampm)} · ${esc(accessTxt)} · at lift ~${esc(onLiftFmt.main)} ${esc(onLiftFmt.ampm)}</div>`,
+          `<div class="ds-note-box">First chair ${esc(openFmt.main)} ${esc(openFmt.ampm)} · ${esc(accessTxt)} · at lift ~${esc(onLiftFmt.main)} ${esc(onLiftFmt.ampm)}${esc(cutoffTxt)}${rezTxt}</div>`,
         );
       }
     } else if (isFromMountain(vm.dir) && vm.resort?.liftClose && p2l > 0) {

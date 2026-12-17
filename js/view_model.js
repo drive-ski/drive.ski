@@ -26,6 +26,8 @@ import {
 } from './core/region.js';
 import {
   STORM_SPREAD_THRESHOLD_S,
+  buildGoldenWindowSummary,
+  buildHeroJourney,
   computeAsymmetricUncertaintyBands,
   computeGoldenWindows,
   ebCost,
@@ -33,9 +35,12 @@ import {
   formatDurationHuman,
   formatHeroBounds,
   formatHourParts,
+  formatWindowRangeLabel,
   isVolatileRange,
   resolveDefaultActiveHour,
+  resolveDemandTier,
   resolveEffectiveLiftTiming,
+  resolveGoldenWindowStatus,
   resolveMinDepartHour,
   resolvePointAtHour,
   resolveReliabilityTier,
@@ -47,6 +52,8 @@ import {
 
 export {
   STORM_SPREAD_THRESHOLD_S,
+  buildGoldenWindowSummary,
+  buildHeroJourney,
   computeAsymmetricUncertaintyBands,
   computeGoldenWindows,
   ebCost,
@@ -54,9 +61,12 @@ export {
   formatDurationHuman,
   formatHeroBounds,
   formatHourParts,
+  formatWindowRangeLabel,
   isVolatileRange,
   resolveDefaultActiveHour,
+  resolveDemandTier,
   resolveEffectiveLiftTiming,
+  resolveGoldenWindowStatus,
   resolveMinDepartHour,
   resolvePointAtHour,
   resolveReliabilityTier,
@@ -516,9 +526,11 @@ export function solveAdaptiveRouteDay(routeDay, dir, feederMap, resortMeta, loca
     liftOpenWeekend: resortMeta.lift_open_weekend,
     parkToLiftMin: resortMeta.park_to_lift_min,
     parkToLiftWeekendMin: resortMeta.park_to_lift_weekend_min,
+    accessProfile: resortMeta.access_profile,
     resortType: resortMeta.resort_type,
     dayKind: routeDay.day_kind,
     isHoliday: routeDay.is_holiday,
+    hourly,
   });
   const { best, pastWindow, options } = selectSkiDayWindow(hourly, {
     dir,
@@ -816,9 +828,12 @@ export function buildTripViewModel({ resortFeed, feeders = null, geohash = null,
     liftOpenWeekend: resortFeed.resort.lift_open_weekend,
     parkToLiftMin: resortFeed.resort.park_to_lift_min,
     parkToLiftWeekendMin: resortFeed.resort.park_to_lift_weekend_min,
+    accessProfile: resortFeed.resort.access_profile,
     resortType: resortFeed.resort.resort_type,
     dayKind: dayMeta?.dayKind,
     isHoliday: dayMeta?.isHoliday,
+    hourly,
+    activeAlerts: resortFeed.active_alerts || [],
   });
   const minDepartHr = resolveMinDepartHour(resortFeed.local_time || '', dayMeta);
   const goldenWindows = solved.pastWindow
@@ -829,10 +844,13 @@ export function buildTripViewModel({ resortFeed, feeders = null, geohash = null,
         liftClose: resortFeed.resort.lift_close,
         hasEveningTown: Boolean(resortFeed.resort.has_evening_town),
         parkToLiftMin: liftTiming.parkToLiftMin,
+        liftToCarMin: liftTiming.liftToCarMin,
+        demandTier: liftTiming.demandTier,
+        lotCutoffLocal: liftTiming.lotCutoffLocal,
         minDepartHr,
       });
 
-  return {
+  const vmOut = {
     origin,
     resort: {
       slug: resortFeed.resort.slug,
@@ -849,7 +867,13 @@ export function buildTripViewModel({ resortFeed, feeders = null, geohash = null,
       liftOpenWeekend: resortFeed.resort.lift_open_weekend || '',
       liftClose: resortFeed.resort.lift_close || '',
       parkToLiftMin: liftTiming.parkToLiftMin,
+      liftToCarMin: liftTiming.liftToCarMin,
       parkToLiftNote: resortFeed.resort.park_to_lift_note || '',
+      demandTier: liftTiming.demandTier,
+      lotCutoffLocal: liftTiming.lotCutoffLocal || null,
+      reservationNote: liftTiming.reservationNote || '',
+      activePortals: liftTiming.activePortals || [],
+      accessProfile: resortFeed.resort.access_profile || null,
       hasEveningTown: Boolean(resortFeed.resort.has_evening_town),
       passes: Array.isArray(resortFeed.resort.passes) ? resortFeed.resort.passes : [],
       passSeason: resortFeed.resort.pass_season || resortFeed.pass_season || null,
@@ -871,4 +895,6 @@ export function buildTripViewModel({ resortFeed, feeders = null, geohash = null,
     liveCorridor,
     liveRoutes,
   };
+  vmOut.goldenWindowStatus = resolveGoldenWindowStatus(vmOut);
+  return vmOut;
 }

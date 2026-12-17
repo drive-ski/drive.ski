@@ -8,7 +8,7 @@
  */
 
 import { formatActualScopeSuffix } from './core/observed_actuals.js';
-import { computeAsymmetricUncertaintyBands } from './uncertainty.js';
+import { computeAsymmetricUncertaintyBands, formatWindowRangeLabel } from './uncertainty.js';
 
 const MIN_FREE_FLOW_S = 1800;
 const Y_MIN_FREE_FLOW_RATIO = 0.72;
@@ -188,7 +188,7 @@ function formatQuarterHourAria(hr) {
   return `${h12}:${String(mins).padStart(2, '0')} ${ampm}`;
 }
 
-function buildGoldenWindowsMarkup({ goldenWindows, pts, padX, W, goldTopY, yBase }) {
+function buildGoldenWindowsMarkup({ goldenWindows, pts, padX, W, goldTopY, yBase, avoidBoxes = [] }) {
   if (!Array.isArray(goldenWindows) || goldenWindows.length === 0 || pts.length < 2) {
     return { markup: '', defs: '', ariaSuffix: '' };
   }
@@ -201,31 +201,60 @@ function buildGoldenWindowsMarkup({ goldenWindows, pts, padX, W, goldTopY, yBase
 
   const defs =
     `<linearGradient id="dsGoldenBand" gradientUnits="userSpaceOnUse" x1="0" y1="${goldTopY}" x2="0" y2="${yBase}">` +
-    `<stop offset="0%" stop-color="#eab308" stop-opacity="0.15"/>` +
-    `<stop offset="55%" stop-color="#eab308" stop-opacity="0.10"/>` +
-    `<stop offset="100%" stop-color="#eab308" stop-opacity="0.025"/>` +
+    `<stop offset="0%" stop-color="#c8963e" stop-opacity="0.18"/>` +
+    `<stop offset="60%" stop-color="#c8963e" stop-opacity="0.10"/>` +
+    `<stop offset="100%" stop-color="#c8963e" stop-opacity="0.02"/>` +
     `</linearGradient>`;
 
   let inner = '';
   const ariaParts = [];
+  const placedLabels = [...avoidBoxes.filter(Boolean)];
   for (let i = 0; i < goldenWindows.length; i += 1) {
     const w = goldenWindows[i];
-    const x0 = toX(w.startHr);
-    const x1 = toX(w.endHr);
+    let x0 = toX(w.startHr);
+    let x1 = toX(w.endHr);
+    if (x1 - x0 < 12) {
+      const cx = (x0 + x1) / 2;
+      x0 = Math.max(padX, cx - 6);
+      x1 = Math.min(W - padX, x0 + 12);
+      x0 = Math.max(padX, x1 - 12);
+    }
     const bw = x1 - x0;
     if (bw < 6) continue;
 
-    ariaParts.push(`${w.label || 'Golden'} window ${formatQuarterHourAria(w.startHr)} to ${formatQuarterHourAria(w.endHr)}`);
+    const ariaSpan = Math.abs(w.endHr - w.startHr) < 1e-6
+      ? (w.status === 'closing' ? `closing by ${formatQuarterHourAria(w.endHr)}` : formatQuarterHourAria(w.startHr))
+      : `${formatQuarterHourAria(w.startHr)} to ${formatQuarterHourAria(w.endHr)}`;
+    ariaParts.push(`golden window ${ariaSpan}`);
 
     const flushLeft = x0 <= padX + 1;
     const flushRight = x1 >= W - padX - 1;
-    const capX0 = x0 + (flushLeft ? 0 : 2);
-    const capX1 = x1 - (flushRight ? 0 : 2);
+    const capX0 = x0 + (flushLeft ? 0 : 1);
+    const capX1 = x1 - (flushRight ? 0 : 1);
+
+    const lblText = w.windowLabel || formatWindowRangeLabel(w.startHr, w.endHr, { closing: w.status === 'closing' });
+    let lblMarkup = '';
+    if (lblText) {
+      const lblY = goldTopY - 5.5;
+      const measure = estimateTextBox(lblText, 0, 0, 9.5, 'middle', 4, 2);
+      const halfW = (measure.right - measure.left) / 2;
+      const lblX = Math.max(padX + halfW - 2, Math.min(W - padX - halfW + 2, (x0 + x1) / 2));
+      const candBox = estimateTextBox(lblText, lblX, lblY, 9.5, 'middle', 4, 2);
+      const collides = placedLabels.some((b) => boxesOverlap(candBox, b));
+      if (!collides) {
+        placedLabels.push(candBox);
+        lblMarkup =
+          `<text class="ds-golden-lbl" x="${lblX.toFixed(1)}" y="${lblY.toFixed(1)}" text-anchor="middle" ` +
+          `fill="#8a621c" font-size="9.5" font-weight="600" letter-spacing="0.01em" ` +
+          `paint-order="stroke" stroke="#faf9f6" stroke-width="3" stroke-linejoin="round">${esc(lblText)}</text>`;
+      }
+    }
 
     inner +=
       `<g class="ds-golden-window" data-kind="${esc(w.kind || 'golden')}">` +
       `<rect class="ds-golden-band" x="${x0.toFixed(1)}" y="${goldTopY}" width="${bw.toFixed(1)}" height="${goldH.toFixed(1)}" rx="2" fill="url(#dsGoldenBand)"/>` +
-      `<line class="ds-golden-cap" x1="${capX0.toFixed(1)}" y1="${(goldTopY + 0.75).toFixed(1)}" x2="${capX1.toFixed(1)}" y2="${(goldTopY + 0.75).toFixed(1)}" stroke="#d4a017" stroke-width="1.5" stroke-linecap="round" opacity="0.48"/>` +
+      `<line class="ds-golden-cap" x1="${capX0.toFixed(1)}" y1="${(goldTopY + 0.75).toFixed(1)}" x2="${capX1.toFixed(1)}" y2="${(goldTopY + 0.75).toFixed(1)}" stroke="#c8963e" stroke-width="1.5" stroke-linecap="round" opacity="0.65"/>` +
+      lblMarkup +
       `</g>`;
   }
 
@@ -399,6 +428,7 @@ export function buildWaveCurveSvg({ vm, activePt, isScrubbed }) {
   }
 
   let peakMarkup = '';
+  let peakBox = null;
   const forecastRange = Math.max(...pts.map((p) => p.plotForecastS)) - Math.min(...pts.map((p) => p.plotForecastS));
   if (forecastRange >= 300 || (hasObserved && maxDur - minDur >= 300)) {
     const futurePts = pts.filter((p) => !p.past);
@@ -449,6 +479,7 @@ export function buildWaveCurveSvg({ vm, activePt, isScrubbed }) {
     }
 
     if (chosen) {
+      peakBox = chosen.box;
       const peakDelayMin = Number.isFinite(chosen.pt.curveDelayMin) ? chosen.pt.curveDelayMin : (Number(chosen.pt.delayMin) || 0);
       const peakFill = peakDelayMin >= 30 ? '#b91c1c' : '#b45309';
       peakMarkup = `<text x="${chosen.px.toFixed(1)}" y="${chosen.py.toFixed(1)}" text-anchor="middle" fill="${peakFill}" font-size="11.5" font-weight="600" paint-order="stroke" stroke="#faf9f6" stroke-width="3" stroke-linejoin="round">${esc(chosen.label)}</text>`;
@@ -459,8 +490,9 @@ export function buildWaveCurveSvg({ vm, activePt, isScrubbed }) {
     pts,
     padX,
     W,
-    goldTopY: hasObserved ? 24 : 4,
+    goldTopY: hasObserved ? 34 : 18,
     yBase,
+    avoidBoxes: [nowBox, peakBox, obsBox],
   });
 
   const bandMarkup = buildAsymmetricBandMarkup(pts, yTop, yBot);

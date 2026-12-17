@@ -15,9 +15,11 @@ import {
   computeGoldenWindows,
   formatDecimalClock,
   formatDurationHuman,
+  formatWindowRangeLabel,
   interpFeeders,
   resolveDefaultActiveHour,
   resolveEffectiveLiftTiming,
+  resolveGoldenWindowStatus,
   resolveMinDepartHour,
   resolveOriginZone,
   resolvePointAtHour,
@@ -130,9 +132,11 @@ export function solveCompareResortOnDay(
     liftOpenWeekend: meta.lift_open_weekend,
     parkToLiftMin: meta.park_to_lift_min,
     parkToLiftWeekendMin: meta.park_to_lift_weekend_min,
+    accessProfile: meta.access_profile,
     resortType: meta.resort_type,
     dayKind: dayObj.day_kind,
     isHoliday: Boolean(dayObj.is_holiday),
+    hourly,
   });
   const minDepartHr = resolveMinDepartHour(localTime, {
     date: dayObj.date,
@@ -146,8 +150,27 @@ export function solveCompareResortOnDay(
         liftClose: meta.lift_close,
         hasEveningTown: Boolean(meta.has_evening_town),
         parkToLiftMin: liftTiming.parkToLiftMin,
+        liftToCarMin: liftTiming.liftToCarMin,
+        demandTier: liftTiming.demandTier,
+        lotCutoffLocal: liftTiming.lotCutoffLocal,
         minDepartHr,
       });
+  const goldenWindowStatus = resolveGoldenWindowStatus({
+    dir,
+    hourly,
+    pastWindow: Boolean(solved.pastWindow),
+    minDepartHr,
+    goldenWindows,
+    resort: {
+      liftOpen: liftTiming.liftOpen,
+      liftClose: meta.lift_close,
+      hasEveningTown: Boolean(meta.has_evening_town),
+      parkToLiftMin: liftTiming.parkToLiftMin,
+      liftToCarMin: liftTiming.liftToCarMin,
+      demandTier: liftTiming.demandTier,
+      lotCutoffLocal: liftTiming.lotCutoffLocal,
+    },
+  });
   const optHour = resolveDefaultActiveHour({
     hourly,
     bestHour: solved.bestHour,
@@ -169,6 +192,8 @@ export function solveCompareResortOnDay(
     optHour,
     optPt,
     liftTiming,
+    goldenWindows,
+    goldenWindowStatus,
     arriveByRec,
     pastWindow: Boolean(solved.pastWindow),
   };
@@ -291,7 +316,9 @@ export async function executeCompareResorts(
           compareFeed.local_time || '',
           solveOpts,
         );
-    const { solved, hourly, bestPt, optHour, optPt, liftTiming, arriveByRec } = res;
+    const {
+      solved, hourly, bestPt, optHour, optPt, liftTiming, goldenWindows, goldenWindowStatus, arriveByRec,
+    } = res;
     const useArriveBy = Boolean(arriveByRec?.feasible);
     let refPt = optPt || bestPt;
     if (useArriveBy && Number.isFinite(arriveByRec.leave_by_hour) && hourly.length > 0) {
@@ -349,6 +376,11 @@ export async function executeCompareResorts(
       data_quality: String(meta.data_quality || 'high'),
       caveat: String(meta.caveat || ''),
       confidence_pct: Math.round(solved?.confidencePct ?? 50),
+      golden_window_status: goldenWindowStatus || 'none',
+      golden_window_clock:
+        Array.isArray(goldenWindows) && goldenWindows.length > 0
+          ? goldenWindows.map((w) => w.windowLabel || formatWindowRangeLabel(w.startHr, w.endHr, { closing: w.status === 'closing' })).join(' / ')
+          : null,
       arrive_by_leave_clock: arriveByRec?.feasible ? arriveByRec.leave_by_clock : null,
       short_url: buildShortUrl(slug, dirResolved.dir, originZone.geohash, dayObj.date, (dayObj.horizon_days ?? 0) >= 2, canonicalBase),
     };

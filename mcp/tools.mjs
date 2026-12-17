@@ -14,11 +14,14 @@ import {
 } from '../js/core/region.js';
 import {
   buildDayOptions,
+  buildGoldenWindowSummary,
   buildTripViewModel,
   formatDecimalClock,
+  formatWindowRangeLabel,
   resolveDefaultActiveHour,
   resolveDetourNotice,
   resolveFeedFreshness,
+  resolveGoldenWindowStatus,
   resolvePointAtHour,
   resolveReliabilityTier,
   solveArriveBy,
@@ -373,6 +376,17 @@ async function executeSkiDeparture(safeArgs, { baseUrl, publicBaseUrl, regionCfg
     candidatesAtOpt,
   });
 
+  const goldenWindowStatus = vm.goldenWindowStatus || resolveGoldenWindowStatus(vm);
+  const goldenWindowSummary = buildGoldenWindowSummary(vm, optPt);
+  const parkingContext = {
+    demand_tier: vm.resort.demandTier || 'quiet_weekday',
+    access_min: Number.isFinite(vm.resort.parkToLiftMin) ? Math.round(vm.resort.parkToLiftMin) : null,
+    lift_to_car_min: Number.isFinite(vm.resort.liftToCarMin) ? Math.round(vm.resort.liftToCarMin) : null,
+    lot_cutoff_local: vm.resort.lotCutoffLocal || null,
+    reservation_note: vm.resort.reservationNote || null,
+    active_portals: Array.isArray(vm.resort.activePortals) ? vm.resort.activePortals : [],
+  };
+
   return {
     summary,
     generated_at_utc: vm.generatedAtUtc || null,
@@ -434,14 +448,23 @@ async function executeSkiDeparture(safeArgs, { baseUrl, publicBaseUrl, regionCfg
     confidence_pct: Math.round(vm.confidencePct ?? 50),
     adaptive_mode: vm.adaptiveMode,
     arrive_by_recommendation: arriveByRecommendation,
+    golden_window_status: goldenWindowStatus,
+    golden_window_summary: goldenWindowSummary,
+    parking_context: parkingContext,
     golden_windows: (vm.goldenWindows || []).map((w) => ({
       kind: w.kind,
       label: w.label,
+      window_label: w.windowLabel || formatWindowRangeLabel(w.startHr, w.endHr, { closing: w.status === 'closing' }),
       start_hour: w.startHr,
       end_hour: w.endHr,
       peak_hour: w.peakHr,
       start_clock: formatDecimalClock(w.startHr),
       end_clock: formatDecimalClock(w.endHr),
+      arrives_lot_clock: Number.isFinite(w.arrivesLotHr) ? formatDecimalClock(w.arrivesLotHr) : null,
+      at_lift_clock: Number.isFinite(w.atLiftHr) ? formatDecimalClock(w.atLiftHr) : null,
+      demand_tier: w.demandTier || vm.resort.demandTier || 'quiet_weekday',
+      access_min: Number.isFinite(w.accessMin) ? Math.round(w.accessMin) : null,
+      status: w.status || 'active',
     })),
     candidates_at_optimal_depart: candidatesAtOpt,
     candidates_at_best_hour: candidatesAtBest,

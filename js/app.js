@@ -15,7 +15,7 @@ import {
   getRegionHubs, getRegionShortName, isToMountain, resolveDirectionSemantics, setRegionConfig,
 } from './core/region.js';
 import {
-  buildReliabilityMeter, buildTripViewModel, formatHeroBounds, formatHourParts,
+  buildHeroJourney, buildReliabilityMeter, buildTripViewModel, formatHeroBounds, formatHourParts,
   resolveDefaultActiveHour, resolveDetourNotice, resolveFeedFreshness, resolveHourAlert, resolvePointAtHour,
 } from './view_model.js';
 import { attachCurveScrub, renderWaveCurve } from './curve.js';
@@ -218,10 +218,12 @@ function renderMadlib(vm) {
 function renderHero(vm, activePt) {
   const timeEl = document.getElementById('ds-time');
   const statEl = document.getElementById('ds-stat');
+  const journeyEl = document.getElementById('ds-journey');
   const detourEl = document.getElementById('ds-detour');
 
   const isScrubbed = state.selectedHour !== null;
   timeEl.classList.remove('ds-time--danger', 'ds-time--muted');
+  if (journeyEl) journeyEl.hidden = true;
   if (detourEl) detourEl.hidden = true;
 
   if (!isScrubbed && vm.verdict === 'DONT_GO') {
@@ -291,6 +293,19 @@ function renderHero(vm, activePt) {
   statEl.innerHTML =
     `<strong>${esc(baseDur)}</strong>${boundsHtml}` +
     `<span>· ${esc(routeTxt)}</span>`;
+
+  const journey = buildHeroJourney(vm, displayPt);
+  if (journeyEl && journey) {
+    const refCls = journey.tone === 'warn' ? 'ds-journey__ref ds-journey__ref--warn' : 'ds-journey__ref';
+    const refHtml = journey.refText ? `<span class="${refCls}">${esc(journey.refText)}</span>` : '';
+    journeyEl.innerHTML =
+      `<span>${esc(journey.step1Label)} <strong>${esc(journey.step1Time)}</strong></span>` +
+      `<span class="ds-journey__arr" aria-hidden="true">→</span>` +
+      `<span>${esc(journey.midText)}</span>` +
+      `<span class="ds-journey__arr" aria-hidden="true">→</span>` +
+      `<span>${esc(journey.step2Label)} <strong>${esc(journey.step2Time)}</strong></span>${refHtml}`;
+    journeyEl.hidden = false;
+  }
 
   const detour = resolveDetourNotice(vm, displayPt);
   if (detourEl && detour) {

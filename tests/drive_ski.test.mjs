@@ -23,6 +23,7 @@ import {
   parseRouteUrl,
 } from '../js/geohash.js';
 import {
+  buildHeroJourney,
   buildReliabilityMeter,
   buildTripViewModel,
   computeAsymmetricUncertaintyBands,
@@ -1830,14 +1831,14 @@ test('golden windows balance slope time vs road delay across unimodal, bimodal, 
     dir: 'wb', liftOpen: eldoraWkday.liftOpen, liftClose: '16:00', hasEveningTown: false, parkToLiftMin: eldoraWkday.parkToLiftMin,
   });
   assert.equal(eldoraWins.length, 1);
-  assert.equal(eldoraWins[0].peakHr, 8.0, `Boulder->Eldora weekday 46m drive must target 8:00 AM for 9:00 AM lift open, got ${eldoraWins[0].peakHr}`);
-  assert.ok(eldoraWins[0].startHr >= 7.25 && eldoraWins[0].endHr <= 8.25);
+  assert.equal(eldoraWins[0].peakHr, 7.75, `Boulder->Eldora weekday 46m + 15m access must target 7:45 AM (8:46 AM at lift, <=15m before 9:00 AM), got ${eldoraWins[0].peakHr}`);
+  assert.ok(eldoraWins[0].startHr >= 7.5 && eldoraWins[0].endHr <= 7.75);
   assert.equal(
     resolveDefaultActiveHour({ hourly: eldoraWb, bestHour: 8, pastWindow: false, goldenWindows: eldoraWins }),
-    8.0,
+    7.75,
   );
 
-  // Weekend Eldora (8:30 AM open, 25m park-to-lift) shifts earlier to 7:15 AM (:15 increment!)
+  // Weekend Eldora (8:30 AM open, 25m park-to-lift) shifts earlier to 7:15 AM (:15 increment, 8:26 AM at lift!)
   const eldoraWknd = resolveEffectiveLiftTiming({
     liftOpen: '09:00', liftOpenWeekend: '08:30', parkToLiftMin: 15, parkToLiftWeekendMin: 25,
     resortType: 'day_area', dayKind: 'weekend',
@@ -1857,6 +1858,7 @@ test('golden windows balance slope time vs road delay across unimodal, bimodal, 
     dir: 'wb', liftOpen: '08:30', liftClose: '15:30', hasEveningTown: true, parkToLiftMin: 30,
   });
   assert.equal(vailFlatWins[0].peakHr, 6.25, `Denver->Vail 1h45m + 30m walk must pin to 6:15 AM, got ${vailFlatWins[0].peakHr}`);
+  assert.equal(vailFlatWins[0].windowLabel, '6:00-6:15a');
   const qPt = resolvePointAtHour(vailFlatWb, 6.25);
   assert.equal(qPt.hour, 6.25);
   assert.equal(qPt.label, '6:15 AM');
@@ -1905,7 +1907,8 @@ test('golden windows balance slope time vs road delay across unimodal, bimodal, 
     parkToLiftMin: eldoraWknd.parkToLiftMin,
     minDepartHr: todayMinDep,
   });
-  assert.ok(eldoraTodayWins.length === 1 && eldoraTodayWins[0].startHr >= 7.75 && eldoraTodayWins[0].peakHr >= 7.75);
+  // At 7:40 AM on flat weekend Eldora (8:30 AM open, 71m door-to-lift), first-chair golden window vanished cleanly!
+  assert.deepEqual(eldoraTodayWins, [], 'Missed first-chair golden window on flat day must vanish rather than sliding late');
   const todayDefaultHr = resolveDefaultActiveHour({
     hourly: eldoraToday740,
     bestHour: 7,
@@ -2001,13 +2004,20 @@ test('golden windows balance slope time vs road delay across unimodal, bimodal, 
   });
   assert.equal(abasinEbWins.length, 1, 'A-Basin EB at 3:48 PM Today must still show a golden window');
   assert.equal(abasinEbWins[0].peakHr, 16.25, `A-Basin EB must target 4:15 PM (4:00 close + 15m), got ${abasinEbWins[0].peakHr}`);
-  // Late afternoon at 4:40 PM Today (15m left to 5p) still shows a tight golden window rather than vanishing
+  // Late afternoon at 4:40 PM Today (final closing slot of 4:00+15m+30m window) shows closing sliver without padding past 4:45 PM
   const abasinLateWins = computeGoldenWindows(abasinEbToday, {
     dir: 'eb', liftOpen: '09:00', liftClose: '16:00', hasEveningTown: false, parkToLiftMin: 15, minDepartHr: 16.75,
   });
   assert.equal(abasinLateWins.length, 1);
   assert.equal(abasinLateWins[0].startHr, 16.75);
-  assert.equal(abasinLateWins[0].endHr, 17.0);
+  assert.equal(abasinLateWins[0].endHr, 16.75);
+  assert.equal(abasinLateWins[0].status, 'closing');
+  assert.equal(abasinLateWins[0].windowLabel, 'By 4:45p');
+  // Once past 4:45 PM (5:00 PM), mild EB golden window vanishes cleanly
+  assert.deepEqual(
+    computeGoldenWindows(abasinEbToday, { dir: 'eb', liftOpen: '09:00', liftClose: '16:00', hasEveningTown: false, parkToLiftMin: 15, minDepartHr: 17.0 }),
+    [],
+  );
 
   // Lift close drives EB target: Vail (3:30 PM + 30m -> 4:00 PM) vs Breck (4:00 PM + 30m -> 4:30 PM)
   const flatEbTown = [12, 13, 14, 15, 16, 17, 18, 19].map((h) => mkHr(h, 105, 0));
@@ -2059,8 +2069,7 @@ test('golden windows balance slope time vs road delay across unimodal, bimodal, 
     mkHr(11, 202, 10),
   ];
   const farDriveWins = computeGoldenWindows(farDriveWb, { dir: 'wb', liftOpen: '08:30', liftClose: '16:00', hasEveningTown: true });
-  assert.equal(farDriveWins.length, 1, '3h30m drive must not emit bogus late window with < 2.75h on snow');
-  assert.ok(farDriveWins[0].endHr <= 6.0);
+  assert.equal(farDriveWins.length, 0, '3h31m + 30m drive (9:01 AM lift > 8:30 AM open) must emit neither a late-first-chair window nor a bogus <2.75h afternoon window');
 
   // 6. All-morning severe storm (>= 33m everywhere) -> 0 golden windows (honesty invariant)
   const allStorm = [5, 6, 7, 8, 9, 10, 11].map((h) => mkHr(h, 145, 48));
@@ -2101,8 +2110,8 @@ test('golden windows balance slope time vs road delay across unimodal, bimodal, 
   assert.match(svgOut.svg, /id="dsGoldenBand"/);
   assert.match(svgOut.svg, /data-kind="early"/);
   assert.match(svgOut.svg, /data-kind="late"/);
-  assert.match(svgOut.svg, /Early window .* and Later window /);
-  assert.doesNotMatch(svgOut.svg, /ds-golden-label/);
+  assert.match(svgOut.svg, /golden window .* and golden window /);
+  assert.match(svgOut.svg, /class="ds-golden-lbl"/);
 
   // Axis render marks golden hours with accessible text and class
   const mockHost = { innerHTML: '' };
@@ -2118,7 +2127,7 @@ test('golden windows balance slope time vs road delay across unimodal, bimodal, 
   assert.match(mockAxis.innerHTML, /early golden window/);
   assert.match(mockAxis.innerHTML, /later golden window/);
 
-  // Observed mode places golden band below Observed/Forecast micro-key (y="24")
+  // Observed mode places golden band below Observed/Forecast micro-key (y="34") with room for exact time cap label
   const obsHourly = heavyWb.map((h) => ({
     ...h,
     past: h.hour <= 7,
@@ -2132,7 +2141,101 @@ test('golden windows balance slope time vs road delay across unimodal, bimodal, 
     activePt: obsHourly[5],
     isScrubbed: false,
   });
-  assert.match(obsSvg.svg, /class="ds-golden-band"[^>]*y="24"/);
+  assert.match(obsSvg.svg, /class="ds-golden-band"[^>]*y="34"/);
+
+  // 10. New human-centric Golden Window invariants: closing sliver (no right-padding), morning-accident late recovery, bimodal EB, and B3 journey chain
+  const abasinTodayWb = [5, 6, 7, 8, 9, 10, 11].map((h) => mkHr(h, 97, h === 6 ? 4 : 2, { past: h < 6 }));
+  const abasin654Wins = computeGoldenWindows(abasinTodayWb, {
+    dir: 'wb', liftOpen: '09:00', liftClose: '16:00', hasEveningTown: false, parkToLiftMin: 18, minDepartHr: 7.0,
+  });
+  assert.equal(abasin654Wins.length, 1, 'At 6:54 AM Boulder->A-Basin (1h37m + 18m = 8:55 AM lift), 7:00 AM is the closing slot');
+  assert.equal(abasin654Wins[0].startHr, 7.0);
+  assert.equal(abasin654Wins[0].endHr, 7.0, 'Must NEVER pad closing golden window rightward to 7:45 AM');
+  assert.equal(abasin654Wins[0].status, 'closing');
+  assert.equal(abasin654Wins[0].windowLabel, 'By 7:00a');
+  // By 7:15 AM, 7:15+1h37m+18m = 9:10 AM (> 9:00 AM first chair) -> golden vanishes completely
+  assert.deepEqual(
+    computeGoldenWindows(abasinTodayWb, { dir: 'wb', liftOpen: '09:00', liftClose: '16:00', hasEveningTown: false, parkToLiftMin: 18, minDepartHr: 7.25 }),
+    [],
+  );
+
+  // Messed-up morning (closure/accident 6a-9a clearing at 10a-11a) surfaces late-morning afternoon-skiing golden window
+  const disruptedMorningWb = [
+    mkHr(5, 95, 0, { past: true }),
+    mkHr(6, 130, 35, { closed: true }),
+    mkHr(7, 140, 45, { closed: true }),
+    mkHr(8, 135, 40, { closed: true }),
+    mkHr(9, 125, 30),
+    mkHr(10, 99, 4),
+    mkHr(11, 96, 1),
+  ];
+  const recoveryWins = computeGoldenWindows(disruptedMorningWb, {
+    dir: 'wb', liftOpen: '09:00', liftClose: '16:00', hasEveningTown: false, parkToLiftMin: 18, minDepartHr: 7.0,
+  });
+  assert.equal(recoveryWins.length, 1, 'Morning accident clearing by 10-11a must surface an afternoon-skiing golden window');
+  assert.ok(recoveryWins[0].startHr >= 10.0 && recoveryWins[0].endHr <= 11.0);
+  assert.match(recoveryWins[0].windowLabel, /^10:00-11:00a$|^10:00-10:45a$|^10:15-11:00a$/);
+
+  // Busy weekend EB at evening-town resort surfaces BOTH 1:00-1:45p/2:00p beat-the-rush AND 6:00-7:00p evening clear
+  const busyWeekendEb = [
+    mkHr(12, 95, 2),
+    mkHr(13, 97, 4),
+    mkHr(14, 102, 9),
+    mkHr(15, 128, 35),
+    mkHr(16, 145, 52),
+    mkHr(17, 132, 39),
+    mkHr(18, 103, 10),
+    mkHr(19, 96, 3),
+  ];
+  const busyTownEbWins = computeGoldenWindows(busyWeekendEb, {
+    dir: 'eb', liftOpen: '08:55', liftClose: '16:00', hasEveningTown: true, parkToLiftMin: 32, liftToCarMin: 24,
+  });
+  assert.equal(busyTownEbWins.length, 2, 'Busy town weekend EB must surface both early beat-the-rush and evening clear windows');
+  assert.ok(busyTownEbWins[0].endHr <= 14.0 && busyTownEbWins[1].startHr >= 18.0);
+  // Same curve at a day area (no evening town) drops the 2+ hour dark-lot wait and surfaces early exit only
+  const busyDayAreaEbWins = computeGoldenWindows(busyWeekendEb, {
+    dir: 'eb', liftOpen: '08:30', liftClose: '16:00', hasEveningTown: false, parkToLiftMin: 25, liftToCarMin: 20,
+  });
+  assert.equal(busyDayAreaEbWins.length, 1);
+  assert.ok(busyDayAreaEbWins[0].endHr <= 14.0);
+
+  // Access profile demand-tier scaling + Mary Jane portal-gating (+6m when closed)
+  const wpAccessProfile = {
+    quiet_weekday_min: 20, normal_weekend_min: 30, high_demand_min: 38,
+    lift_to_car_wkdy_min: 14, lift_to_car_peak_min: 26,
+    lot_cutoff_weekend_local: '07:30', lot_cutoff_peak_local: '07:15',
+    portals: [
+      { id: 'winter_park', lifts: ['The Gondola'], stalls: 2400, access_delta_when_closed_min: 0 },
+      { id: 'mary_jane', lifts: ['Super Gauge Express'], stalls: 2464, access_delta_when_closed_min: 6 },
+    ],
+  };
+  const wpMjOpen = resolveEffectiveLiftTiming({
+    liftOpen: '09:00', liftOpenWeekend: '08:00', accessProfile: wpAccessProfile, dayKind: 'weekend',
+  });
+  const wpMjClosed = resolveEffectiveLiftTiming({
+    liftOpen: '09:00', liftOpenWeekend: '08:00', accessProfile: wpAccessProfile, dayKind: 'weekend', closedPortals: ['mary_jane'],
+  });
+  assert.equal(wpMjOpen.parkToLiftMin, 30);
+  assert.equal(wpMjClosed.parkToLiftMin, 36);
+  assert.deepEqual(wpMjClosed.activePortals, ['winter_park']);
+
+  // B3 Three-Beat Journey Chain (WB ok vs late warn, EB close vs early)
+  const jOk = buildHeroJourney(
+    { dir: 'wb', resort: { liftOpen: '08:30', parkToLiftMin: 25, parkToLiftNote: 'boot & lot walk', lotCutoffLocal: '08:00' } },
+    { hour: 6.25, durationS: 99 * 60, past: false, closed: false },
+  );
+  assert.equal(jOk.step1Time, '7:54');
+  assert.equal(jOk.step2Time, '8:19');
+  assert.equal(jOk.refText, '(8:30)');
+  assert.equal(jOk.tone, 'ok');
+  const jLate = buildHeroJourney(
+    { dir: 'wb', resort: { liftOpen: '09:00', parkToLiftMin: 18, parkToLiftNote: 'boot & lot walk' } },
+    { hour: 7.75, durationS: 97 * 60, past: false, closed: false },
+  );
+  assert.equal(jLate.step1Time, '9:22');
+  assert.equal(jLate.step2Time, '9:40');
+  assert.equal(jLate.refText, 'after 9:00');
+  assert.equal(jLate.tone, 'warn');
 });
 
 test('clean-room eldora medium provenance suppresses Unmeasured canyon and formats Cam CV / Transit / Plow labels', () => {
@@ -2700,7 +2803,7 @@ test('instant-load critical path: inline critical CSS parity, modulepreload orde
   assert.match(indexSrc, new RegExp(`<link rel="preload" href="styles/app\\.css\\?v=${ver}" as="style"`));
   assert.match(indexSrc, new RegExp(`<noscript><link rel="stylesheet" href="styles/app\\.css\\?v=${ver}" /></noscript>`));
 
-  // 3. Importmap precedes modulepreload links, and exactly the 8 critical modules are modulepreloaded with ?v=<ASSET_VERSION>
+  // 3. Importmap precedes modulepreload links, and all 9 critical modules are modulepreloaded with ?v=<ASSET_VERSION>
   const importMapIdx = indexSrc.indexOf('<script type="importmap">');
   const firstPreloadIdx = indexSrc.indexOf('<link rel="modulepreload"');
   assert.ok(importMapIdx > 0 && firstPreloadIdx > importMapIdx, 'importmap must precede modulepreload links');
@@ -2712,6 +2815,7 @@ test('instant-load critical path: inline critical CSS parity, modulepreload orde
     `js/view_model.js?v=${ver}`,
     `js/curve.js?v=${ver}`,
     `js/uncertainty.js?v=${ver}`,
+    `js/core/golden.js?v=${ver}`,
     `js/core/observed_actuals.js?v=${ver}`,
     `js/core/live_refresh.js?v=${ver}`,
   ]);

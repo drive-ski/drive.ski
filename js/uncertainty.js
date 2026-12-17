@@ -7,6 +7,30 @@
  */
 
 import { isToMountain } from './core/region.js';
+import {
+  GOLDEN_DEFAULT_PARK_TO_LIFT_MIN,
+  formatDecimalClock,
+  parseLiftClockHour,
+  resolveUpBoundMin,
+  resolveDemandTier,
+  resolveEffectiveLiftTiming,
+  formatWindowRangeLabel,
+  computeGoldenWindows,
+  resolveGoldenWindowStatus,
+  buildGoldenWindowSummary,
+  buildHeroJourney,
+} from './core/golden.js';
+
+export {
+  formatDecimalClock,
+  resolveDemandTier,
+  resolveEffectiveLiftTiming,
+  formatWindowRangeLabel,
+  computeGoldenWindows,
+  resolveGoldenWindowStatus,
+  buildGoldenWindowSummary,
+  buildHeroJourney,
+};
 
 const MIN_FREE_FLOW_S = 1800;
 const SLOPE_NORM_S = 600;
@@ -27,12 +51,6 @@ const MAX_DISPLAY_UP_S = 7200;
 const HERO_BOUND_MIN_SHOW = 5;
 const HERO_BOUND_DN_SHOW = 3;
 
-const GOLDEN_STEP_H = 0.25;
-const GOLDEN_MIN_PARK_TO_LIFT_MIN = 5;
-const GOLDEN_DEFAULT_PARK_TO_LIFT_MIN = 30;
-const GOLDEN_DAY_AREA_PARK_TO_LIFT_MIN = 15;
-const GOLDEN_DAY_AREA_WKND_PARK_TO_LIFT_MIN = 25;
-const GOLDEN_DEST_WKND_PARK_TO_LIFT_MIN = 40;
 const GOLDEN_EARLY_GRACE_H = 0.10;
 const GOLDEN_LATE_GRACE_H = 0.05;
 const GOLDEN_WB_EARLY_WEIGHT = 0.20;
@@ -41,20 +59,6 @@ const GOLDEN_EB_EARLY_GRACE_H = 0.10;
 const GOLDEN_EB_LATE_GRACE_H = 0.15;
 const GOLDEN_EB_EARLY_WEIGHT = 0.25;
 const GOLDEN_EB_LATE_WEIGHT = 0.40;
-const GOLDEN_EARLY_COST_PER_H = 36;
-const GOLDEN_LATE_COST_PER_H = 72;
-const GOLDEN_MIN_WB_SLOPE_H = 2.75;
-const GOLDEN_SEVERE_DELAY_MIN = 33;
-const GOLDEN_MAX_UP_BOUND_MIN = 45;
-const GOLDEN_WB_RUSH_PEAK_MIN = 15;
-const GOLDEN_WB_RUSH_SWING_MIN = 5;
-const GOLDEN_WB_POST_RELIEF_MIN = 5;
-const GOLDEN_EB_EXODUS_PEAK_MIN = 20;
-const GOLDEN_EB_EXODUS_SWING_MIN = 14;
-const GOLDEN_EB_MIN_SAVINGS_MIN = 15;
-const GOLDEN_EB_MAX_WINDOW_DELAY_MIN = 25;
-const GOLDEN_MIN_WINDOW_SPAN_H = 0.5;
-const GOLDEN_MIN_SPLIT_GAP_H = 0.75;
 
 const STRATEGY_LABELS = {
   first_chair: 'First chair',
@@ -86,27 +90,6 @@ export function formatHourParts(hour) {
   return { main: `${h12}:${minStr}`, ampm, short };
 }
 
-export function resolveEffectiveLiftTiming({
-  liftOpen = '08:30',
-  liftOpenWeekend = null,
-  parkToLiftMin = null,
-  parkToLiftWeekendMin = null,
-  resortType = 'destination_town',
-  dayKind = 'weekday',
-  isHoliday = false,
-} = {}) {
-  const isWknd = String(dayKind || '').trim().toLowerCase() === 'weekend' || Boolean(isHoliday);
-  const isDayArea = String(resortType || '') === 'day_area';
-  const effLiftOpen = (isWknd && liftOpenWeekend) ? liftOpenWeekend : (liftOpen || (isWknd ? '08:30' : '09:00'));
-  const fallbackP2l = isDayArea
-    ? (isWknd ? GOLDEN_DAY_AREA_WKND_PARK_TO_LIFT_MIN : GOLDEN_DAY_AREA_PARK_TO_LIFT_MIN)
-    : (isWknd ? GOLDEN_DEST_WKND_PARK_TO_LIFT_MIN : GOLDEN_DEFAULT_PARK_TO_LIFT_MIN);
-  const rawP2l = isWknd && Number.isFinite(Number(parkToLiftWeekendMin)) && parkToLiftWeekendMin !== null
-    ? Number(parkToLiftWeekendMin)
-    : (Number.isFinite(Number(parkToLiftMin)) && parkToLiftMin !== null ? Number(parkToLiftMin) : fallbackP2l);
-  return { liftOpen: effLiftOpen, parkToLiftMin: Math.max(GOLDEN_MIN_PARK_TO_LIFT_MIN, Math.round(rawP2l)), isWeekend: isWknd };
-}
-
 /**
  * Compute the earliest non-past :15 departure hour for Today from the feed's
  * local clock (`YYYY-MM-DD HH:MM TZ`). Returns null for future days or missing clocks.
@@ -121,16 +104,6 @@ export function resolveMinDepartHour(localTime, dateMeta = null) {
   const min = Number(m[3]);
   if (!Number.isInteger(h) || !Number.isInteger(min) || h < 0 || h > 23 || min < 0 || min > 59) return null;
   return Math.ceil((h * 60 + min) / 15) / 4;
-}
-
-export function formatDecimalClock(hourFloat) {
-  if (!Number.isFinite(hourFloat)) return null;
-  const totalMin = ((Math.round(hourFloat * 60) % 1440) + 1440) % 1440;
-  const h24 = Math.floor(totalMin / 60);
-  const min = totalMin % 60;
-  const ampm = h24 >= 12 ? 'PM' : 'AM';
-  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
-  return `${h12}:${String(min).padStart(2, '0')} ${ampm}`;
 }
 
 export function resolveReliabilityTier(rel, confidence = 50) {
@@ -204,12 +177,6 @@ export function isVolatileRange(pt) {
   );
 }
 
-function resolveUpBoundMin(pt, baseS) {
-  if (!pt) return 0;
-  if (Number.isFinite(pt.upBoundMin)) return pt.upBoundMin;
-  return Number.isFinite(pt.hiS) && Number.isFinite(baseS) ? Math.max(0, Math.round((pt.hiS - baseS) / 60)) : 0;
-}
-
 export function formatHeroBounds(pt) {
   if (!pt || pt.past || pt.closed) return '';
   const baseS = Number.isFinite(pt.curveForecastS) ? pt.curveForecastS : pt.durationS;
@@ -221,282 +188,6 @@ export function formatHeroBounds(pt) {
   if (upMin >= HERO_BOUND_MIN_SHOW && dnMin >= HERO_BOUND_DN_SHOW) return `+${formatBoundMin(upMin)} / -${formatBoundMin(dnMin)}`;
   if (upMin >= HERO_BOUND_MIN_SHOW) return `+${formatBoundMin(upMin)}`;
   return upMin >= HERO_BOUND_DN_SHOW ? `+${formatBoundMin(upMin)} / -${formatBoundMin(dnMin)}` : `-${formatBoundMin(dnMin)}`;
-}
-
-function parseLiftClockHour(clockStr, fallback) {
-  if (typeof clockStr !== 'string') return fallback;
-  const parts = clockStr.split(':').map(Number);
-  if (parts.length < 2 || !Number.isFinite(parts[0]) || !Number.isFinite(parts[1])) return fallback;
-  return parts[0] + parts[1] / 60;
-}
-
-function isVolatileForGolden(pt, durS) {
-  return !pt || resolveUpBoundMin(pt, durS) >= GOLDEN_MAX_UP_BOUND_MIN;
-}
-
-function sampleEligibleCurve(hourly, minDepartHr = null) {
-  const sorted = hourly.slice().sort((a, b) => a.hour - b.hour);
-  const samples = [];
-  const pushIfEligible = (sample) => {
-    if (Number.isFinite(minDepartHr) && sample.t < minDepartHr - 1e-6) return;
-    samples.push(sample);
-  };
-  for (let i = 0; i < sorted.length; i += 1) {
-    const a = sorted[i];
-    const aDur = Number.isFinite(a?.curveForecastS) ? a.curveForecastS : a?.durationS;
-    if (!a || a.past || a.closed || !Number.isFinite(aDur) || isVolatileForGolden(a, aDur)) continue;
-    const aDelay = Math.max(0, Number(a.delayMin) || 0);
-    const b = sorted[i + 1];
-    const bDur = Number.isFinite(b?.curveForecastS) ? b.curveForecastS : b?.durationS;
-    const bOk = Boolean(
-      b && b.hour === a.hour + 1 && !b.past && !b.closed && Number.isFinite(bDur) && !isVolatileForGolden(b, bDur),
-    );
-    if (bOk) {
-      const bDelay = Math.max(0, Number(b.delayMin) || 0);
-      for (let k = 0; k < 4; k += 1) {
-        const f = k / 4;
-        pushIfEligible({
-          t: a.hour + f,
-          durationS: aDur + (bDur - aDur) * f,
-          delayMin: aDelay + (bDelay - aDelay) * f,
-        });
-      }
-    } else {
-      pushIfEligible({ t: a.hour, durationS: aDur, delayMin: aDelay });
-    }
-  }
-  return samples;
-}
-
-function extractGoldenBand(
-  pool,
-  scoreFn,
-  tol,
-  maxWidthH = 1.5,
-  minWidthH = 0.75,
-  tieFn = null,
-  minSpanH = GOLDEN_MIN_WINDOW_SPAN_H,
-) {
-  if (pool.length === 0) return null;
-  const scored = pool.map((s) => ({ ...s, cost: scoreFn(s) }));
-  const best = scored.reduce((a, b) => {
-    if (Math.abs(b.cost - a.cost) <= 1e-6 && tieFn) {
-      return tieFn(b) < tieFn(a) ? b : a;
-    }
-    return b.cost < a.cost ? b : a;
-  });
-  const idx = scored.indexOf(best);
-  let lo = idx;
-  let hi = idx;
-  while (lo > 0 && scored[lo - 1].t >= scored[lo].t - GOLDEN_STEP_H - 1e-6 && scored[lo - 1].cost <= best.cost + tol) {
-    if (scored[hi].t - scored[lo - 1].t > maxWidthH + 1e-6) break;
-    lo -= 1;
-  }
-  while (hi < scored.length - 1 && scored[hi + 1].t <= scored[hi].t + GOLDEN_STEP_H + 1e-6 && scored[hi + 1].cost <= best.cost + tol) {
-    if (scored[hi + 1].t - scored[lo].t > maxWidthH + 1e-6) break;
-    hi += 1;
-  }
-  let startHr = scored[lo].t;
-  let endHr = scored[hi].t;
-  const minT = pool[0].t;
-  const maxT = pool[pool.length - 1].t;
-  if (endHr - startHr < minWidthH) {
-    const pad = (minWidthH - (endHr - startHr)) / 2;
-    startHr = Math.max(minT, startHr - pad);
-    endHr = Math.min(maxT, endHr + pad);
-    if (endHr - startHr < minWidthH) {
-      startHr = Math.max(minT, endHr - minWidthH);
-      endHr = Math.min(maxT, startHr + minWidthH);
-    }
-  }
-  startHr = Math.round(startHr * 4) / 4;
-  endHr = Math.round(endHr * 4) / 4;
-  if (endHr - startHr < minSpanH - 1e-6) return null;
-  return { startHr, endHr, peakHr: best.t };
-}
-
-function findRushPeakPlateau(samples, delaySwing) {
-  const peak = samples.reduce((a, b) => (b.delayMin > a.delayMin ? b : a));
-  const nearTol = Math.max(0.5, Math.min(1.5, delaySwing * 0.08));
-  const nearPeak = samples.filter((s) => s.delayMin >= peak.delayMin - nearTol);
-  return {
-    peakDelay: peak.delayMin,
-    plateauStart: nearPeak[0].t,
-    plateauEnd: nearPeak[nearPeak.length - 1].t,
-  };
-}
-
-/**
- * Compute 0..2 "golden departure windows" balancing usable on-snow slope time
- * against sitting in peak congestion. Flat/clear days yield one window; rush-hump
- * or mid-day closure days yield an early window and a later post-rush window.
- */
-export function computeGoldenWindows(
-  hourly,
-  {
-    dir = 'wb',
-    liftOpen = '08:30',
-    liftClose = '16:00',
-    hasEveningTown = false,
-    parkToLiftMin = GOLDEN_DEFAULT_PARK_TO_LIFT_MIN,
-    minDepartHr = null,
-  } = {},
-) {
-  if (!Array.isArray(hourly) || hourly.length === 0) return [];
-  const samples = sampleEligibleCurve(hourly, minDepartHr);
-  if (samples.length < 2) return [];
-
-  const minDelay = Math.min(...samples.map((s) => s.delayMin));
-  if (minDelay >= GOLDEN_SEVERE_DELAY_MIN) return [];
-
-  const openHr = parseLiftClockHour(liftOpen, 8.5);
-  const closeHr = parseLiftClockHour(liftClose, 16.0);
-  const p2lH = Math.max(0, Number.isFinite(Number(parkToLiftMin)) ? Number(parkToLiftMin) : GOLDEN_DEFAULT_PARK_TO_LIFT_MIN) / 60;
-  const maxDelay = Math.max(...samples.map((s) => s.delayMin));
-  const delaySwing = maxDelay - minDelay;
-  const { peakDelay, plateauStart, plateauEnd } = findRushPeakPlateau(samples, delaySwing);
-
-  const sorted = hourly.slice().sort((a, b) => a.hour - b.hour);
-  const openHrs = sorted.filter((h) => !h.past && !h.closed).map((h) => h.hour);
-  const hasClosureGap =
-    openHrs.length >= 2 &&
-    sorted.some((h) => !h.past && h.closed && h.hour > openHrs[0] && h.hour < openHrs[openHrs.length - 1]);
-
-  if (isToMountain(dir)) {
-    const viable = samples
-      .map((s) => {
-        const arrH = s.t + s.durationS / 3600;
-        const onLiftH = arrH + p2lH;
-        const onSnowH = Math.max(openHr, onLiftH);
-        const slopeH = Math.max(0, closeHr - onSnowH);
-        const earlyWaitH = Math.max(0, (openHr - GOLDEN_EARLY_GRACE_H) - onLiftH);
-        const lateMissH = Math.max(0, onLiftH - (openHr + GOLDEN_LATE_GRACE_H));
-        return { ...s, onLiftH, slopeH, earlyWaitH, lateMissH };
-      })
-      .filter((s) => s.slopeH >= GOLDEN_MIN_WB_SLOPE_H && s.delayMin < GOLDEN_SEVERE_DELAY_MIN);
-    if (viable.length < 2) return [];
-
-    const earlyCost = (s) => 3.0 * s.delayMin + GOLDEN_EARLY_COST_PER_H * s.earlyWaitH + GOLDEN_LATE_COST_PER_H * s.lateMissH;
-    const wbTie = (s) => Math.abs(s.onLiftH - openHr);
-    const hasRushHump = peakDelay >= GOLDEN_WB_RUSH_PEAK_MIN && delaySwing >= GOLDEN_WB_RUSH_SWING_MIN;
-
-    const minBandSpan = Number.isFinite(minDepartHr) ? GOLDEN_STEP_H : GOLDEN_MIN_WINDOW_SPAN_H;
-    if (!hasRushHump && !hasClosureGap) {
-      const single = extractGoldenBand(viable, earlyCost, 12, 1.25, 0.75, wbTie, minBandSpan);
-      return single ? [{ kind: 'golden', label: 'Golden', ...single }] : [];
-    }
-
-    if (hasClosureGap) {
-      const islands = [];
-      let cur = [];
-      for (const s of viable) {
-        if (cur.length > 0 && s.t - cur[cur.length - 1].t > GOLDEN_STEP_H + 1e-6) {
-          islands.push(cur);
-          cur = [];
-        }
-        cur.push(s);
-      }
-      if (cur.length > 0) islands.push(cur);
-      const out = [];
-      for (let i = 0; i < islands.length && out.length < 2; i += 1) {
-        const fn = i === 0 ? earlyCost : (s) => 3.0 * s.delayMin + 24 * Math.max(0, 4.5 - s.slopeH);
-        const band = extractGoldenBand(islands[i], fn, 12, 1.25, 0.75, i === 0 ? wbTie : null);
-        if (band) out.push(band);
-      }
-      if (out.length === 1) return [{ kind: 'golden', label: 'Golden', ...out[0] }];
-      if (out.length === 2) {
-        return [
-          { kind: 'early', label: 'Early', ...out[0] },
-          { kind: 'late', label: 'Later', ...out[1] },
-        ];
-      }
-      return [];
-    }
-
-    const prePlateau = viable.filter((s) => s.t <= plateauStart - 0.5);
-    const earlyPool =
-      prePlateau.length >= 3 && Math.min(...prePlateau.map((s) => s.delayMin)) <= peakDelay - 3
-        ? prePlateau
-        : viable;
-    const earlyWin = extractGoldenBand(earlyPool, earlyCost, 12, 1.25, 0.75, wbTie);
-
-    const postPlateau = viable.filter(
-      (s) => s.t >= plateauEnd + 0.5 && s.delayMin <= peakDelay - 4 && s.delayMin <= Math.max(22, peakDelay * 0.8),
-    );
-    let lateWin = null;
-    if (postPlateau.length >= 3) {
-      const bestPostDelay = Math.min(...postPlateau.map((s) => s.delayMin));
-      if (peakDelay - bestPostDelay >= GOLDEN_WB_POST_RELIEF_MIN) {
-        const lateCost = (s) => 3.5 * s.delayMin + 22 * Math.max(0, 4.25 - s.slopeH) + 6 * (s.t - plateauEnd);
-        const cand = extractGoldenBand(postPlateau, lateCost, 10, 1.25, 0.75);
-        if (cand && (!earlyWin || cand.startHr - earlyWin.endHr >= GOLDEN_MIN_SPLIT_GAP_H)) {
-          lateWin = cand;
-        }
-      }
-    }
-
-    const out = [];
-    if (earlyWin) out.push({ kind: lateWin ? 'early' : 'golden', label: lateWin ? 'Early' : 'Golden', ...earlyWin });
-    if (lateWin) out.push({ kind: 'late', label: 'Later', ...lateWin });
-    return out;
-  }
-
-  // Eastbound (Going Home): anchor departure after last chair + lift-to-car transition
-  const targetDepartH = closeHr + p2lH;
-  const minBandSpan = Number.isFinite(minDepartHr) ? GOLDEN_STEP_H : GOLDEN_MIN_WINDOW_SPAN_H;
-  const enriched = samples.map((s) => ({
-    ...s,
-    lostSlopeH: Math.max(0, (targetDepartH - GOLDEN_EB_EARLY_GRACE_H) - s.t),
-    waitAfterH: Math.max(0, s.t - (targetDepartH + GOLDEN_EB_LATE_GRACE_H)),
-  }));
-  const viable = enriched.filter((s) => s.delayMin < GOLDEN_SEVERE_DELAY_MIN);
-  if (viable.length < 2) return [];
-
-  const targetSample = enriched.reduce((a, b) => (Math.abs(b.t - targetDepartH) < Math.abs(a.t - targetDepartH) ? b : a));
-  const hasEbExodus = peakDelay >= GOLDEN_EB_EXODUS_PEAK_MIN && delaySwing >= GOLDEN_EB_EXODUS_SWING_MIN;
-  const baseEbCost = (s) => 2.5 * s.delayMin + 34 * s.lostSlopeH + 34 * s.waitAfterH;
-  const ebTie = (s) => Math.abs(s.t - targetDepartH);
-
-  if (!hasEbExodus) {
-    const single = extractGoldenBand(viable, baseEbCost, 12, 1.5, 0.75, ebTie, minBandSpan);
-    return single ? [{ kind: 'golden', label: 'Golden', ...single }] : [];
-  }
-
-  const out = [];
-  const preEb = viable.filter(
-    (s) =>
-      s.t >= Math.max(12.5, closeHr - 3.0) &&
-      s.t <= plateauStart - 0.75 &&
-      peakDelay - s.delayMin >= GOLDEN_EB_MIN_SAVINGS_MIN &&
-      s.delayMin <= GOLDEN_EB_MAX_WINDOW_DELAY_MIN,
-  );
-  if (preEb.length >= 3) {
-    const earlyEb = extractGoldenBand(preEb, (s) => 3.0 * s.delayMin + 24 * s.lostSlopeH, 10, 1.25, 0.75);
-    if (earlyEb) out.push({ kind: 'early', label: 'Early', ...earlyEb });
-  }
-
-  const postEb = viable.filter(
-    (s) =>
-      s.t >= Math.max(targetDepartH, plateauEnd + 0.75) &&
-      targetSample.delayMin - s.delayMin >= GOLDEN_EB_MIN_SAVINGS_MIN &&
-      s.delayMin <= GOLDEN_EB_MAX_WINDOW_DELAY_MIN,
-  );
-  if (postEb.length >= 3 && (hasEveningTown || postEb.some((s) => s.t <= targetDepartH + 0.5))) {
-    const lateEb = extractGoldenBand(postEb, (s) => 3.0 * s.delayMin + 16 * s.waitAfterH, 10, 1.25, 0.75);
-    if (lateEb && (out.length === 0 || lateEb.startHr - out[0].endHr >= GOLDEN_MIN_SPLIT_GAP_H)) {
-      out.push({ kind: 'late', label: 'Later', ...lateEb });
-    }
-  }
-
-  if (out.length === 0) {
-    const single = extractGoldenBand(viable, baseEbCost, 12, 1.5, 0.75, ebTie, minBandSpan);
-    return single ? [{ kind: 'golden', label: 'Golden', ...single }] : [];
-  }
-  if (out.length === 1) {
-    out[0].kind = 'golden';
-    out[0].label = 'Golden';
-  }
-  return out;
 }
 
 function lerpOpt(a, b, f) {

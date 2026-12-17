@@ -198,6 +198,14 @@ export function buildDepartureSummaryMcp({
   ];
 
   const notes = [];
+  const gWins = Array.isArray(vm.goldenWindows) ? vm.goldenWindows : [];
+  if (gWins.length > 1) {
+    notes.push(`Golden windows: ${gWins.map((w) => w.windowLabel).filter(Boolean).join(' or ')}`);
+  } else if (gWins.length === 1 && gWins[0].windowLabel) {
+    notes.push(`Golden window: ${gWins[0].windowLabel}`);
+  } else if (vm.goldenWindowStatus === 'passed') {
+    notes.push('Golden window has passed');
+  }
   if (detour) notes.push(`Detour active (${detour.closed_label}; using ${detour.detour_name})`);
   const altCand = (candidatesAtOpt || []).find((c, idx) => idx > 0 && !c.closed && c.delta_min > 0);
   if (altCand) notes.push(`Alt: ${altCand.route} (+${altCand.delta_min}m)`);
