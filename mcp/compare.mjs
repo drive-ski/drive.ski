@@ -137,6 +137,7 @@ export function solveCompareResortOnDay(
     dayKind: dayObj.day_kind,
     isHoliday: Boolean(dayObj.is_holiday),
     hourly,
+    closedPortals: meta.closed_portals || null,
   });
   const minDepartHr = resolveMinDepartHour(localTime, {
     date: dayObj.date,

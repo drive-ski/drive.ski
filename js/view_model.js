@@ -531,6 +531,7 @@ export function solveAdaptiveRouteDay(routeDay, dir, feederMap, resortMeta, loca
     dayKind: routeDay.day_kind,
     isHoliday: routeDay.is_holiday,
     hourly,
+    closedPortals: resortMeta.closed_portals || null,
   });
   const { best, pastWindow, options } = selectSkiDayWindow(hourly, {
     dir,
@@ -834,6 +835,7 @@ export function buildTripViewModel({ resortFeed, feeders = null, geohash = null,
     isHoliday: dayMeta?.isHoliday,
     hourly,
     activeAlerts: resortFeed.active_alerts || [],
+    closedPortals: resortFeed.resort.closed_portals || null,
   });
   const minDepartHr = resolveMinDepartHour(resortFeed.local_time || '', dayMeta);
   const goldenWindows = solved.pastWindow

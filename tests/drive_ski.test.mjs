@@ -2219,6 +2219,37 @@ test('golden windows balance slope time vs road delay across unimodal, bimodal, 
   assert.equal(wpMjClosed.parkToLiftMin, 36);
   assert.deepEqual(wpMjClosed.activePortals, ['winter_park']);
 
+  // Wire check: resortFeed.resort.closed_portals propagates through buildTripViewModel
+  const wpVmFeed = {
+    schema_version: '2.0',
+    local_time: '2026-12-19 06:00 MST',
+    resort: {
+      slug: 'wp', name: 'Winter Park', short: 'Winter Park', corridor_id: 'US-40',
+      lat: 39.8868, lon: -105.7625, resort_type: 'destination_town', has_evening_town: true,
+      lift_open: '09:00', lift_open_weekend: '08:30', lift_close: '16:00',
+      park_to_lift_min: 20, park_to_lift_weekend_min: 30,
+      access_profile: wpAccessProfile,
+      closed_portals: ['mary_jane'],
+    },
+    route_days: [
+      {
+        date: '2026-12-19', day_label: 'Sat Dec 19', day_kind: 'weekend', horizon_days: 0, is_holiday: false,
+        wb: { g_i70_morrison: { route: 'I-70 + US-40', hours: [5, 6, 7, 8, 9].map((h) => ({ h, m_s: 5400, lo_s: 5100, hi_s: 6000, d_m: 10, cl: false, cf: 75, past: false })) } },
+        eb: { g_i70_morrison: { route: 'US-40 + I-70', hours: [13, 14, 15, 16, 17].map((h) => ({ h, m_s: 5400, lo_s: 5100, hi_s: 6000, d_m: 10, cl: false, cf: 75, past: false })) } },
+      },
+    ],
+    active_alerts: [],
+  };
+  const wpClosedVm = buildTripViewModel({
+    resortFeed: wpVmFeed,
+    feeders: makeSyntheticFeeders(),
+    origin: { geohash: encodeGeohash(39.7392, -104.9903, 6), lat: 39.7392, lon: -104.9903, displayLabel: 'Denver' },
+    dir: 'wb',
+    dateKey: '2026-12-19',
+  });
+  assert.equal(wpClosedVm.resort.parkToLiftMin, 36);
+  assert.deepEqual(wpClosedVm.resort.activePortals, ['winter_park']);
+
   // B3 Three-Beat Journey Chain (WB ok vs late warn, EB close vs early)
   const jOk = buildHeroJourney(
     { dir: 'wb', resort: { liftOpen: '08:30', parkToLiftMin: 25, parkToLiftNote: 'boot & lot walk', lotCutoffLocal: '08:00' } },
