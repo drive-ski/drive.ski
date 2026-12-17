@@ -63,6 +63,12 @@ Each `/api/v1/resorts/{slug}.json` file contains:
 - **Respect `has_evening_town: false`:** Day-only ski areas (`eldora`, `abasin`, `loveland`) close lifts at 4:00 PM with no evening village; never advise waiting until evening at those areas.
 - **Always advise verifying live road closures and traction laws before departing.**
 
+## Rate Limits, x402 & Commercial API
+
+- **Free Tier (`$0`):** 60 metered calls/hour per caller on `/api/v1/*` and `POST /mcp` (`tools/call`, `resources/read`). Discovery (`GET /mcp`, `tools/list`, `/llms.txt`, `/.well-known/*`) and AI search/user-fetch indexing stay free.
+- **Pay-Per-Call (x402 v2):** Calls above 60/hour (and AI training crawlers) return HTTP `402 Payment Required` with a Base64 `PAYMENT-REQUIRED` header (`$0.01` USDC on Base Mainnet `eip155:8453`).
+- **Commercial API Key (`$49/mo`):** Zero-account Stripe checkout mints an `X-DriveSki-Api-Key` bypassing rate limits and HTTP 402 at https://drive.ski/pro.html.
+
 ## Attribution & License
 
 - Sources: CDOT Wavetronix Radar / OpenTMS Incidents / OTIS 3-year counts; public camera computer vision & RTD/Bustang/CDOT plow telemetry; NOAA/NWS Forecasts & Active Alerts (17 U.S.C. 105 Public Domain); US Census 2024 Gazetteer (Public Domain); OpenStreetMap / OSRM road baselines (ODbL Produced Works).
@@ -72,6 +78,7 @@ Each `/api/v1/resorts/{slug}.json` file contains:
 
 - MCP Server & API Guide: https://drive.ski/mcp-server/
 - Agents & Developers Overview: https://drive.ski/agents.html
+- Commercial API & x402 Pricing: https://drive.ski/pro.html
 - About & Privacy: https://drive.ski/about.html
 - GitHub Repository: https://github.com/drive-ski/drive.ski
 - npm Package (stdio MCP): https://www.npmjs.com/package/drive-ski-mcp (`npx -y drive-ski-mcp`)

@@ -241,9 +241,18 @@
           Every supported resort and mountain corridor also publishes a canonical static HTML guide with live server-injected corridor status and JSON-LD structured data:
         </p>
         <ul class="ds-doc-list">
-          <li><strong>MCP &amp; API Reference:</strong> <a href="mcp-server/" class="ds-link">/mcp-server/</a></li>
+          <li><strong>MCP &amp; API Reference:</strong> <a href="mcp-server/" class="ds-link">/mcp-server/</a> · <a href="pro.html" class="ds-link">Commercial API &amp; x402 (/pro.html)</a></li>
           <li><strong>Corridors:</strong> <a href="corridors/i-70/" class="ds-link">I-70</a> · <a href="corridors/us-6/" class="ds-link">US-6 Loveland Pass</a> · <a href="corridors/us-40/" class="ds-link">US-40 Berthoud Pass</a></li>
           <li><strong>Resorts:</strong> <a href="resorts/vail/" class="ds-link">Vail</a> · <a href="resorts/breckenridge/" class="ds-link">Breckenridge</a> · <a href="resorts/keystone/" class="ds-link">Keystone</a> · <a href="resorts/copper/" class="ds-link">Copper</a> · <a href="resorts/beaver-creek/" class="ds-link">Beaver Creek</a> · <a href="resorts/arapahoe-basin/" class="ds-link">Arapahoe Basin</a> · <a href="resorts/loveland/" class="ds-link">Loveland</a> · <a href="resorts/winter-park/" class="ds-link">Winter Park</a> · <a href="resorts/eldora/" class="ds-link">Eldora</a></li>
+        </ul>
+      </section>
+
+      <section class="ds-doc-sec">
+        <h2>Rate Limits, x402 &amp; Commercial API</h2>
+        <ul class="ds-doc-list">
+          <li><strong>Free Public Tier (<span class="ds-code">$0</span>):</strong> Up to 60 metered calls per hour per caller across <span class="ds-code">/api/v1/*</span> and hosted <span class="ds-code">POST /mcp</span> (<span class="ds-code">tools/call</span>, <span class="ds-code">resources/read</span>). Discovery (<span class="ds-code">GET /mcp</span>, <span class="ds-code">tools/list</span>, <span class="ds-code">/llms.txt</span>) and human web browsing stay free and unmetered.</li>
+          <li><strong>Pay-Per-Call Agentic Rail (<span class="ds-code">$0.01/call</span>):</strong> Automated callers exceeding 60/hour (and AI model training crawlers) receive standard HTTP <span class="ds-code">402 Payment Required</span> with an x402 v2 Base Mainnet USDC <span class="ds-code">PAYMENT-REQUIRED</span> header.</li>
+          <li><strong>Commercial API Key (<span class="ds-code">$49/mo</span>):</strong> Bypass hourly quotas and x402 challenges with standard card billing via <span class="ds-code">X-DriveSki-Api-Key</span>. Instant zero-account checkout at <a href="pro.html" class="ds-link">drive.ski/pro.html</a>.</li>
         </ul>
       </section>
 

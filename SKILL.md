@@ -43,3 +43,9 @@ All 5 tools return 100% `snake_case` `structuredContent` matching their declared
 3. **Respect `verdict: "WINDOW_PASSED"`:** When today's ski-day window has passed, answer from tomorrow instead of recommending past departure hours.
 4. **Respect `has_evening_town: false`:** Day-only ski areas (`eldora`, `abasin`, `loveland`) close lifts at 4:00 PM with no evening village; never suggest waiting until evening for dinner there.
 5. **Always include safety verification and `short_url`:** Remind drivers to verify live road closures and traction laws before departing, and include the returned `short_url` (with anonymous 6-char geohash, never a street address).
+
+## 4. Rate Limits, x402 & Commercial API Keys
+
+* **Free Public Tier:** 60 metered calls/hour per caller on `/api/v1/*` and `POST /mcp` (`tools/call`, `resources/read`); discovery is always free.
+* **x402 v2 Micropayments (`$0.01/call`):** Calls above 60/hour return `HTTP 402 Payment Required` (`PAYMENT-REQUIRED` header, Base Mainnet USDC `eip155:8453`).
+* **Commercial API Key (`$49/mo`):** Zero-account key bypassing quotas via `X-DriveSki-Api-Key`: https://drive.ski/pro.html
