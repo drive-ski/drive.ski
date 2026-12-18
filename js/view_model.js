@@ -30,13 +30,16 @@ import {
   buildHeroJourney,
   computeAsymmetricUncertaintyBands,
   computeGoldenWindows,
+  computeWbRemainingSlopeH,
   ebCost,
   formatDecimalClock,
   formatDurationHuman,
   formatHeroBounds,
   formatHourParts,
   formatWindowRangeLabel,
+  interpTurnoverRelOcc,
   isVolatileRange,
+  minWbClosingLapsSlopeH,
   normalizeWindHoldRisk,
   parseLiftClockHour,
   resolveDefaultActiveHour,
@@ -60,13 +63,16 @@ export {
   buildHeroJourney,
   computeAsymmetricUncertaintyBands,
   computeGoldenWindows,
+  computeWbRemainingSlopeH,
   ebCost,
   formatDecimalClock,
   formatDurationHuman,
   formatHeroBounds,
   formatHourParts,
   formatWindowRangeLabel,
+  interpTurnoverRelOcc,
   isVolatileRange,
+  minWbClosingLapsSlopeH,
   normalizeWindHoldRisk,
   parseLiftClockHour,
   resolveDefaultActiveHour,
@@ -541,6 +547,10 @@ export function solveAdaptiveRouteDay(routeDay, dir, feederMap, resortMeta, loca
     hourly,
     closedPortals: resortMeta.closed_portals || null,
   });
+  const minDepartHrToday = isToday
+    ? resolveMinDepartHour(localTime, { date: routeDay.date, horizonDays: 0 })
+    : null;
+  const isWkndDay = String(routeDay.day_kind || '').trim().toLowerCase() === 'weekend' || Boolean(routeDay.is_holiday);
   const { best, pastWindow, options } = selectSkiDayWindow(hourly, {
     dir,
     liftOpen: liftTiming.liftOpen,
@@ -550,6 +560,9 @@ export function solveAdaptiveRouteDay(routeDay, dir, feederMap, resortMeta, loca
     parkToLiftMin: liftTiming.parkToLiftMin,
     demandTier: liftTiming.demandTier,
     opsContext: resortMeta.ops_context || null,
+    accessProfile: resortMeta.access_profile || null,
+    isWeekend: isWkndDay,
+    minDepartHr: minDepartHrToday,
   });
 
   const nowHour = isToday ? resolveTodayNowHour(routeDay, hourly, localTime) : null;
@@ -848,6 +861,7 @@ export function buildTripViewModel({ resortFeed, feeders = null, geohash = null,
     closedPortals: resortFeed.resort.closed_portals || null,
   });
   const minDepartHr = resolveMinDepartHour(resortFeed.local_time || '', dayMeta);
+  const isWkndMeta = String(dayMeta?.dayKind || '').trim().toLowerCase() === 'weekend' || Boolean(dayMeta?.isHoliday);
   const goldenWindows = solved.pastWindow
     ? []
     : computeGoldenWindows(hourly, {
@@ -860,6 +874,9 @@ export function buildTripViewModel({ resortFeed, feeders = null, geohash = null,
         demandTier: liftTiming.demandTier,
         lotCutoffLocal: liftTiming.lotCutoffLocal,
         opsContext: resortFeed.resort.ops_context || null,
+        accessProfile: resortFeed.resort.access_profile || null,
+        isWeekend: isWkndMeta,
+        vmsParkingAlert: resortFeed.resort.ops_context?.vms_parking_alert || null,
         minDepartHr,
       });
 

@@ -6,11 +6,29 @@
  */
 
 import { isToMountain } from './region.js';
+import {
+  GOLDEN_DEFAULT_PARK_TO_LIFT_MIN,
+  GOLDEN_MIN_PARK_TO_LIFT_MIN,
+  buildHeroJourney,
+  formatCompactDurationMin,
+  interpTurnoverRelOcc,
+  normalizeWindHoldRisk,
+  parseLiftClockHour,
+  resolveLotForArrival,
+  resolveOpsCueForDate,
+} from './parking_ops.js';
 
-export const GOLDEN_DEFAULT_PARK_TO_LIFT_MIN = 30;
+export {
+  GOLDEN_DEFAULT_PARK_TO_LIFT_MIN,
+  buildHeroJourney,
+  interpTurnoverRelOcc,
+  normalizeWindHoldRisk,
+  parseLiftClockHour,
+  resolveLotForArrival,
+  resolveOpsCueForDate,
+};
 
 const GOLDEN_STEP_H = 0.25;
-const GOLDEN_MIN_PARK_TO_LIFT_MIN = 5;
 const GOLDEN_DAY_AREA_PARK_TO_LIFT_MIN = 18;
 const GOLDEN_DAY_AREA_WKND_PARK_TO_LIFT_MIN = 25;
 const GOLDEN_DEST_WKND_PARK_TO_LIFT_MIN = 38;
@@ -24,6 +42,8 @@ const GOLDEN_WB_POST_MAX_DELAY_MIN = 12;
 const GOLDEN_WB_POST_RELIEF_MIN = 8;
 const GOLDEN_WB_POST_MAX_SPAN_H = 1.0;
 const GOLDEN_MIN_WB_SLOPE_H = 2.75;
+const GOLDEN_MIN_AFTERNOON_LAPS_H = 1.5;
+const GOLDEN_QUIET_AFTERNOON_MIN_DEPART_H = 10.5;
 const GOLDEN_SEVERE_DELAY_MIN = 33;
 const GOLDEN_MAX_UP_BOUND_MIN = 45;
 const GOLDEN_WB_RUSH_PEAK_MIN = 15;
@@ -33,6 +53,17 @@ const GOLDEN_EB_MIN_SAVINGS_MIN = 15;
 const GOLDEN_EB_MAX_WINDOW_DELAY_MIN = 18;
 const GOLDEN_MIN_SPLIT_GAP_H = 0.75;
 
+export function minWbClosingLapsSlopeH(durationS) {
+  const driveH = Number.isFinite(durationS) && durationS > 0 ? durationS / 3600 : 0;
+  return Math.max(GOLDEN_MIN_AFTERNOON_LAPS_H, driveH);
+}
+
+export function computeWbRemainingSlopeH(departHr, durationS, closeHr, accessMin = GOLDEN_DEFAULT_PARK_TO_LIFT_MIN) {
+  if (!Number.isFinite(departHr) || !Number.isFinite(durationS) || !Number.isFinite(closeHr)) return 0;
+  const p2lH = Math.max(0, Number(accessMin) || 0) / 60;
+  return Math.max(0, closeHr - (departHr + durationS / 3600 + p2lH));
+}
+
 export function formatDecimalClock(hourFloat) {
   if (!Number.isFinite(hourFloat)) return null;
   const totalMin = ((Math.round(hourFloat * 60) % 1440) + 1440) % 1440;
@@ -41,13 +72,6 @@ export function formatDecimalClock(hourFloat) {
   const ampm = h24 >= 12 ? 'PM' : 'AM';
   const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
   return `${h12}:${String(min).padStart(2, '0')} ${ampm}`;
-}
-
-export function parseLiftClockHour(clockStr, fallback) {
-  if (typeof clockStr !== 'string') return fallback;
-  const parts = clockStr.split(':').map(Number);
-  if (parts.length < 2 || !Number.isFinite(parts[0]) || !Number.isFinite(parts[1])) return fallback;
-  return parts[0] + parts[1] / 60;
 }
 
 export function resolveUpBoundMin(pt, baseS) {
@@ -306,6 +330,9 @@ export function computeGoldenWindows(
     demandTier = 'quiet_weekday',
     lotCutoffLocal = null,
     opsContext = null,
+    accessProfile = null,
+    isWeekend = false,
+    vmsParkingAlert = null,
     minDepartHr = null,
   } = {},
 ) {
@@ -344,20 +371,41 @@ export function computeGoldenWindows(
     closedHrs.some((ch) => ch < openHrs[openHrs.length - 1] && ch <= 10);
 
   if (isToMountain(dir)) {
+    const effVmsAlert = vmsParkingAlert || opsContext?.vms_parking_alert || null;
     const enrich = (arr) =>
       arr
         .map((s) => {
           const arrLotH = s.t + s.durationS / 3600;
-          const lot = opsContext
-            ? resolveLotForArrival(opsContext, arrLotH, { demandTier, fallbackAccessMin: p2lMin })
+          const lot = (opsContext || accessProfile)
+            ? resolveLotForArrival(opsContext, arrLotH, {
+                demandTier,
+                fallbackAccessMin: p2lMin,
+                accessProfile,
+                isWeekend,
+                vmsParkingAlert: effVmsAlert,
+              })
             : null;
           const effP2lH = (lot ? lot.effectiveAccessMin : p2lMin) / 60;
           const atLiftH = arrLotH + effP2lH;
           const onSnowH = Math.max(openHr, atLiftH);
           const slopeH = Math.max(0, closeHr - onSnowH);
-          return { ...s, arrLotH, atLiftH, slopeH };
+          const minClosingSlopeH = minWbClosingLapsSlopeH(s.durationS);
+          const turnoverActive = Boolean(lot?.turnoverActive);
+          return {
+            ...s,
+            arrLotH,
+            atLiftH,
+            slopeH,
+            minClosingSlopeH,
+            turnoverActive,
+            effAccessMin: lot ? lot.effectiveAccessMin : p2lMin,
+          };
         })
-        .filter((s) => s.slopeH >= GOLDEN_MIN_WB_SLOPE_H && s.delayMin < GOLDEN_SEVERE_DELAY_MIN);
+        .filter(
+          (s) =>
+            s.delayMin < GOLDEN_SEVERE_DELAY_MIN &&
+            (s.slopeH >= GOLDEN_MIN_WB_SLOPE_H || (s.turnoverActive && s.slopeH >= s.minClosingSlopeH - 1e-6)),
+        );
 
     const viable = enrich(samples);
     if (viable.length === 0) return [];
@@ -370,7 +418,11 @@ export function computeGoldenWindows(
     // 1. Primary Morning First-Chair Window (hard ceiling: atLift <= liftOpen AND arrLot <= targetLotH)
     const selectMorningPool = (pool) => {
       const belowCeil = pool.filter(
-        (s) => s.arrLotH <= targetLotH + 1e-6 && s.atLiftH <= openHr + 1e-6 && s.delayMin < GOLDEN_WB_MAX_WINDOW_DELAY_MIN,
+        (s) =>
+          s.slopeH >= GOLDEN_MIN_WB_SLOPE_H &&
+          s.arrLotH <= targetLotH + 1e-6 &&
+          s.atLiftH <= openHr + 1e-6 &&
+          s.delayMin < GOLDEN_WB_MAX_WINDOW_DELAY_MIN,
       );
       if (belowCeil.length === 0) return [];
       const latestDepartH = belowCeil[belowCeil.length - 1].t;
@@ -410,19 +462,33 @@ export function computeGoldenWindows(
       earlyBand.startHr <= minDepartHr + 1e-6,
     );
 
-    // 2. Secondary Post-Rush / Post-Accident / Post-Closure Afternoon-Ski Window
+    // 2. Secondary Post-Rush / Post-Closure OR Afternoon-Laps Parking-Turnover Window
     let lateBand = null;
+    let lateSubkind = null;
     const morningDisrupted =
       hasRushHump ||
       hasClosureGap ||
       hasEarlyClosure ||
       (earlyBand === null && peakDelay >= GOLDEN_WB_RUSH_PEAK_MIN && delaySwing >= GOLDEN_WB_RUSH_SWING_MIN);
+    const hasTurnoverModel = Boolean(opsContext?.parking_turnover || accessProfile?.parking_turnover);
+    const busyMorningParking = demandTier !== 'quiet_weekday' && Number.isFinite(lotCutoffH);
+    const middayQuietAfternoon =
+      Number.isFinite(minDepartHr) &&
+      minDepartHr >= GOLDEN_QUIET_AFTERNOON_MIN_DEPART_H - 1e-6 &&
+      earlyBand === null;
 
     if (morningDisrupted) {
       const closedBeforeNoon = closedHrs.filter((ch) => ch <= 11);
       const lastClosedBeforeOpen = closedBeforeNoon.length > 0 ? Math.max(...closedBeforeNoon) : -Infinity;
       const postPool = viable.filter((s) => {
         if (earlyBand && s.t < earlyBand.endHr + GOLDEN_MIN_SPLIT_GAP_H - 1e-6) return false;
+        // On busy mornings with a known turnover model, never call mid-morning overflow spillover a golden window
+        if (busyMorningParking && hasTurnoverModel && !s.turnoverActive && s.arrLotH > targetLotH + 1e-6) {
+          return false;
+        }
+        if (s.slopeH < GOLDEN_MIN_WB_SLOPE_H - 1e-6 && !(s.turnoverActive && s.slopeH >= s.minClosingSlopeH - 1e-6)) {
+          return false;
+        }
         if (hasClosureGap || hasEarlyClosure) {
           if (s.t < lastClosedBeforeOpen + 1.0 - 1e-6) return false;
           return s.delayMin <= GOLDEN_WB_POST_MAX_DELAY_MIN;
@@ -442,6 +508,28 @@ export function computeGoldenWindows(
           },
           { maxWidthH: GOLDEN_WB_POST_MAX_SPAN_H, delayTolMin: 4 },
         );
+        if (lateBand?.peakSample?.turnoverActive) lateSubkind = 'afternoon_laps';
+      }
+    }
+
+    if (!lateBand && (busyMorningParking || middayQuietAfternoon)) {
+      const turnoverPool = viable.filter((s) => {
+        if (!s.turnoverActive) return false;
+        if (s.delayMin > GOLDEN_WB_POST_MAX_DELAY_MIN) return false;
+        if (s.slopeH < s.minClosingSlopeH - 1e-6) return false;
+        if (earlyBand && s.t < earlyBand.endHr + GOLDEN_MIN_SPLIT_GAP_H - 1e-6) return false;
+        return true;
+      });
+      if (turnoverPool.length > 0) {
+        lateBand = buildContiguousBand(
+          turnoverPool,
+          (clean, minD) => {
+            const bestDelayPool = clean.filter((s) => s.delayMin <= minD + GOLDEN_WB_PEAK_TIE_DELAY_MIN);
+            return bestDelayPool[0];
+          },
+          { maxWidthH: GOLDEN_WB_POST_MAX_SPAN_H, delayTolMin: 4 },
+        );
+        if (lateBand) lateSubkind = 'afternoon_laps';
       }
     }
 
@@ -459,24 +547,32 @@ export function computeGoldenWindows(
         arrivesLotHr: earlyBand.peakSample.arrLotH,
         atLiftHr: earlyBand.peakSample.atLiftH,
         demandTier,
-        accessMin: Math.round(p2lMin),
+        accessMin: Math.round(earlyBand.peakSample.effAccessMin ?? p2lMin),
         status,
       });
     }
     if (lateBand) {
       const kind = earlyBand ? 'late' : 'golden';
+      const lateClosing = Boolean(
+        Number.isFinite(minDepartHr) &&
+        lateBand.startHr === lateBand.endHr &&
+        lateBand.startHr <= minDepartHr + 1e-6,
+      );
       out.push({
         kind,
+        ...(lateSubkind ? { subkind: lateSubkind } : {}),
         label: 'Golden',
-        windowLabel: formatWindowRangeLabel(lateBand.startHr, lateBand.endHr),
+        windowLabel: formatWindowRangeLabel(lateBand.startHr, lateBand.endHr, { closing: lateClosing }),
         startHr: lateBand.startHr,
         endHr: lateBand.endHr,
         peakHr: lateBand.peakHr,
         arrivesLotHr: lateBand.peakSample.arrLotH,
         atLiftHr: lateBand.peakSample.atLiftH,
+        remainingSlopeH: Number(lateBand.peakSample.slopeH.toFixed(2)),
+        turnoverOpen: Boolean(lateBand.peakSample.turnoverActive),
         demandTier,
-        accessMin: Math.round(p2lMin),
-        status: 'active',
+        accessMin: Math.round(lateBand.peakSample.effAccessMin ?? p2lMin),
+        status: lateClosing ? 'closing' : 'active',
       });
     }
     return out;
@@ -610,6 +706,8 @@ export function resolveGoldenWindowStatus(vm) {
         demandTier: vm.resort?.demandTier,
         lotCutoffLocal: vm.resort?.lotCutoffLocal,
         opsContext: vm.resort?.opsContext || null,
+        accessProfile: vm.resort?.accessProfile || null,
+        isWeekend: vm.date?.dayKind === 'weekend' || Boolean(vm.date?.isHoliday),
         minDepartHr: null,
       },
     );
@@ -635,8 +733,17 @@ export function buildGoldenWindowSummary(vm, optPt = null) {
       const winAccessMin = Number.isFinite(w0.arrivesLotHr) && Number.isFinite(w0.atLiftHr)
         ? Math.max(0, Math.round((w0.atLiftHr - w0.arrivesLotHr) * 60))
         : accessMin;
+      if (w0.subkind === 'afternoon_laps') {
+        const remMin = Number.isFinite(w0.remainingSlopeH) ? Math.max(0, Math.round(w0.remainingSlopeH * 60)) : null;
+        const remTxt = remMin !== null ? formatCompactDurationMin(remMin) : '';
+        const tail = lotTxt && liftTxt
+          ? `: parked ~${lotTxt} (+${winAccessMin}m to lift -> ~${liftTxt}${remTxt && closeClock ? `, ~${remTxt} before ${closeClock} close` : ''}${w0.turnoverOpen ? ', close lots open' : ''})`
+          : '';
+        return `${status === 'closing' ? 'Afternoon laps closing' : 'Afternoon laps golden'} ${spanText}${tail}.`;
+      }
+      const hasAfternoonSecond = wins.length > 1 && wins[1]?.subkind === 'afternoon_laps';
       const tail = lotTxt && liftTxt
-        ? `: parked ~${lotTxt} (+${winAccessMin}m to lift -> ~${liftTxt}${openClock ? `, first chair ${openClock}` : ''})`
+        ? `: parked ~${lotTxt} (+${winAccessMin}m to lift -> ~${liftTxt}${openClock ? `, first chair ${openClock}` : ''}${hasAfternoonSecond ? '; afternoon laps reopen after midday turnover' : ''})`
         : '';
       return wins.length > 1
         ? `Golden windows ${spanText}${tail}.`
@@ -656,236 +763,4 @@ export function buildGoldenWindowSummary(vm, optPt = null) {
     return `Today's golden window has passed.`;
   }
   return 'No golden window today due to heavy corridor delays or volatility.';
-}
-
-function formatClockCompactNoAmPm(hr) {
-  if (!Number.isFinite(hr)) return '--:--';
-  const totalMin = ((Math.round(hr * 60) % 1440) + 1440) % 1440;
-  const h24 = Math.floor(totalMin / 60);
-  const min = totalMin % 60;
-  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
-  return `${h12}:${String(min).padStart(2, '0')}`;
-}
-
-function resolveShortAccessLabel(note, transitMode = null) {
-  const m = String(transitMode || '').toLowerCase();
-  if (m.includes('gondola')) return 'park/gondola';
-  if (m.includes('shuttle') || m.includes('bus')) return 'lot/shuttle';
-  const s = String(note || '').toLowerCase();
-  if (s.includes('breckconnect') || s.includes('gondola')) return 'park/gondola';
-  if (s.includes('cabriolet')) return 'lot/Cabriolet';
-  if (s.includes('shuttle')) return 'lot/shuttle';
-  if (s.includes('garage')) return 'garage/walk';
-  if (s.includes('stair')) return 'boot/stairs';
-  return 'boot/walk';
-}
-
-const MS_TO_MPH = 2.23693629;
-const M_TO_INCHES = 39.3700787;
-const VALID_WIND_HOLD_RISKS = new Set(['NONE', 'ELEVATED', 'HIGH']);
-
-/**
- * Clamp external wind-hold risk strings strictly to the MCP/UI schema enum.
- */
-export function normalizeWindHoldRisk(val) {
-  const norm = String(val || 'NONE').trim().toUpperCase();
-  return VALID_WIND_HOLD_RISKS.has(norm) ? norm : 'NONE';
-}
-
-function parseOptionalStageMin(stage) {
-  if (!stage || stage.access_min === null || stage.access_min === undefined || stage.access_min === '') return null;
-  const n = Number(stage.access_min);
-  return Number.isFinite(n) ? Math.max(GOLDEN_MIN_PARK_TO_LIFT_MIN, Math.round(n)) : null;
-}
-
-/**
- * Resolve active lot stage for a given arrival hour (`arrLotHr`) using certified
- * geometry-grounded `ops_context.lot_cascade`. Single source of truth for effective
- * walk/shuttle minutes across Hero, Why callout, Mountain & Parking card, and MCP.
- */
-export function resolveLotForArrival(opsContext, arrLotHr, { demandTier = 'quiet_weekday', fallbackAccessMin = null } = {}) {
-  const stages = Array.isArray(opsContext?.lot_cascade) ? opsContext.lot_cascade : [];
-  if (stages.length === 0) return null;
-  const primary = stages[0];
-  const overflow = stages.length > 1 ? stages[1] : null;
-  const baseMin = Math.max(
-    GOLDEN_MIN_PARK_TO_LIFT_MIN,
-    Number.isFinite(Number(fallbackAccessMin)) && fallbackAccessMin !== null
-      ? Math.round(Number(fallbackAccessMin))
-      : GOLDEN_DEFAULT_PARK_TO_LIFT_MIN,
-  );
-  const cutoffStr = primary?.typical_cutoff || null;
-  const cutoffHr = cutoffStr ? parseLiftClockHour(cutoffStr, null) : null;
-  const busy = demandTier !== 'quiet_weekday';
-  const shifted = Boolean(
-    busy && overflow && Number.isFinite(cutoffHr) && Number.isFinite(arrLotHr) && arrLotHr > cutoffHr + 1e-6,
-  );
-  const chosen = shifted ? overflow : primary;
-  const overflowRaw = parseOptionalStageMin(overflow);
-  const primaryDisplayMin = baseMin;
-  const overflowDisplayMin = overflow ? (overflowRaw !== null ? Math.max(baseMin, overflowRaw) : baseMin) : null;
-  const effectiveAccessMin = shifted && overflowDisplayMin !== null ? overflowDisplayMin : primaryDisplayMin;
-  const deltaMin = shifted && overflowDisplayMin !== null ? Math.max(0, overflowDisplayMin - primaryDisplayMin) : 0;
-  return {
-    stage: Number(chosen?.stage) || (shifted ? 2 : 1),
-    lotName: String(chosen?.lot_name || ''),
-    portalId: String(chosen?.portal_id || 'main_base'),
-    transitMode: String(chosen?.transit_mode || 'walk'),
-    feeTier: String(chosen?.fee_tier || 'free'),
-    accessMin: effectiveAccessMin,
-    effectiveAccessMin,
-    primaryDisplayMin,
-    overflowDisplayMin,
-    shifted,
-    deltaMin,
-    cutoffLocal: cutoffStr,
-    primaryLotName: String(primary?.lot_name || ''),
-  };
-}
-
-function buildTerseVmsCue(vmsAlert) {
-  const clean = String(vmsAlert || '').replace(/\s+/g, ' ').trim();
-  if (!clean) return null;
-  if (/\bfull\b/i.test(clean)) return 'Highway sign: lot full';
-  const clipped = clean.length <= 32 ? clean : `${clean.slice(0, 31).trimEnd()}…`;
-  return `Highway sign: ${clipped}`;
-}
-
-/**
- * Resolve ultra-terse (3-7 word), physically verified hero cue and structured
- * mountain-ops facts for a target ISO date. Zero unproven inference.
- */
-export function resolveOpsCueForDate(opsContext, dateIso, { isToday = false, activeLot = null } = {}) {
-  if (!opsContext || typeof opsContext !== 'object') {
-    return { cue: null, events: [], windRisk: 'NONE', maxGustMph: null, snowCheck: null, vmsAlert: null };
-  }
-  const allEvents = Array.isArray(opsContext.daily_events) ? opsContext.daily_events : [];
-  const events = dateIso
-    ? allEvents.filter((e) => e && e.title && (!e.start_date || e.start_date <= dateIso) && (!e.end_date || dateIso <= e.end_date))
-    : [];
-
-  const windObj = opsContext.wind_hold || {};
-  const windRisk = isToday ? normalizeWindHoldRisk(windObj.expected_risk) : 'NONE';
-  const maxGustMs = Number(windObj.max_gust_ms);
-  const maxGustMph = isToday && Number.isFinite(maxGustMs) && maxGustMs > 0 ? Math.round(maxGustMs * MS_TO_MPH) : null;
-
-  const rawSnow = opsContext.snow_check || null;
-  const snowStatus = isToday ? String(rawSnow?.status || 'UNCONFIRMED').toUpperCase() : 'UNCONFIRMED';
-  const confirmedM = Number(rawSnow?.confirmed_morning_snow_m);
-  const forecastM = Number(rawSnow?.forecast_snow_24h_m);
-  const confirmedIn = isToday && Number.isFinite(confirmedM) ? Math.round(confirmedM * M_TO_INCHES) : null;
-  const forecastIn = isToday && Number.isFinite(forecastM) ? Math.round(forecastM * M_TO_INCHES) : null;
-  const snowCheck = isToday && rawSnow
-    ? { status: snowStatus, confirmedIn, forecastIn, source: rawSnow.source || null }
-    : null;
-
-  const vmsAlert = isToday && opsContext.vms_parking_alert ? String(opsContext.vms_parking_alert).trim() : null;
-
-  let cue = null;
-  if (vmsAlert) {
-    const vmsTxt = buildTerseVmsCue(vmsAlert);
-    if (vmsTxt) cue = { text: vmsTxt, tone: 'warn', kind: 'vms' };
-  } else if (windRisk === 'HIGH') {
-    cue = {
-      text: maxGustMph ? `Wind hold risk · ${maxGustMph} mph gusts` : 'Wind hold risk today',
-      tone: 'warn',
-      kind: 'wind',
-    };
-  } else if (events.length > 0) {
-    const primaryEv = events[0];
-    const cleanTitle = String(primaryEv.title).trim();
-    cue = { text: `Event: ${cleanTitle}`, tone: 'neutral', kind: 'event' };
-  } else if (snowStatus === 'CONFIRMED_POWDER' && confirmedIn !== null) {
-    cue = { text: `Confirmed ${confirmedIn}" snow`, tone: 'ok', kind: 'snow' };
-  } else if (snowStatus === 'UNDERPERFORMED' && confirmedIn !== null && forecastIn !== null) {
-    cue = { text: `${confirmedIn}" fell vs ${forecastIn}" forecast`, tone: 'warn', kind: 'snow' };
-  } else if (windRisk === 'ELEVATED' && maxGustMph) {
-    cue = { text: `Gusty ridges · ${maxGustMph} mph`, tone: 'warn', kind: 'wind' };
-  } else if (activeLot?.shifted && activeLot.lotName) {
-    const deltaTxt = activeLot.deltaMin > 0 ? ` (+${activeLot.deltaMin}m)` : '';
-    cue = { text: `Later lot: ${activeLot.lotName}${deltaTxt}`, tone: 'neutral', kind: 'lot' };
-  }
-
-  return { cue, events, windRisk, maxGustMph, snowCheck, vmsAlert };
-}
-
-/**
- * Build the B3 Three-Beat Journey Chain for the hero card:
- *   WB: Lot 7:54 -> +25m boot/walk -> Lift 8:19 (8:30)
- *   EB: Last chair 4:00 -> +15m to car -> Home 5:52
- */
-export function buildHeroJourney(vm, pt) {
-  if (!vm || !pt || pt.past || pt.closed || !Number.isFinite(pt.durationS)) return null;
-  const goingUp = isToMountain(vm.dir);
-  if (goingUp) {
-    const lotHr = pt.hour + pt.durationS / 3600;
-    const baseAccessMin = Math.max(
-      GOLDEN_MIN_PARK_TO_LIFT_MIN,
-      Number(vm.resort?.parkToLiftMin) || GOLDEN_DEFAULT_PARK_TO_LIFT_MIN,
-    );
-    const activeLot = resolveLotForArrival(vm.resort?.opsContext, lotHr, {
-      demandTier: vm.resort?.demandTier || 'quiet_weekday',
-      fallbackAccessMin: baseAccessMin,
-    });
-    const accessMin = activeLot ? activeLot.effectiveAccessMin : baseAccessMin;
-    const liftHr = lotHr + accessMin / 60;
-    const openHr = vm.resort?.liftOpen ? parseLiftClockHour(vm.resort.liftOpen, null) : null;
-    const lotCutoffHr = vm.resort?.lotCutoffLocal ? parseLiftClockHour(vm.resort.lotCutoffLocal, null) : null;
-    const lateMin = Number.isFinite(openHr) ? Math.round((liftHr - openHr) * 60) : 0;
-    const pastCutoff = Number.isFinite(lotCutoffHr) && lotHr > lotCutoffHr + 1e-6;
-    const tone = lateMin > 0 || pastCutoff ? 'warn' : 'ok';
-    const refText = lateMin > 0 && Number.isFinite(openHr)
-      ? `after ${formatClockCompactNoAmPm(openHr)}`
-      : (pastCutoff && Number.isFinite(lotCutoffHr)
-          ? `lot ~${formatClockCompactNoAmPm(lotCutoffHr)}`
-          : (Number.isFinite(openHr) ? `(${formatClockCompactNoAmPm(openHr)})` : ''));
-    return {
-      step1Label: 'Lot',
-      step1Time: formatClockCompactNoAmPm(lotHr),
-      midText: `+${accessMin}m ${resolveShortAccessLabel(vm.resort?.parkToLiftNote, activeLot?.shifted ? activeLot.transitMode : null)}`,
-      step2Label: 'Lift',
-      step2Time: formatClockCompactNoAmPm(liftHr),
-      refText,
-      tone,
-      activeLot,
-    };
-  }
-  const homeHr = pt.hour + pt.durationS / 3600;
-  const closeHr = vm.resort?.liftClose ? parseLiftClockHour(vm.resort.liftClose, null) : null;
-  const l2cMin = Math.max(
-    GOLDEN_MIN_PARK_TO_LIFT_MIN,
-    Number(vm.resort?.liftToCarMin) || Number(vm.resort?.parkToLiftMin) || 15,
-  );
-  if (!Number.isFinite(closeHr)) {
-    return {
-      step1Label: 'Depart',
-      step1Time: formatClockCompactNoAmPm(pt.hour),
-      midText: `+${l2cMin}m to car`,
-      step2Label: 'Home',
-      step2Time: formatClockCompactNoAmPm(homeHr),
-      refText: '',
-      tone: 'ok',
-    };
-  }
-  if (pt.hour >= closeHr - 0.1) {
-    const waitingAfter = pt.hour > closeHr + l2cMin / 60 + 0.55;
-    return {
-      step1Label: 'Last chair',
-      step1Time: formatClockCompactNoAmPm(closeHr),
-      midText: waitingAfter ? 'after rush' : `+${l2cMin}m to car`,
-      step2Label: 'Home',
-      step2Time: formatClockCompactNoAmPm(homeHr),
-      refText: '',
-      tone: 'ok',
-    };
-  }
-  return {
-    step1Label: 'Off snow',
-    step1Time: formatClockCompactNoAmPm(Math.max(9, pt.hour - l2cMin / 60)),
-    midText: `+${l2cMin}m to car`,
-    step2Label: 'Home',
-    step2Time: formatClockCompactNoAmPm(homeHr),
-    refText: '(early)',
-    tone: 'ok',
-  };
 }

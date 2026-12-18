@@ -405,7 +405,8 @@
               "lot_cutoff_local": { "type": ["string", "null"] },
               "reservation_note": { "type": ["string", "null"] },
               "active_portals": { "type": "array", "items": { "type": "string" } },
-              "projected_lot": { "type": ["string", "null"] }
+              "projected_lot": { "type": ["string", "null"] },
+              "midday_turnover_open": { "type": "boolean" }
             }
           },
           "resort_ops": {

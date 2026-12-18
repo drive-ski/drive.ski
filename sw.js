@@ -1,5 +1,5 @@
 /* drive.ski service worker: network-first HTML/data/analytics, cache-first versioned shell */
-const ASSET_VERSION = '42';
+const ASSET_VERSION = '43';
 const SHELL_CACHE = `drive-ski-shell-v${ASSET_VERSION}`;
 const DATA_CACHE = `drive-ski-data-v${ASSET_VERSION}`;
 const VER_QS = `?v=${ASSET_VERSION}`;
@@ -13,6 +13,7 @@ const SHELL_URLS = [
   `./js/core/golden.js${VER_QS}`,
   `./js/core/live_refresh.js${VER_QS}`,
   `./js/core/observed_actuals.js${VER_QS}`,
+  `./js/core/parking_ops.js${VER_QS}`,
   `./js/core/region.js${VER_QS}`,
   `./js/curve.js${VER_QS}`,
   `./js/geohash.js${VER_QS}`,

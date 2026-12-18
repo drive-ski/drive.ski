@@ -575,3 +575,78 @@ export function bindLiveRefreshLifecycle({
 
   return controller;
 }
+
+const MORNING_VISIT_KEY = 'drive_ski_morning_wb_v1';
+const MORNING_WB_START_HR = 4.0;
+const MORNING_WB_END_HR = 10.5;
+const SMART_RETURN_START_HR = 11.5;
+const SMART_RETURN_END_HR = 17.5;
+
+function parseFeedLocalClock(localTime) {
+  const m = String(localTime || '').match(/^(\d{4}-\d{2}-\d{2})\s+(\d{1,2}):(\d{2})/);
+  return m ? { date: m[1], hour: Number(m[2]), min: Number(m[3]) } : null;
+}
+
+export function recordMorningWbVisit(vm, { isGoingUp, fallbackResort = '' } = {}) {
+  if (!vm || vm.date?.key !== 'today' || !isGoingUp) return;
+  const clk = parseFeedLocalClock(vm.localTime);
+  if (!clk || clk.date !== vm.date.date) return;
+  const hrFloat = clk.hour + clk.min / 60;
+  if (hrFloat < MORNING_WB_START_HR || hrFloat > MORNING_WB_END_HR) return;
+  try {
+    localStorage.setItem(MORNING_VISIT_KEY, JSON.stringify({ date: clk.date, resort: vm.resort?.slug || fallbackResort }));
+  } catch { /* private mode */ }
+}
+
+export function shouldSmartFlipToReturn({ localTime, canBuildReturnVm }) {
+  const clk = parseFeedLocalClock(localTime);
+  if (!clk) return false;
+  const hrFloat = clk.hour + clk.min / 60;
+  if (hrFloat < SMART_RETURN_START_HR || hrFloat > SMART_RETURN_END_HR) return false;
+  let morningRec = null;
+  try {
+    const raw = localStorage.getItem(MORNING_VISIT_KEY);
+    morningRec = raw ? JSON.parse(raw) : null;
+  } catch { return false; }
+  if (!morningRec || morningRec.date !== clk.date) return false;
+  return Boolean(typeof canBuildReturnVm === 'function' && canBuildReturnVm(clk.date));
+}
+
+export function escHtml(str) {
+  return String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+export function showToastMessage(msg, doc = document) {
+  const el = doc?.getElementById('ds-toast');
+  if (!el) return;
+  el.textContent = msg;
+  el.hidden = false;
+  clearTimeout(el._timer);
+  el._timer = setTimeout(() => { el.hidden = true; }, 2200);
+}
+
+export function hidePopoverById(id, doc = document) {
+  const el = doc?.getElementById(id);
+  if (el && typeof el.hidePopover === 'function') {
+    try { el.hidePopover(); } catch { /* already closed */ }
+  }
+}
+
+export function loadSavedAppState(storageKey) {
+  try {
+    const raw = localStorage.getItem(storageKey);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch { return {}; }
+}
+
+export function saveAppState(storageKey, payload) {
+  try { localStorage.setItem(storageKey, JSON.stringify(payload)); }
+  catch { /* private mode */ }
+}
+
+export async function fetchJsonNoCache(url, { cache = 'no-cache' } = {}) {
+  const res = await fetch(url, { cache });
+  if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
+  return res.json();
+}

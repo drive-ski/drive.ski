@@ -144,6 +144,7 @@ export function solveCompareResortOnDay(
     date: dayObj.date,
     horizonDays: dayObj.horizon_days ?? 0,
   });
+  const isWkndCmp = String(dayObj.day_kind || '').trim().toLowerCase() === 'weekend' || Boolean(dayObj.is_holiday);
   const goldenWindows = solved.pastWindow
     ? []
     : computeGoldenWindows(hourly, {
@@ -155,6 +156,10 @@ export function solveCompareResortOnDay(
         liftToCarMin: liftTiming.liftToCarMin,
         demandTier: liftTiming.demandTier,
         lotCutoffLocal: liftTiming.lotCutoffLocal,
+        opsContext: meta.ops_context || null,
+        accessProfile: meta.access_profile || null,
+        isWeekend: isWkndCmp,
+        vmsParkingAlert: meta.ops_context?.vms_parking_alert || null,
         minDepartHr,
       });
   const goldenWindowStatus = resolveGoldenWindowStatus({
@@ -163,6 +168,7 @@ export function solveCompareResortOnDay(
     pastWindow: Boolean(solved.pastWindow),
     minDepartHr,
     goldenWindows,
+    date: { dayKind: dayObj.day_kind, isHoliday: Boolean(dayObj.is_holiday) },
     resort: {
       liftOpen: liftTiming.liftOpen,
       liftClose: meta.lift_close,
@@ -171,6 +177,8 @@ export function solveCompareResortOnDay(
       liftToCarMin: liftTiming.liftToCarMin,
       demandTier: liftTiming.demandTier,
       lotCutoffLocal: liftTiming.lotCutoffLocal,
+      opsContext: meta.ops_context || null,
+      accessProfile: meta.access_profile || null,
     },
   });
   const optHour = resolveDefaultActiveHour({

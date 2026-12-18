@@ -640,6 +640,7 @@ export function renderWaveCurve({ host, axis, vm, activePt, isScrubbed, onSelect
   const selPt = resolveCurveSelection(pts, activePt);
 
   const goldenWins = Array.isArray(vm?.goldenWindows) ? vm.goldenWindows : [];
+  if (axis.classList) axis.classList.toggle('ds-axis--dense', pts.length >= 9);
 
   axis.innerHTML = pts
     .map((p) => {
@@ -654,7 +655,9 @@ export function renderWaveCurve({ host, axis, vm, activePt, isScrubbed, onSelect
         const fcHuman = p.actualForecastHuman || p.durationHuman;
         detail = `${p.actualHuman} ${tag}, forecast ${fcHuman}`;
       } else if (hitGolden) {
-        const winLabel = hitGolden.kind === 'early' ? 'early golden window' : hitGolden.kind === 'late' ? 'later golden window' : 'golden window';
+        const winLabel = hitGolden.subkind === 'afternoon_laps' && hitGolden.kind === 'golden'
+          ? 'afternoon laps golden window'
+          : (hitGolden.kind === 'early' ? 'early golden window' : hitGolden.kind === 'late' ? 'later golden window' : 'golden window');
         detail = `${detail}, ${winLabel}`;
       }
       return `<button type="button" class="${cls}" data-hour="${p.hour}" aria-pressed="${isOn ? 'true' : 'false'}" aria-label="Leave at ${esc(p.label)} (${esc(detail)})">${esc(p.shortAxis)}</button>`;

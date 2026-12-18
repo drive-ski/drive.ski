@@ -1045,7 +1045,7 @@ test('get_accuracy_receipts enforces summary (<= 5 KB) vs full mode, including a
     { baseUrl: 'https://drive.ski', fetchImpl: realFetch },
   );
   const realDep = assertToolResultContract('get_ski_departure', realDepReply);
-  assert.ok(byteLen(realDep) <= 8192, `Real breck get_ski_departure exceeded 8 KB: ${byteLen(realDep)} B`);
+  assert.ok(byteLen(realDep) <= 10240, `Real breck get_ski_departure exceeded 10 KB: ${byteLen(realDep)} B`);
 });
 
 test('MCP protocol handler returns clean JSON-RPC 2.0 errors, strict parameter validation errors without structuredContent, and resilient input parsing', async () => {
@@ -1725,4 +1725,53 @@ test('submit_feedback uses direct callback when provided and relays via JSON-RPC
   );
   assert.equal(badCatReply.result.isError, true);
   assert.equal(badCatReply.result.structuredContent, undefined);
+});
+
+test('compare_resorts at 1:15 PM mixed midday state: Boulder->Eldora stays live for afternoon laps while Boulder->Vail is pastWindow', async () => {
+  const { solveCompareResortOnDay } = await import('../mcp/compare.mjs');
+  const turnover = {
+    wkdy: { 10: 0.96, 11: 1.0, 12: 0.95, 13: 0.82, 14: 0.59, 15: 0.27, 16: 0.1 },
+    wknd: { 10: 0.94, 11: 0.99, 12: 1.0, 13: 0.94, 14: 0.82, 15: 0.61, 16: 0.39 },
+    peak_hr_wkdy: 11,
+    peak_hr_wknd: 12,
+    reopen_rel_occ: 0.92,
+    clear_rel_occ: 0.80,
+    corral_relief_max_min: 4,
+    boot_floor_min: 8,
+    source: 'cdot_otis',
+  };
+  const dayObj = { date: '2026-12-18', horizon_days: 0, day_kind: 'weekday', is_holiday: false };
+  const mkTuples = (durS) => [5, 6, 7, 8, 9, 10, 11, 12, 13, 14].map((h) => [h, durS, durS - 180, durS + 300, 0, 0, 75, h < 13 ? 1 : 0]);
+  const eldoraRes = solveCompareResortOnDay(
+    'eldora',
+    {
+      slug: 'eldora', name: 'Eldora', lift_open: '09:00', lift_close: '16:00', resort_type: 'day_area',
+      park_to_lift_min: 17, has_evening_town: false, routes: { g_co119_boulder: 'CO-119 Boulder Cyn' },
+      access_profile: { quiet_weekday_min: 17, parking_turnover: turnover },
+    },
+    dayObj,
+    { wb: { g_co119_boulder: mkTuples(1800) } },
+    { g_co119_boulder: { feederS: 300, feederM: 4000 } },
+    '2026-12-18 13:15 MST',
+    { dir: 'wb', arriveByHour: null, confidenceLevel: 'typical' },
+  );
+  const vailRes = solveCompareResortOnDay(
+    'vail',
+    {
+      slug: 'vail', name: 'Vail', lift_open: '09:00', lift_close: '15:30', resort_type: 'destination_town',
+      park_to_lift_min: 30, has_evening_town: true, routes: { g_i70_morrison: 'I-70 Floyd Hill' },
+      access_profile: { quiet_weekday_min: 30, parking_turnover: turnover },
+    },
+    dayObj,
+    { wb: { g_i70_morrison: mkTuples(5700) } },
+    { g_i70_morrison: { feederS: 1200, feederM: 24000 } },
+    '2026-12-18 13:15 MST',
+    { dir: 'wb', arriveByHour: null, confidenceLevel: 'typical' },
+  );
+  assert.equal(eldoraRes.pastWindow, false, 'Boulder->Eldora at 1:15 PM (35m drive) must remain live for afternoon laps');
+  assert.equal(eldoraRes.goldenWindows.length, 1);
+  assert.equal(eldoraRes.goldenWindows[0].subkind, 'afternoon_laps');
+  assert.ok(eldoraRes.optHour >= 13.25);
+  assert.equal(vailRes.pastWindow, true, 'Boulder->Vail at 1:15 PM (1h55m drive, 3:30 PM close) must be pastWindow');
+  assert.equal(vailRes.optHour, null);
 });

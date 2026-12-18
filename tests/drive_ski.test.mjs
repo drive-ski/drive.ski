@@ -44,12 +44,15 @@ import {
   resolveEffectiveLiftTiming,
   resolveFeedFreshness,
   resolveHourAlert,
+  resolveLotForArrival,
   resolveMinDepartHour,
+  resolveOpsCueForDate,
   resolveOriginZone,
   resolvePointAtHour,
   shortRouteLabel,
 } from '../js/view_model.js';
 import { looksLikeStreetQuery, searchLocalPlaces } from '../js/places_search.js';
+import { selectSkiDayWindow } from '../js/uncertainty.js';
 import {
   buildAttributionLines,
   buildCorridorSegments,
@@ -3467,4 +3470,198 @@ test('resort ops_context: lot cascade shifts past cutoff, terse events/wind/snow
   assert.equal(vmsNonFull.windRisk, 'NONE');
   assert.equal(vmsNonFull.cue.text, 'Highway sign: LOVELAND PASS CLOSED');
   assert.doesNotMatch(vmsNonFull.cue.text, /lot full/i);
+});
+
+test('midday zero-past-time invariant, Eldora 2pm closing laps, inverted-U parking turnover, and afternoon laps golden window', () => {
+  const turnoverProfile = {
+    wkdy: { 10: 0.96, 11: 1.0, 12: 0.95, 13: 0.82, 14: 0.59, 15: 0.27, 16: 0.1 },
+    wknd: { 10: 0.94, 11: 0.99, 12: 1.0, 13: 0.94, 14: 0.82, 15: 0.61, 16: 0.39 },
+    peak_hr_wkdy: 11,
+    peak_hr_wknd: 12,
+    reopen_rel_occ: 0.92,
+    clear_rel_occ: 0.80,
+    corral_relief_max_min: 4,
+    boot_floor_min: 8,
+    source: 'cdot_otis',
+  };
+  const eldoraAccessProfile = {
+    quiet_weekday_min: 17,
+    normal_weekend_min: 25,
+    high_demand_min: 28,
+    lot_cutoff_weekend_local: '08:15',
+    lot_cutoff_peak_local: '07:50',
+    parking_turnover: turnoverProfile,
+  };
+  const eldoraOps = {
+    lot_cascade: [
+      { stage: 1, lot_name: 'Elk / Moose Central', portal_id: 'alpenglow_base', transit_mode: 'walk', fee_tier: 'hov_preferred', access_min: 17, walk_m: 220, typical_cutoff: '08:15' },
+      { stage: 2, lot_name: 'Fox / North SOV', portal_id: 'alpenglow_base', transit_mode: 'walk', fee_tier: 'paid_sov', access_min: 28, walk_m: 540 },
+    ],
+    parking_turnover: turnoverProfile,
+    vms_parking_alert: null,
+  };
+  const mkSlot = (h, durMin, delayMin = 0, extra = {}) => ({
+    hour: h,
+    label: `${h % 12 || 12}:00 ${h >= 12 ? 'PM' : 'AM'}`,
+    shortAxis: `${h % 12 || 12}${h >= 12 ? 'p' : 'a'}`,
+    durationS: durMin * 60,
+    curveForecastS: durMin * 60,
+    durationHuman: formatDurationHuman(durMin * 60),
+    delayMin,
+    loS: Math.max(1200, (durMin - 3) * 60),
+    hiS: (durMin + 6) * 60,
+    upBoundMin: 6,
+    dnBoundMin: 3,
+    route: 'CO-119',
+    routeShort: 'CO-119',
+    past: false,
+    closed: false,
+    status: delayMin >= 33 ? 'CONGESTED' : delayMin >= 15 ? 'SLOW' : 'OPEN',
+    ...extra,
+  });
+
+  // 1. Legacy 5..11 WB at 11:30 AM: NEVER returns past 11:00 AM
+  const legacyWb = [5, 6, 7, 8, 9, 10, 11].map((h) => mkSlot(h, 85, 0, { past: h < 11 }));
+  const legacySolved = selectSkiDayWindow(legacyWb, {
+    dir: 'wb', liftOpen: '09:00', liftClose: '16:00', hasEveningTown: true, isToday: true,
+    parkToLiftMin: 24, minDepartHr: 11.5,
+  });
+  assert.equal(legacySolved.pastWindow, true);
+  assert.equal(legacySolved.best, null);
+  assert.equal(
+    resolveDefaultActiveHour({ hourly: legacyWb, bestHour: 11, pastWindow: false, goldenWindows: [], minDepartHr: 11.5 }),
+    null,
+  );
+
+  // 2. Extended 5..14 WB: Boulder -> Eldora (35m drive) at 1:15 PM stays LIVE (~2h closing laps), 1:45 PM rolls to pastWindow
+  const eldoraWbToday = [5, 6, 7, 8, 9, 10, 11, 12, 13, 14].map((h) => mkSlot(h, 35, 0, { past: h < 13 }));
+  const eld115 = selectSkiDayWindow(eldoraWbToday, {
+    dir: 'wb', liftOpen: '09:00', liftClose: '16:00', hasEveningTown: false, isToday: true,
+    parkToLiftMin: 17, accessProfile: eldoraAccessProfile, opsContext: eldoraOps, isWeekend: false, minDepartHr: 13.25,
+  });
+  assert.equal(eld115.pastWindow, false);
+  const eld115Wins = computeGoldenWindows(eldoraWbToday, {
+    dir: 'wb', liftOpen: '09:00', liftClose: '16:00', hasEveningTown: false, parkToLiftMin: 17,
+    demandTier: 'quiet_weekday', accessProfile: eldoraAccessProfile, opsContext: eldoraOps, isWeekend: false, minDepartHr: 13.25,
+  });
+  assert.equal(eld115Wins.length, 1);
+  assert.equal(eld115Wins[0].subkind, 'afternoon_laps');
+  assert.equal(eld115Wins[0].turnoverOpen, true);
+  assert.ok(eld115Wins[0].peakHr >= 13.25, `Afternoon laps peak must never fall before minDepartHr 13.25, got ${eld115Wins[0].peakHr}`);
+
+  const eld145 = selectSkiDayWindow(eldoraWbToday, {
+    dir: 'wb', liftOpen: '09:00', liftClose: '16:00', hasEveningTown: false, isToday: true,
+    parkToLiftMin: 17, accessProfile: eldoraAccessProfile, opsContext: eldoraOps, isWeekend: false, minDepartHr: 13.75,
+  });
+  assert.equal(eld145.pastWindow, true);
+
+  // 3. Final-hour zero-past-time checks: 2:30 PM WB, 5:30 PM EB day-area, 7:30 PM EB town
+  const wb230 = [5, 6, 7, 8, 9, 10, 11, 12, 13, 14].map((h) => mkSlot(h, 35, 0, { past: h < 14 }));
+  assert.equal(
+    selectSkiDayWindow(wb230, { dir: 'wb', liftOpen: '09:00', liftClose: '16:00', hasEveningTown: false, isToday: true, minDepartHr: 14.5 }).pastWindow,
+    true,
+  );
+  const ebDay530 = [12, 13, 14, 15, 16, 17].map((h) => mkSlot(h, 40, 0, { past: h < 17 }));
+  assert.equal(
+    selectSkiDayWindow(ebDay530, { dir: 'eb', liftOpen: '09:00', liftClose: '16:00', hasEveningTown: false, isToday: true, minDepartHr: 17.5 }).pastWindow,
+    true,
+  );
+  const ebTown730 = [12, 13, 14, 15, 16, 17, 18, 19].map((h) => mkSlot(h, 90, 0, { past: h < 19 }));
+  assert.equal(
+    selectSkiDayWindow(ebTown730, { dir: 'eb', liftOpen: '09:00', liftClose: '16:00', hasEveningTown: true, isToday: true, minDepartHr: 19.5 }).pastWindow,
+    true,
+  );
+  // Closed trailing slot edge case: hour 14 open, hour 15 closed, minDepartHr 14.5 with golden window must return null (never 14)
+  const closedTrailingWb = [
+    mkSlot(14, 35, 0, { past: false, closed: false }),
+    mkSlot(15, 35, 0, { past: false, closed: true, status: 'CLOSED' }),
+  ];
+  assert.equal(
+    resolveDefaultActiveHour({
+      hourly: closedTrailingWb,
+      bestHour: 14,
+      pastWindow: false,
+      goldenWindows: [{ kind: 'golden', startHr: 13.5, endHr: 14.0, peakHr: 14.0 }],
+      minDepartHr: 14.5,
+    }),
+    null,
+  );
+
+  // 4. Inverted-U parking turnover: weekend overflow at 10:30 AM unwinds back to Stage 1 with shorter walk by 2:00 PM; live VMS full suppresses it
+  const wkndMorning = resolveLotForArrival(eldoraOps, 10.5, {
+    demandTier: 'normal_weekend', fallbackAccessMin: 25, accessProfile: eldoraAccessProfile, isWeekend: true,
+  });
+  assert.equal(wkndMorning.shifted, true);
+  assert.equal(wkndMorning.turnoverActive, false);
+  assert.equal(wkndMorning.effectiveAccessMin, 28);
+
+  const wkndAfternoon = resolveLotForArrival(eldoraOps, 14.0, {
+    demandTier: 'normal_weekend', fallbackAccessMin: 25, accessProfile: eldoraAccessProfile, isWeekend: true,
+  });
+  assert.equal(wkndAfternoon.shifted, false);
+  assert.equal(wkndAfternoon.turnoverActive, true);
+  assert.ok(wkndAfternoon.effectiveAccessMin <= 15, `Turnover should drop weekend walk from 28m to <=15m, got ${wkndAfternoon.effectiveAccessMin}`);
+  assert.ok(wkndAfternoon.savedVsPeakMin >= 10);
+
+  const wkndVmsFull = resolveLotForArrival(eldoraOps, 14.0, {
+    demandTier: 'normal_weekend', fallbackAccessMin: 25, accessProfile: eldoraAccessProfile, isWeekend: true,
+    vmsParkingAlert: 'ELDORA LOTS FULL - SHELF RD CLOSED',
+  });
+  assert.equal(wkndVmsFull.turnoverActive, false);
+  assert.equal(wkndVmsFull.shifted, true);
+  assert.equal(wkndVmsFull.effectiveAccessMin, 28);
+
+  // 5. Calm-morning zero-regression with turnover present: 7:00 AM emits only morning golden; 7:15 AM emits no premature afternoon golden
+  const eldoraCalmFull = [5, 6, 7, 8, 9, 10, 11, 12, 13, 14].map((h) => mkSlot(h, 35, 0));
+  const calmAmWins = computeGoldenWindows(eldoraCalmFull, {
+    dir: 'wb', liftOpen: '09:00', liftClose: '16:00', hasEveningTown: false, parkToLiftMin: 17,
+    demandTier: 'quiet_weekday', accessProfile: eldoraAccessProfile, opsContext: eldoraOps, isWeekend: false,
+  });
+  assert.equal(calmAmWins.length, 1);
+  assert.equal(calmAmWins[0].kind, 'golden');
+  assert.ok(calmAmWins[0].peakHr <= 8.25);
+
+  const missedFirstChairEarly = computeGoldenWindows(eldoraCalmFull, {
+    dir: 'wb', liftOpen: '09:00', liftClose: '16:00', hasEveningTown: false, parkToLiftMin: 17,
+    demandTier: 'quiet_weekday', accessProfile: eldoraAccessProfile, opsContext: eldoraOps, isWeekend: false, minDepartHr: 8.5,
+  });
+  assert.equal(missedFirstChairEarly.length, 0, 'Must not prematurely emit afternoon laps golden at 8:30 AM on a calm weekday');
+
+  // 6. Busy weekend Eldora surfaces BOTH Morning First-Chair (early) AND Afternoon Laps (late) when traffic is down & parking opens
+  const eldoraWkndCurve = [5, 6, 7, 8, 9, 10, 11, 12, 13, 14].map((h) =>
+    mkSlot(h, h === 7 || h === 8 ? 55 : 35, h === 7 || h === 8 ? 20 : 1),
+  );
+  const wkndDualWins = computeGoldenWindows(eldoraWkndCurve, {
+    dir: 'wb', liftOpen: '08:30', liftClose: '16:00', hasEveningTown: false, parkToLiftMin: 25,
+    demandTier: 'normal_weekend', lotCutoffLocal: '08:15', accessProfile: eldoraAccessProfile, opsContext: eldoraOps, isWeekend: true,
+  });
+  assert.equal(wkndDualWins.length, 2);
+  assert.equal(wkndDualWins[0].kind, 'early');
+  assert.equal(wkndDualWins[1].kind, 'late');
+  assert.equal(wkndDualWins[1].subkind, 'afternoon_laps');
+  assert.equal(wkndDualWins[1].turnoverOpen, true);
+  assert.ok(
+    resolveDefaultActiveHour({ hourly: eldoraWkndCurve, bestHour: 7, pastWindow: false, goldenWindows: wkndDualWins }) < 8.0,
+    'Morning first-chair golden must remain default active hour when still reachable',
+  );
+
+  // 7. Hero journey copy at 1:15 PM shows "~XhYm to close" (neutral/ok), NOT amber "after 9:00"
+  const afternoonJourney = buildHeroJourney(
+    {
+      dir: 'wb',
+      date: { date: '2026-12-18', key: 'today', dayKind: 'weekday', isHoliday: false },
+      resort: {
+        liftOpen: '09:00', liftClose: '16:00', parkToLiftMin: 17, demandTier: 'quiet_weekday',
+        accessProfile: eldoraAccessProfile, opsContext: eldoraOps, parkToLiftNote: 'walk to lift',
+      },
+    },
+    mkSlot(13.25, 35, 0),
+  );
+  assert.equal(afternoonJourney.tone, 'ok');
+  assert.match(afternoonJourney.refText, /to close$/);
+  assert.doesNotMatch(afternoonJourney.refText, /after 9:00/i);
+  assert.equal(afternoonJourney.activeLot.turnoverActive, true);
+  const turnoverCue = resolveOpsCueForDate(null, '2026-12-18', { isToday: true, activeLot: afternoonJourney.activeLot });
+  assert.equal(turnoverCue.cue.kind, 'turnover');
+  assert.equal(turnoverCue.cue.tone, 'ok');
 });

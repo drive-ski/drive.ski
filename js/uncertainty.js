@@ -9,7 +9,10 @@
 import { isToMountain } from './core/region.js';
 import {
   GOLDEN_DEFAULT_PARK_TO_LIFT_MIN,
+  computeWbRemainingSlopeH,
   formatDecimalClock,
+  interpTurnoverRelOcc,
+  minWbClosingLapsSlopeH,
   parseLiftClockHour,
   resolveUpBoundMin,
   resolveDemandTier,
@@ -25,7 +28,10 @@ import {
 } from './core/golden.js';
 
 export {
+  computeWbRemainingSlopeH,
   formatDecimalClock,
+  interpTurnoverRelOcc,
+  minWbClosingLapsSlopeH,
   normalizeWindHoldRisk,
   parseLiftClockHour,
   resolveDemandTier,
@@ -309,7 +315,8 @@ export function resolveDefaultActiveHour(vm) {
     const eligibleOpen = Number.isFinite(minDep)
       ? openUpcoming.filter((h) => h.hour >= minDep - 1e-6)
       : openUpcoming;
-    const baseOpen = eligibleOpen.length > 0 ? eligibleOpen : openUpcoming;
+    if (Number.isFinite(minDep) && eligibleOpen.length === 0) return null;
+    const baseOpen = eligibleOpen;
     const inside = baseOpen.filter((h) => h.hour >= w0.startHr - 1e-6 && h.hour <= w0.endHr + 1e-6);
     const pool = inside.length > 0 ? inside : baseOpen.filter((h) => Math.abs(h.hour - w0.peakHr) <= 0.5);
     if (pool.length > 0) {
@@ -331,6 +338,8 @@ export function resolveDefaultActiveHour(vm) {
     if (canUseQuarter(clampedMin)) return clampedMin;
     const nextOpen = openUpcoming.find((h) => h.hour >= minDep - 1e-6);
     if (nextOpen) return nextOpen.hour;
+    // Zero-past-time invariant: never return a departure clock time behind Now
+    return null;
   }
   return fallbackHr;
 }
@@ -380,6 +389,9 @@ export function selectSkiDayWindow(
     parkToLiftMin = GOLDEN_DEFAULT_PARK_TO_LIFT_MIN,
     demandTier = 'quiet_weekday',
     opsContext = null,
+    accessProfile = null,
+    isWeekend = false,
+    minDepartHr = null,
   },
 ) {
   const openHr = parseLiftClockHour(liftOpen, 8.5);
@@ -389,17 +401,43 @@ export function selectSkiDayWindow(
     Number.isFinite(Number(parkToLiftMin)) ? Number(parkToLiftMin) : GOLDEN_DEFAULT_PARK_TO_LIFT_MIN,
   );
   const p2lH = baseP2lMin / 60;
-  const p2lHFor = (entry) => {
-    if (!opsContext || !Number.isFinite(entry?.durationS)) return p2lH;
-    const arrLotH = entry.hour + entry.durationS / 3600;
-    const lot = resolveLotForArrival(opsContext, arrLotH, { demandTier, fallbackAccessMin: baseP2lMin });
+  const p2lHFor = (entry, depHr = entry?.hour) => {
+    if ((!opsContext && !accessProfile) || !Number.isFinite(entry?.durationS) || !Number.isFinite(depHr)) return p2lH;
+    const arrLotH = depHr + entry.durationS / 3600;
+    const lot = resolveLotForArrival(opsContext, arrLotH, {
+      demandTier,
+      fallbackAccessMin: baseP2lMin,
+      accessProfile,
+      isWeekend,
+      vmsParkingAlert: opsContext?.vms_parking_alert || null,
+    });
     return (lot ? lot.effectiveAccessMin : baseP2lMin) / 60;
   };
   const upcoming = isToday ? hourly.filter((e) => !e.past) : hourly.slice();
+  if (upcoming.length === 0) return { best: null, pastWindow: Boolean(isToday), options: [] };
+
+  // Zero-past-time invariant: when Today's earliest non-past :15 exceeds the last upcoming slot hour, window passed
+  const maxUpcomingHr = Math.max(...upcoming.map((e) => e.hour));
+  if (isToday && Number.isFinite(minDepartHr) && minDepartHr > maxUpcomingHr + 1e-6) {
+    return { best: null, pastWindow: true, options: [] };
+  }
 
   if (isToMountain(dir)) {
-    const viable = upcoming.filter((e) => e.hour + e.durationS / 3600 <= closeHr - 2.0);
-    if (viable.length === 0) return { best: null, pastWindow: isToday, options: [] };
+    const viable = upcoming.filter((e) => {
+      let depHr = e.hour;
+      if (isToday && Number.isFinite(minDepartHr)) {
+        if (depHr < minDepartHr - 1.0 + 1e-6) return false;
+        if (depHr < minDepartHr - 1e-6) {
+          const hasNext = upcoming.some((o) => o.hour === e.hour + 1);
+          if (!hasNext) return false;
+          depHr = minDepartHr;
+        }
+      }
+      const effP2lMin = p2lHFor(e, depHr) * 60;
+      const remainingSlopeH = computeWbRemainingSlopeH(depHr, e.durationS, closeHr, effP2lMin);
+      return remainingSlopeH >= minWbClosingLapsSlopeH(e.durationS) - 1e-6;
+    });
+    if (viable.length === 0) return { best: null, pastWindow: Boolean(isToday), options: [] };
     const openPool = viable.filter((e) => !e.closed);
     const pool = openPool.length > 0 ? openPool : viable;
     const best = pool.reduce((a, b) => {

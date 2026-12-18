@@ -31,9 +31,17 @@ import {
   consumeBootPrefetch,
   createDeferredAnalyticsBridge,
   createTtlFeedCache,
+  escHtml as esc,
+  fetchJsonNoCache as fetchJson,
+  hidePopoverById as hidePopover,
   hydrateBootFeeds,
   isPickerPopoverOpen,
   isPopoverOpen,
+  loadSavedAppState,
+  recordMorningWbVisit,
+  saveAppState,
+  shouldSmartFlipToReturn,
+  showToastMessage as showToast,
   wireDeferredErrorAndLifecycle,
 } from './core/live_refresh.js';
 
@@ -89,6 +97,8 @@ const state = {
   pendingRefreshRender: false,
   lastRenderedHour: null,
   swRegistration: null,
+  hadUrlDir: false,
+  smartFlipEvaluated: false,
 };
 
 function buildTripProps(m, vm, activePt = null) {
@@ -137,43 +147,27 @@ function trackTripView(vm, activePt) {
   );
 }
 
-function esc(str) {
-  return String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-}
+const loadSavedState = () => loadSavedAppState(STORAGE_KEY);
+const persistState = () => saveAppState(STORAGE_KEY, { resort: state.resort, dir: state.dir, geohash: state.geohash });
 
-function showToast(msg) {
-  const el = document.getElementById('ds-toast');
-  if (!el) return;
-  el.textContent = msg;
-  el.hidden = false;
-  clearTimeout(el._timer);
-  el._timer = setTimeout(() => { el.hidden = true; }, 2200);
-}
-
-function hidePopover(id) {
-  const el = document.getElementById(id);
-  if (el && typeof el.hidePopover === 'function') {
-    try { el.hidePopover(); } catch { /* already closed */ }
+function maybeSmartFlipToReturn(resortFeed) {
+  if (state.smartFlipEvaluated || state.hadUrlDir || state.explicitDate || !isToMountain(state.dir)) {
+    state.smartFlipEvaluated = true;
+    return;
   }
-}
-
-function loadSavedState() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    const parsed = raw ? JSON.parse(raw) : {};
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch { return {}; }
-}
-
-function persistState() {
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ resort: state.resort, dir: state.dir, geohash: state.geohash })); }
-  catch { /* private mode */ }
-}
-
-async function fetchJson(url, { cache = 'no-cache' } = {}) {
-  const res = await fetch(url, { cache });
-  if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
-  return res.json();
+  state.smartFlipEvaluated = true;
+  const fromDir = resolveDirectionSemantics().fromMountainKey;
+  const flipped = shouldSmartFlipToReturn({
+    localTime: resortFeed?.local_time,
+    canBuildReturnVm: (todayIso) => {
+      const ebVm = buildTripViewModel({ resortFeed, feeders: state.feeders, geohash: state.geohash, dir: fromDir, dateIso: todayIso });
+      return Boolean(ebVm && !ebVm.pastWindow);
+    },
+  });
+  if (flipped) {
+    state.dir = fromDir;
+    state.selectedHour = null;
+  }
 }
 
 const getResortFeed = (slug, { force = false, fallbackToStale = true } = {}) =>
@@ -293,8 +287,8 @@ function renderHero(vm, activePt) {
     journeyEl.hidden = false;
   }
 
-  if (opsCueEl && vm.resort?.opsContext) {
-    const opsSummary = resolveOpsCueForDate(vm.resort.opsContext, vm.date?.date || null, {
+  if (opsCueEl && (vm.resort?.opsContext || journey?.activeLot?.turnoverActive)) {
+    const opsSummary = resolveOpsCueForDate(vm.resort?.opsContext || null, vm.date?.date || null, {
       isToday: vm.date?.key === 'today',
       activeLot: journey?.activeLot || null,
     });
@@ -514,6 +508,7 @@ function selectHour(hr) {
 function renderAll() {
   const resortFeed = state.resortCache.get(state.resort);
   if (!resortFeed) return;
+  maybeSmartFlipToReturn(resortFeed);
 
   const vm = buildTripViewModel({
     resortFeed,
@@ -523,6 +518,7 @@ function renderAll() {
     dateIso: state.explicitDate ? state.date : null,
   });
   if (!vm) return;
+  recordMorningWbVisit(vm, { isGoingUp: isToMountain(vm.dir), fallbackResort: state.resort });
   state.vm = vm;
   state.date = vm.date.date;
   state.pendingRefreshRender = false;
@@ -850,6 +846,7 @@ async function init() {
     !parsed.geohash && hasOutOfRangeGeohashParam(window.location.search, window.location.hash, window.location.pathname);
 
   state.resort = normalizeResortSlug(parsed.resort) || normalizeResortSlug(saved.resort) || getRegionDefaultResort();
+  state.hadUrlDir = Boolean(parsed.dir);
   state.dir = normalizeDirection(parsed.dir) || normalizeDirection(saved.dir) || resolveDirectionSemantics().toMountainKey;
   state.geohash =
     (isInRegionGeohash(parsed.geohash) && parsed.geohash) ||

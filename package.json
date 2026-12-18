@@ -28,6 +28,7 @@
     "js/geohash.js",
     "js/core/region.js",
     "js/core/golden.js",
+    "js/core/parking_ops.js",
     "js/uncertainty.js",
     "js/view_model.js",
     "js/places_search.js",

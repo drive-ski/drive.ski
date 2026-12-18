@@ -139,6 +139,9 @@ function buildResortOpsWhySection(vm, activePt) {
     ? resolveLotForArrival(ops, lotHr, {
         demandTier: vm.resort?.demandTier || 'quiet_weekday',
         fallbackAccessMin: vm.resort?.parkToLiftMin,
+        accessProfile: vm.resort?.accessProfile || null,
+        isWeekend: vm.date?.dayKind === 'weekend' || Boolean(vm.date?.isHoliday),
+        vmsParkingAlert: ops?.vms_parking_alert || null,
       })
     : null;
   const info = resolveOpsCueForDate(ops, vm?.date?.date || null, { isToday, activeLot });
@@ -583,28 +586,48 @@ export function renderWhySheetContent({ titleEl, subEl, bodyEl, vm, activePt, on
     };
     if (goingUp && vm.resort?.liftOpen && p2l > 0) {
       const openHr = parseClock(vm.resort.liftOpen);
+      const closeHr = vm.resort?.liftClose ? parseClock(vm.resort.liftClose) : null;
       if (openHr !== null) {
         const lotHr = activePt.hour + activePt.durationS / 3600;
+        const isWknd = vm.date?.dayKind === 'weekend' || Boolean(vm.date?.isHoliday);
         const activeLot = resolveLotForArrival(vm.resort?.opsContext, lotHr, {
           demandTier: vm.resort?.demandTier || 'quiet_weekday',
           fallbackAccessMin: vm.resort?.parkToLiftMin,
+          accessProfile: vm.resort?.accessProfile || null,
+          isWeekend: isWknd,
+          vmsParkingAlert: vm.resort?.opsContext?.vms_parking_alert || null,
         });
         const effP2l = activeLot ? activeLot.effectiveAccessMin : p2l;
+        const liftHr = lotHr + effP2l / 60;
         const openFmt = formatHourParts(openHr);
-        const onLiftFmt = formatHourParts(lotHr + effP2l / 60);
+        const onLiftFmt = formatHourParts(liftHr);
         const shiftedMode = activeLot?.shifted ? formatShortTransitMode(activeLot.transitMode) : '';
         const accessTxt = activeLot?.shifted && activeLot.lotName
           ? `~${effP2l}m via ${activeLot.lotName}${shiftedMode ? ` (${shiftedMode})` : ''}`
           : (rawNote
             ? `~${effP2l}m ${/to lift$/i.test(rawNote) ? rawNote : `via ${rawNote}`}`
             : (effP2l <= 20 ? `~${effP2l}m park to lift` : `~${effP2l}m park & walk/shuttle`));
-        const cutoffHr = vm.resort?.lotCutoffLocal ? parseClock(vm.resort.lotCutoffLocal) : null;
-        const cutoffFmt = cutoffHr !== null ? formatHourParts(cutoffHr) : null;
-        const cutoffTxt = cutoffFmt ? ` · target lot by ${cutoffFmt.main} ${cutoffFmt.ampm}` : '';
-        const rezTxt = vm.resort?.reservationNote ? `<div class="ds-note-sub">${esc(vm.resort.reservationNote)}</div>` : '';
-        sections.push(
-          `<div class="ds-note-box">First chair ${esc(openFmt.main)} ${esc(openFmt.ampm)} · ${esc(accessTxt)} · at lift ~${esc(onLiftFmt.main)} ${esc(onLiftFmt.ampm)}${esc(cutoffTxt)}${rezTxt}</div>`,
-        );
+        const isAfternoonLaps = Boolean(liftHr > openHr + 1.5 && closeHr !== null && closeHr > liftHr);
+        if (isAfternoonLaps) {
+          const closeFmt = formatHourParts(closeHr);
+          const remMin = Math.max(0, Math.round((closeHr - liftHr) * 60));
+          const remH = Math.floor(remMin / 60);
+          const remM = remMin % 60;
+          const remTxt = remH > 0 ? (remM > 0 ? `${remH}h${String(remM).padStart(2, '0')}m` : `${remH}h`) : `${remMin}m`;
+          const turnoverNote = activeLot?.turnoverActive ? ' · close lots opening' : '';
+          const rezTxt = vm.resort?.reservationNote ? `<div class="ds-note-sub">${esc(vm.resort.reservationNote)}</div>` : '';
+          sections.push(
+            `<div class="ds-note-box">Afternoon laps · ${esc(accessTxt)} · at lift ~${esc(onLiftFmt.main)} ${esc(onLiftFmt.ampm)} (~${esc(remTxt)} before ${esc(closeFmt.main)} ${esc(closeFmt.ampm)} close)${esc(turnoverNote)}${rezTxt}</div>`,
+          );
+        } else {
+          const cutoffHr = vm.resort?.lotCutoffLocal ? parseClock(vm.resort.lotCutoffLocal) : null;
+          const cutoffFmt = cutoffHr !== null ? formatHourParts(cutoffHr) : null;
+          const cutoffTxt = cutoffFmt ? ` · target lot by ${cutoffFmt.main} ${cutoffFmt.ampm}` : '';
+          const rezTxt = vm.resort?.reservationNote ? `<div class="ds-note-sub">${esc(vm.resort.reservationNote)}</div>` : '';
+          sections.push(
+            `<div class="ds-note-box">First chair ${esc(openFmt.main)} ${esc(openFmt.ampm)} · ${esc(accessTxt)} · at lift ~${esc(onLiftFmt.main)} ${esc(onLiftFmt.ampm)}${esc(cutoffTxt)}${rezTxt}</div>`,
+          );
+        }
       }
     } else if (isFromMountain(vm.dir) && vm.resort?.liftClose && p2l > 0) {
       const closeHr = parseClock(vm.resort.liftClose);
