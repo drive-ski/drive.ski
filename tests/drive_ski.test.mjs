@@ -52,7 +52,9 @@ import {
   shortRouteLabel,
 } from '../js/view_model.js';
 import { looksLikeStreetQuery, searchLocalPlaces } from '../js/places_search.js';
+import { buildGoldenWindowSummary } from '../js/core/golden.js';
 import { selectSkiDayWindow } from '../js/uncertainty.js';
+import { solveCompareResortOnDay } from '../mcp/compare.mjs';
 import {
   buildAttributionLines,
   buildCorridorSegments,
@@ -3664,4 +3666,115 @@ test('midday zero-past-time invariant, Eldora 2pm closing laps, inverted-U parki
   const turnoverCue = resolveOpsCueForDate(null, '2026-12-18', { isToday: true, activeLot: afternoonJourney.activeLot });
   assert.equal(turnoverCue.cue.kind, 'turnover');
   assert.equal(turnoverCue.cue.tone, 'ok');
+});
+
+test('goldfish parking audit P0 fixes: peak overflow delta, selected-day cutoff, Eldora lockout, EB liftToCar, passed summary, compare activeAlerts', () => {
+  // 1. Single-source overflow delta prevents Math.max collapse on high_demand_peak (Breck base 50m + 15m = 65m)
+  const breckOps = {
+    lot_cascade: [
+      { stage: 1, lot_name: 'South Gondola Garage', portal_id: 'peak8', transit_mode: 'gondola', fee_tier: 'paid', access_min: 31, typical_cutoff: '08:00', typical_cutoff_peak: '07:45' },
+      { stage: 2, lot_name: 'McCain Free Shuttle Lot', portal_id: 'peak8', transit_mode: 'shuttle_and_gondola', fee_tier: 'free', access_min: 46, delta_min: 15 },
+    ],
+  };
+  const peakAfterCutoff = resolveLotForArrival(breckOps, 7.9, {
+    demandTier: 'high_demand_peak',
+    fallbackAccessMin: 50,
+    lotCutoffLocal: '07:45',
+    isWeekend: true,
+  });
+  assert.equal(peakAfterCutoff.shifted, true, '07:54 arrival must shift past selected-day 07:45 peak cutoff (not 08:00 weekend)');
+  assert.equal(peakAfterCutoff.cutoffLocal, '07:45');
+  assert.equal(peakAfterCutoff.deltaMin, 15, 'Peak overflow delta must NOT collapse via Math.max(50, 46)');
+  assert.equal(peakAfterCutoff.effectiveAccessMin, 65);
+
+  // 2. Eldora hard_lockout_policy + VMS full reports Shelf Rd turnaround instead of generic lot full
+  const eldoraLockoutOps = {
+    hard_lockout_policy: 'shelf_road_turnaround',
+    vms_parking_alert: 'LOT_FULL: ELDORA LOTS FULL - SHELF RD CLOSED',
+    lot_cascade: [
+      { stage: 1, lot_name: 'Elk & Moose/Bear Main Lots', portal_id: 'main_base', transit_mode: 'walk', fee_tier: 'free', access_min: 18, typical_cutoff: '08:15', typical_cutoff_peak: '07:50' },
+      { stage: 2, lot_name: 'Fox Outer Lot', portal_id: 'main_base', transit_mode: 'walk', fee_tier: 'free', access_min: 23, delta_min: 5 },
+    ],
+  };
+  const eldLock = resolveLotForArrival(eldoraLockoutOps, 9.0, {
+    demandTier: 'normal_weekend',
+    fallbackAccessMin: 25,
+    isWeekend: true,
+  });
+  assert.equal(eldLock.hardLockoutPolicy, 'shelf_road_turnaround');
+  assert.equal(eldLock.lockoutActive, true);
+  assert.equal(eldLock.turnoverActive, false);
+  const eldCue = resolveOpsCueForDate(eldoraLockoutOps, '2026-12-19', { isToday: true, activeLot: eldLock });
+  assert.equal(eldCue.cue.text, 'Shelf Rd closed · turn around');
+  assert.equal(eldCue.cue.tone, 'warn');
+
+  // 3. EB selectSkiDayWindow & Why sheet use liftToCarMin (15m), NOT WB parkToLiftMin (50m) or WB parkToLiftNote
+  const flatEb = [13, 14, 15, 16, 17, 18].map((h) => ({
+    hour: h, label: `${h > 12 ? h - 12 : h}:00 PM`, durationS: 3600, durationHuman: '1h',
+    delayMin: 0, loS: 3400, hiS: 3900, route: 'I-70', closed: false, past: false,
+  }));
+  const ebSel = selectSkiDayWindow(flatEb, {
+    dir: 'eb', liftOpen: '08:55', liftClose: '15:30', hasEveningTown: true, isToday: false,
+    parkToLiftMin: 90, liftToCarMin: 15,
+  });
+  assert.equal(ebSel.best.hour, 16, 'EB selectSkiDayWindow must anchor to liftClose + liftToCarMin (15.75 -> 16:00), not +90m');
+
+  const domStub = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] };
+  renderWhySheetContent({
+    titleEl: { textContent: '' },
+    subEl: { textContent: '' },
+    bodyEl: domStub,
+    vm: {
+      dir: 'eb',
+      origin: { displayLabel: 'Denver' },
+      date: { key: 'tomorrow', date: '2026-12-19', shortLabel: 'Sat', dayKind: 'weekend', isHoliday: false },
+      resort: {
+        short: 'Breck', name: 'Breckenridge', corridorId: 'I-70', liftOpen: '08:55', liftClose: '16:00',
+        parkToLiftMin: 50, liftToCarMin: 24, parkToLiftNote: 'town lot & BreckConnect',
+      },
+      hourly: flatEb,
+      activeAlerts: [],
+      strategyOptions: [],
+    },
+    activePt: { ...flatEb[3], hour: 16.25, label: '4:15 PM' },
+    onJumpHour: () => {},
+  });
+  assert.match(domStub.innerHTML, /~24m lift to car/, 'EB Why sheet at 4:15 PM must show liftToCarMin (24m), not leaving early or WB parkToLiftMin (50m)');
+  assert.doesNotMatch(domStub.innerHTML, /50m|BreckConnect/, 'EB Why sheet must never print WB parkToLiftMin or WB parkToLiftNote');
+
+  // 4. buildGoldenWindowSummary (status === 'passed') uses stage-aware resolveLotForArrival access time
+  const passedSummary = buildGoldenWindowSummary(
+    {
+      dir: 'wb',
+      goldenWindows: [],
+      goldenWindowStatus: 'passed',
+      date: { key: 'today', date: '2026-12-19', dayKind: 'weekend', isHoliday: true },
+      resort: {
+        liftOpen: '08:55', liftClose: '16:00', parkToLiftMin: 50, demandTier: 'high_demand_peak',
+        lotCutoffLocal: '07:45', opsContext: breckOps,
+      },
+    },
+    { hour: 8, label: '8:00 AM', durationS: 3600 },
+  );
+  // 8:00 AM + 1h drive = 9:00 AM lot + 65m overflow (50 + 15) = 10:05 AM lift (NOT 9:50 AM from raw 50m)
+  assert.match(passedSummary, /10:05 AM/, `Passed golden summary must use overflow access (65m -> 10:05 AM), got: ${passedSummary}`);
+
+  // 5. solveCompareResortOnDay passes activeAlerts into resolveEffectiveLiftTiming (winter storm upgrades to high_demand_peak)
+  const cmpDay = { date: '2026-12-19', day_label: 'Sat', day_kind: 'weekend', horizon_days: 1, is_holiday: false };
+  const cmpRes = solveCompareResortOnDay(
+    'breck',
+    {
+      name: 'Breckenridge', lift_open: '08:55', lift_close: '16:00', resort_type: 'destination',
+      park_to_lift_min: 32, park_to_lift_weekend_min: 42, routes: { i70: 'I-70' },
+      access_profile: { quiet_weekday_min: 32, normal_weekend_min: 42, high_demand_min: 50, lot_cutoff_weekend_local: '08:00', lot_cutoff_peak_local: '07:45' },
+      active_alerts: [{ event: 'Winter Storm Warning' }],
+    },
+    cmpDay,
+    { wb: { i70: [[6, 3600, 3400, 3900, 0, 0, 80, 0], [7, 3600, 3400, 3900, 0, 0, 80, 0]] } },
+    { i70: { feederS: 600, feederM: 5000 } },
+    '2026-12-18 12:00 MST',
+    { dir: 'wb', arriveByHour: null, confidenceLevel: 'typical' },
+  );
+  assert.equal(cmpRes.liftTiming.demandTier, 'high_demand_peak');
+  assert.equal(cmpRes.liftTiming.lotCutoffLocal, '07:45');
 });

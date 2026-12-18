@@ -142,6 +142,7 @@ function buildResortOpsWhySection(vm, activePt) {
         accessProfile: vm.resort?.accessProfile || null,
         isWeekend: vm.date?.dayKind === 'weekend' || Boolean(vm.date?.isHoliday),
         vmsParkingAlert: ops?.vms_parking_alert || null,
+        lotCutoffLocal: vm.resort?.lotCutoffLocal || null,
       })
     : null;
   const info = resolveOpsCueForDate(ops, vm?.date?.date || null, { isToday, activeLot });
@@ -154,8 +155,11 @@ function buildResortOpsWhySection(vm, activePt) {
     );
   }
   if (info.vmsAlert) {
+    const lockoutSuffix = activeLot?.lockoutActive && activeLot.hardLockoutPolicy === 'shelf_road_turnaround'
+      ? ' · Shelf Rd turn-around at 100% full'
+      : '';
     rows.push(
-      `<div class="ds-ops-row"><span class="ds-ops-row__k">Highway sign</span><span class="ds-ops-row__v ds-ops-row__v--warn">${esc(info.vmsAlert)}</span></div>`,
+      `<div class="ds-ops-row"><span class="ds-ops-row__k">Highway sign</span><span class="ds-ops-row__v ds-ops-row__v--warn">${esc(`${info.vmsAlert}${lockoutSuffix}`)}</span></div>`,
     );
   }
   if (info.windRisk === 'HIGH' || info.windRisk === 'ELEVATED') {
@@ -596,6 +600,7 @@ export function renderWhySheetContent({ titleEl, subEl, bodyEl, vm, activePt, on
           accessProfile: vm.resort?.accessProfile || null,
           isWeekend: isWknd,
           vmsParkingAlert: vm.resort?.opsContext?.vms_parking_alert || null,
+          lotCutoffLocal: vm.resort?.lotCutoffLocal || null,
         });
         const effP2l = activeLot ? activeLot.effectiveAccessMin : p2l;
         const liftHr = lotHr + effP2l / 60;
@@ -629,13 +634,13 @@ export function renderWhySheetContent({ titleEl, subEl, bodyEl, vm, activePt, on
           );
         }
       }
-    } else if (isFromMountain(vm.dir) && vm.resort?.liftClose && p2l > 0) {
+    } else if (isFromMountain(vm.dir) && vm.resort?.liftClose) {
+      const l2c = Number(vm.resort?.liftToCarMin) || p2l;
       const closeHr = parseClock(vm.resort.liftClose);
-      if (closeHr !== null) {
+      if (closeHr !== null && l2c > 0) {
         const closeFmt = formatHourParts(closeHr);
         const homeFmt = formatHourParts(activePt.hour + activePt.durationS / 3600);
-        const ebAccess = rawNote && !/to lift$/i.test(rawNote) ? `~${p2l}m via ${rawNote}` : `~${p2l}m lift to car`;
-        const timingTxt = activePt.hour < closeHr + p2l / 60 - 0.35 ? 'leaving early' : ebAccess;
+        const timingTxt = activePt.hour < closeHr + l2c / 60 - 0.35 ? 'leaving early' : `~${l2c}m lift to car`;
         sections.push(
           `<div class="ds-note-box">Last chair ${esc(closeFmt.main)} ${esc(closeFmt.ampm)} · ${esc(timingTxt)} · home ~${esc(homeFmt.main)} ${esc(homeFmt.ampm)}</div>`,
         );

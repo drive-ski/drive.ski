@@ -406,7 +406,9 @@
               "reservation_note": { "type": ["string", "null"] },
               "active_portals": { "type": "array", "items": { "type": "string" } },
               "projected_lot": { "type": ["string", "null"] },
-              "midday_turnover_open": { "type": "boolean" }
+              "midday_turnover_open": { "type": "boolean" },
+              "hard_lockout_policy": { "type": ["string", "null"] },
+              "lockout_active": { "type": "boolean" }
             }
           },
           "resort_ops": {

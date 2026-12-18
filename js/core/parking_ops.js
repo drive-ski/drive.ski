@@ -20,6 +20,7 @@ const SKI_BOOT_WALK_SNOW_MS = 0.85;
 const MS_TO_MPH = 2.23693629;
 const M_TO_INCHES = 39.3700787;
 const VALID_WIND_HOLD_RISKS = new Set(['NONE', 'ELEVATED', 'HIGH']);
+const VMS_FULL_RE = /\b(?:full|closed)\b/i;
 
 export function parseLiftClockHour(clockStr, fallback) {
   if (typeof clockStr !== 'string') return fallback;
@@ -104,7 +105,8 @@ export function resolveLotForArrival(
     fallbackAccessMin = null,
     accessProfile = null,
     isWeekend = false,
-    vmsParkingAlert = null,
+    vmsParkingAlert = undefined,
+    lotCutoffLocal = null,
   } = {},
 ) {
   const stages = Array.isArray(opsContext?.lot_cascade) ? opsContext.lot_cascade : [];
@@ -119,8 +121,12 @@ export function resolveLotForArrival(
       ? Math.round(Number(fallbackAccessMin))
       : GOLDEN_DEFAULT_PARK_TO_LIFT_MIN,
   );
-  const effVms = String(vmsParkingAlert || opsContext?.vms_parking_alert || '').toLowerCase();
-  const vmsReportsFull = Boolean(effVms && /\b(?:full|closed|lot full)\b/i.test(effVms));
+  const effVms = String((vmsParkingAlert !== undefined ? vmsParkingAlert : opsContext?.vms_parking_alert) || '').toLowerCase();
+  const vmsReportsFull = Boolean(effVms && VMS_FULL_RE.test(effVms));
+  const hardLockoutPolicy = String(
+    opsContext?.hard_lockout_policy || accessProfile?.hard_lockout_policy || '',
+  ).trim() || null;
+  const lockoutActive = Boolean(vmsReportsFull && hardLockoutPolicy);
 
   let turnoverActive = false;
   let turnoverRelOcc = null;
@@ -161,7 +167,13 @@ export function resolveLotForArrival(
     }
   }
 
-  const cutoffStr = primary?.typical_cutoff || (isWeekend ? accessProfile?.lot_cutoff_weekend_local : null) || null;
+  const isPeakTier = demandTier === 'high_demand_peak';
+  const cutoffStr = (isPeakTier
+    ? (primary?.typical_cutoff_peak || lotCutoffLocal || accessProfile?.lot_cutoff_peak_local)
+    : (primary?.typical_cutoff || lotCutoffLocal))
+    || primary?.typical_cutoff
+    || (isWeekend ? accessProfile?.lot_cutoff_weekend_local : null)
+    || null;
   const cutoffHr = cutoffStr ? parseLiftClockHour(cutoffStr, null) : null;
   const busy = demandTier !== 'quiet_weekday';
   const morningShifted = Boolean(
@@ -171,8 +183,17 @@ export function resolveLotForArrival(
   const shifted = Boolean(morningShifted && !turnoverActive);
   const chosen = shifted ? overflow : primary;
   const overflowRaw = parseOptionalStageMin(overflow);
+  const rawExplicitDelta = overflow?.delta_min ?? accessProfile?.overflow_delta_min;
+  const explicitDelta =
+    rawExplicitDelta !== null && rawExplicitDelta !== undefined && rawExplicitDelta !== ''
+      ? Number(rawExplicitDelta)
+      : NaN;
   const primaryDisplayMin = baseMin;
-  const overflowDisplayMin = overflow ? (overflowRaw !== null ? Math.max(baseMin, overflowRaw) : baseMin) : null;
+  const overflowDisplayMin = overflow
+    ? (Number.isFinite(explicitDelta) && explicitDelta > 0
+        ? baseMin + Math.round(explicitDelta)
+        : (overflowRaw !== null ? Math.max(baseMin, overflowRaw) : baseMin))
+    : null;
   const peakBaselineMin = morningShifted && overflowDisplayMin !== null ? overflowDisplayMin : baseMin;
   const effectiveAccessMin = turnoverActive && turnoverTargetMin !== null
     ? turnoverTargetMin
@@ -197,12 +218,17 @@ export function resolveLotForArrival(
     turnoverActive,
     turnoverRelOcc,
     savedVsPeakMin,
+    hardLockoutPolicy,
+    lockoutActive,
   };
 }
 
-function buildTerseVmsCue(vmsAlert) {
+function buildTerseVmsCue(vmsAlert, { hardLockoutPolicy = null } = {}) {
   const clean = String(vmsAlert || '').replace(/\s+/g, ' ').trim();
   if (!clean) return null;
+  if (hardLockoutPolicy === 'shelf_road_turnaround' && VMS_FULL_RE.test(clean)) {
+    return 'Shelf Rd closed · turn around';
+  }
   if (/\bfull\b/i.test(clean)) return 'Highway sign: lot full';
   const clipped = clean.length <= 32 ? clean : `${clean.slice(0, 31).trimEnd()}…`;
   return `Highway sign: ${clipped}`;
@@ -240,9 +266,11 @@ export function resolveOpsCueForDate(opsContext, dateIso, { isToday = false, act
 
   const vmsAlert = isToday && safeOps.vms_parking_alert ? String(safeOps.vms_parking_alert).trim() : null;
 
+  const hardLockoutPolicy = String(safeOps.hard_lockout_policy || activeLot?.hardLockoutPolicy || '').trim() || null;
+
   let cue = null;
   if (vmsAlert) {
-    const vmsTxt = buildTerseVmsCue(vmsAlert);
+    const vmsTxt = buildTerseVmsCue(vmsAlert, { hardLockoutPolicy });
     if (vmsTxt) cue = { text: vmsTxt, tone: 'warn', kind: 'vms' };
   } else if (windRisk === 'HIGH') {
     cue = {
@@ -294,7 +322,8 @@ export function buildHeroJourney(vm, pt) {
       fallbackAccessMin: baseAccessMin,
       accessProfile: vm.resort?.accessProfile || null,
       isWeekend: isWknd,
-      vmsParkingAlert: vm.resort?.opsContext?.vms_parking_alert || null,
+      vmsParkingAlert: vm.date?.key === 'today' ? (vm.resort?.opsContext?.vms_parking_alert || null) : null,
+      lotCutoffLocal: vm.resort?.lotCutoffLocal || null,
     });
     const accessMin = activeLot ? activeLot.effectiveAccessMin : baseAccessMin;
     const liftHr = lotHr + accessMin / 60;

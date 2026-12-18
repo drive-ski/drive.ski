@@ -352,8 +352,8 @@ export function wbCost(entry, openHr, parkToLiftH = GOLDEN_DEFAULT_PARK_TO_LIFT_
   return entry.durationS + early * 3600 * GOLDEN_WB_EARLY_WEIGHT + late * 3600 * GOLDEN_WB_LATE_WEIGHT;
 }
 
-export function ebCost(entry, closeHr, parkToLiftH = GOLDEN_DEFAULT_PARK_TO_LIFT_MIN / 60) {
-  const targetDepartHr = closeHr + Math.max(0, parkToLiftH);
+export function ebCost(entry, closeHr, liftToCarH = GOLDEN_DEFAULT_PARK_TO_LIFT_MIN / 60) {
+  const targetDepartHr = closeHr + Math.max(0, liftToCarH);
   const early = Math.max(0, (targetDepartHr - GOLDEN_EB_EARLY_GRACE_H) - entry.hour);
   const wait = Math.max(0, entry.hour - (targetDepartHr + 0.25));
   return entry.durationS + early * 3600 * GOLDEN_EB_EARLY_WEIGHT + wait * 3600 * GOLDEN_EB_LATE_WEIGHT;
@@ -387,6 +387,8 @@ export function selectSkiDayWindow(
     hasEveningTown,
     isToday,
     parkToLiftMin = GOLDEN_DEFAULT_PARK_TO_LIFT_MIN,
+    liftToCarMin = null,
+    lotCutoffLocal = null,
     demandTier = 'quiet_weekday',
     opsContext = null,
     accessProfile = null,
@@ -401,6 +403,10 @@ export function selectSkiDayWindow(
     Number.isFinite(Number(parkToLiftMin)) ? Number(parkToLiftMin) : GOLDEN_DEFAULT_PARK_TO_LIFT_MIN,
   );
   const p2lH = baseP2lMin / 60;
+  const l2cH =
+    (Number.isFinite(Number(liftToCarMin)) && liftToCarMin !== null
+      ? Math.max(0, Number(liftToCarMin))
+      : baseP2lMin) / 60;
   const p2lHFor = (entry, depHr = entry?.hour) => {
     if ((!opsContext && !accessProfile) || !Number.isFinite(entry?.durationS) || !Number.isFinite(depHr)) return p2lH;
     const arrLotH = depHr + entry.durationS / 3600;
@@ -410,6 +416,7 @@ export function selectSkiDayWindow(
       accessProfile,
       isWeekend,
       vmsParkingAlert: opsContext?.vms_parking_alert || null,
+      lotCutoffLocal,
     });
     return (lot ? lot.effectiveAccessMin : baseP2lMin) / 60;
   };
@@ -481,10 +488,10 @@ export function selectSkiDayWindow(
 
   const openPrimary = primary.filter((e) => !e.closed);
   const pool = openPrimary.length > 0 ? openPrimary : primary;
-  const targetDepartHr = closeHr + p2lH;
+  const targetDepartHr = closeHr + l2cH;
   const best = pool.reduce((a, b) => {
-    const ca = ebCost(a, closeHr, p2lH);
-    const cb = ebCost(b, closeHr, p2lH);
+    const ca = ebCost(a, closeHr, l2cH);
+    const cb = ebCost(b, closeHr, l2cH);
     if (Math.abs(cb - ca) <= 1e-6) {
       return Math.abs(b.hour - targetDepartHr) < Math.abs(a.hour - targetDepartHr) ? b : a;
     }

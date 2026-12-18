@@ -138,6 +138,7 @@ export function solveCompareResortOnDay(
     dayKind: dayObj.day_kind,
     isHoliday: Boolean(dayObj.is_holiday),
     hourly,
+    activeAlerts: meta.active_alerts || dayObj.active_alerts || null,
     closedPortals: meta.closed_portals || null,
   });
   const minDepartHr = resolveMinDepartHour(localTime, {

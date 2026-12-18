@@ -383,6 +383,7 @@ export function computeGoldenWindows(
                 accessProfile,
                 isWeekend,
                 vmsParkingAlert: effVmsAlert,
+                lotCutoffLocal,
               })
             : null;
           const effP2lH = (lot ? lot.effectiveAccessMin : p2lMin) / 60;
@@ -756,8 +757,20 @@ export function buildGoldenWindowSummary(vm, optPt = null) {
   }
   if (status === 'passed') {
     if (goingUp && optPt && Number.isFinite(optPt.durationS)) {
-      const lotTxt = formatDecimalClock(optPt.hour + optPt.durationS / 3600);
-      const liftTxt = formatDecimalClock(optPt.hour + optPt.durationS / 3600 + accessMin / 60);
+      const lotHr = optPt.hour + optPt.durationS / 3600;
+      const optLot = (vm?.resort?.opsContext || vm?.resort?.accessProfile)
+        ? resolveLotForArrival(vm.resort.opsContext || null, lotHr, {
+            demandTier: vm.resort?.demandTier || 'quiet_weekday',
+            fallbackAccessMin: accessMin,
+            accessProfile: vm.resort?.accessProfile || null,
+            isWeekend: vm.date?.dayKind === 'weekend' || Boolean(vm.date?.isHoliday),
+            vmsParkingAlert: vm.resort?.opsContext?.vms_parking_alert || null,
+            lotCutoffLocal: vm.resort?.lotCutoffLocal || null,
+          })
+        : null;
+      const effMin = optLot ? optLot.effectiveAccessMin : accessMin;
+      const lotTxt = formatDecimalClock(lotHr);
+      const liftTxt = formatDecimalClock(lotHr + effMin / 60);
       return `Morning golden window has passed${openClock ? ` for ${openClock} first chair` : ''}; leaving ${optPt.label} reaches lot ~${lotTxt} (lift ~${liftTxt}).`;
     }
     return `Today's golden window has passed.`;

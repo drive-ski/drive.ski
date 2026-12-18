@@ -357,6 +357,7 @@ async function executeSkiDeparture(safeArgs, { baseUrl, publicBaseUrl, regionCfg
   );
   const estArrHr = canComputeArr ? optHour + optPt.durationS / 3600 : null;
   const estArrivalLocal = estArrHr !== null ? formatDecimalClock(estArrHr) : null;
+  const isTodayMcp = vm.date?.key === 'today';
   const isWkndMcp = vm.date?.dayKind === 'weekend' || Boolean(vm.date?.isHoliday);
   const activeLot = estArrHr !== null && isToMountain(dirResolved.dir)
     ? resolveLotForArrival(vm.resort.opsContext, estArrHr, {
@@ -364,7 +365,8 @@ async function executeSkiDeparture(safeArgs, { baseUrl, publicBaseUrl, regionCfg
         fallbackAccessMin: vm.resort.parkToLiftMin,
         accessProfile: vm.resort.accessProfile || null,
         isWeekend: isWkndMcp,
-        vmsParkingAlert: vm.resort.opsContext?.vms_parking_alert || null,
+        vmsParkingAlert: isTodayMcp ? (vm.resort.opsContext?.vms_parking_alert || null) : null,
+        lotCutoffLocal: vm.resort.lotCutoffLocal || null,
       })
     : null;
   const effAccessMin = activeLot
@@ -406,6 +408,8 @@ async function executeSkiDeparture(safeArgs, { baseUrl, publicBaseUrl, regionCfg
     active_portals: Array.isArray(vm.resort.activePortals) ? vm.resort.activePortals : [],
     ...(activeLot?.lotName ? { projected_lot: activeLot.lotName } : {}),
     ...(activeLot?.turnoverActive ? { midday_turnover_open: true } : {}),
+    ...(activeLot?.hardLockoutPolicy ? { hard_lockout_policy: activeLot.hardLockoutPolicy } : {}),
+    ...(isTodayMcp && activeLot?.lockoutActive ? { lockout_active: true } : {}),
   };
   const resortOps = vm.resort.opsContext
     ? {

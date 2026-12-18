@@ -545,6 +545,7 @@ export function solveAdaptiveRouteDay(routeDay, dir, feederMap, resortMeta, loca
     dayKind: routeDay.day_kind,
     isHoliday: routeDay.is_holiday,
     hourly,
+    activeAlerts: resortMeta.active_alerts || null,
     closedPortals: resortMeta.closed_portals || null,
   });
   const minDepartHrToday = isToday
@@ -558,6 +559,8 @@ export function solveAdaptiveRouteDay(routeDay, dir, feederMap, resortMeta, loca
     hasEveningTown: Boolean(resortMeta.has_evening_town),
     isToday,
     parkToLiftMin: liftTiming.parkToLiftMin,
+    liftToCarMin: liftTiming.liftToCarMin,
+    lotCutoffLocal: liftTiming.lotCutoffLocal,
     demandTier: liftTiming.demandTier,
     opsContext: resortMeta.ops_context || null,
     accessProfile: resortMeta.access_profile || null,
