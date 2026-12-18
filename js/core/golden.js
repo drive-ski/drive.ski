@@ -14,8 +14,8 @@ const GOLDEN_MIN_PARK_TO_LIFT_MIN = 5;
 const GOLDEN_DAY_AREA_PARK_TO_LIFT_MIN = 18;
 const GOLDEN_DAY_AREA_WKND_PARK_TO_LIFT_MIN = 25;
 const GOLDEN_DEST_WKND_PARK_TO_LIFT_MIN = 38;
-const GOLDEN_EARLY_CAP_NORMAL_MIN = 15;
-const GOLDEN_EARLY_CAP_PEAK_MIN = 25;
+const GOLDEN_EARLY_CAP_NORMAL_MIN = 30;
+const GOLDEN_EARLY_CAP_PEAK_MIN = 35;
 const GOLDEN_WB_PRE_RUSH_SHIFT_H = 0.75;
 const GOLDEN_WB_MAX_WINDOW_DELAY_MIN = 20;
 const GOLDEN_WB_DELAY_TOL_MIN = 5;
@@ -285,7 +285,7 @@ function findRushPeakPlateau(samples, delaySwing) {
  * parking-cutoff, and traffic-clearance gates with zero cosmetic padding.
  *
  * - Going Up (WB): Primary morning window lands at lift <= liftOpen and
- *   <= 15m early (<= 25m peak/powder; shifted onto pre-rush/pre-closure plateau
+ *   <= 30m early (<= 35m peak/powder; shifted onto pre-rush/pre-closure plateau
  *   when beating a >=15m rush wall or mid-morning closure), respecting
  *   lotCutoffLocal. Vanishes once passed on flat days. On disrupted/rush-hump
  *   or accident/closure mornings, also surfaces a post-rush afternoon-skiing
@@ -377,7 +377,7 @@ export function computeGoldenWindows(
       const minBelowDelay = Math.min(...belowCeil.map((s) => s.delayMin));
       const tightMinDelay = tightPool.length > 0 ? Math.min(...tightPool.map((s) => s.delayMin)) : Infinity;
 
-      // Only shift earlier than <=15m early cap when a real rush hump or mid-morning closure hits the tight window
+      // Only shift earlier than <=30m early cap when a real rush hump or mid-morning closure hits the tight window
       if ((hasRushHump || hasClosureGap) && (tightPool.length === 0 || tightMinDelay >= minBelowDelay + 6)) {
         const preCutoff = hasClosureGap
           ? Math.min(hasRushHump ? plateauStart - 0.5 : Infinity, firstClosureGapHr - 1.0)

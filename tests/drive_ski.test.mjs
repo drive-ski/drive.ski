@@ -1858,7 +1858,7 @@ test('golden windows balance slope time vs road delay across unimodal, bimodal, 
     dir: 'wb', liftOpen: '08:30', liftClose: '15:30', hasEveningTown: true, parkToLiftMin: 30,
   });
   assert.equal(vailFlatWins[0].peakHr, 6.25, `Denver->Vail 1h45m + 30m walk must pin to 6:15 AM, got ${vailFlatWins[0].peakHr}`);
-  assert.equal(vailFlatWins[0].windowLabel, '6:00-6:15a');
+  assert.equal(vailFlatWins[0].windowLabel, '5:45-6:15a');
   const qPt = resolvePointAtHour(vailFlatWb, 6.25);
   assert.equal(qPt.hour, 6.25);
   assert.equal(qPt.label, '6:15 AM');
