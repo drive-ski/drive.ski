@@ -1831,8 +1831,8 @@ test('golden windows balance slope time vs road delay across unimodal, bimodal, 
     dir: 'wb', liftOpen: eldoraWkday.liftOpen, liftClose: '16:00', hasEveningTown: false, parkToLiftMin: eldoraWkday.parkToLiftMin,
   });
   assert.equal(eldoraWins.length, 1);
-  assert.equal(eldoraWins[0].peakHr, 7.75, `Boulder->Eldora weekday 46m + 15m access must target 7:45 AM (8:46 AM at lift, <=15m before 9:00 AM), got ${eldoraWins[0].peakHr}`);
-  assert.ok(eldoraWins[0].startHr >= 7.5 && eldoraWins[0].endHr <= 7.75);
+  assert.equal(eldoraWins[0].peakHr, 7.75, `Boulder->Eldora weekday 46m + 15m access must target 7:45 AM (8:46 AM at lift), got ${eldoraWins[0].peakHr}`);
+  assert.ok(eldoraWins[0].startHr >= 7.25 && eldoraWins[0].endHr <= 7.75);
   assert.equal(
     resolveDefaultActiveHour({ hourly: eldoraWb, bestHour: 8, pastWindow: false, goldenWindows: eldoraWins }),
     7.75,

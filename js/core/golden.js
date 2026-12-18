@@ -373,7 +373,8 @@ export function computeGoldenWindows(
         (s) => s.arrLotH <= targetLotH + 1e-6 && s.atLiftH <= openHr + 1e-6 && s.delayMin < GOLDEN_WB_MAX_WINDOW_DELAY_MIN,
       );
       if (belowCeil.length === 0) return [];
-      const tightPool = belowCeil.filter((s) => s.arrLotH >= targetLotH - earlyCapH - 1e-6);
+      const latestDepartH = belowCeil[belowCeil.length - 1].t;
+      const tightPool = belowCeil.filter((s) => s.t >= latestDepartH - earlyCapH - 1e-6);
       const minBelowDelay = Math.min(...belowCeil.map((s) => s.delayMin));
       const tightMinDelay = tightPool.length > 0 ? Math.min(...tightPool.map((s) => s.delayMin)) : Infinity;
 
