@@ -538,18 +538,18 @@ async function executeSkiDeparture(safeArgs, { baseUrl, publicBaseUrl, regionCfg
         down_bound_min: Number.isFinite(h.dnBoundMin) ? Math.round(h.dnBoundMin) : 0,
         delay_min: Math.round(h.delayMin ?? 0),
         reliability_tier: resolveReliabilityTier(h.rel, h.confidence ?? vm.confidencePct),
-        route: h.route || '',
         status: h.status || 'OPEN',
-        closed: Boolean(h.closed),
-        snow_mm_h: Number.isFinite(h.snowMmH) ? h.snowMmH : 0,
-        temp_c: Number.isFinite(h.tempC) ? h.tempC : null,
-        reason: h.reason || '',
-        delay_attribution: h.attr ? { traffic_min: h.attr.t, weather_min: h.attr.w, live_min: h.attr.l } : null,
-        actual_s: Number.isFinite(h.actualS) ? Math.round(h.actualS) : null,
-        actual_state: h.actualState === 'settled' || h.actualState === 'inflight' ? h.actualState : null,
-        actual_scope: h.actualScope || null,
-        past: Boolean(h.past),
       };
+      if (h.route && h.route !== vm.recommendedRoute) row.route = h.route;
+      if (h.closed) row.closed = true;
+      if (h.past) row.past = true;
+      if (Number.isFinite(h.snowMmH) && h.snowMmH > 0) row.snow_mm_h = h.snowMmH;
+      if (Number.isFinite(h.tempC)) row.temp_c = h.tempC;
+      if (h.reason) row.reason = h.reason;
+      if (h.attr) row.delay_attribution = { traffic_min: h.attr.t, weather_min: h.attr.w, live_min: h.attr.l };
+      if (Number.isFinite(h.actualS)) row.actual_s = Math.round(h.actualS);
+      if (h.actualState === 'settled' || h.actualState === 'inflight') row.actual_state = h.actualState;
+      if (h.actualScope) row.actual_scope = h.actualScope;
       if (h.actualHuman) row.actual_human = h.actualHuman;
       if (Number.isFinite(h.actualDeltaMin)) row.actual_delta_min = Math.round(h.actualDeltaMin);
       if (missExplanation) row.miss_explanation = missExplanation;

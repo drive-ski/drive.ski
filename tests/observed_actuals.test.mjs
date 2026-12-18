@@ -342,9 +342,9 @@ test('MCP get_ski_departure exposes honest actual_state (inflight for Boulder vs
 
   assert.equal(boulderRes.hourly[0].actual_state, 'inflight');
   assert.equal(denverRes.hourly[0].actual_state, 'settled');
-  assert.equal(denverRes.hourly[0].actual_scope, null);
+  assert.equal(denverRes.hourly[0].actual_scope ?? null, null);
   assert.ok(boulderRes.hourly[0].actual_s > denverRes.hourly[0].actual_s);
-  assert.equal(boulderRes.hourly[1].actual_state, null);
+  assert.equal(boulderRes.hourly[1].actual_state ?? null, null);
 });
 
 test('act_scope qualifies partial-spur, transit, and camera actuals honestly while preserving absent-scope fallback', async () => {

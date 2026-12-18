@@ -553,17 +553,7 @@
                 "down_bound_min",
                 "delay_min",
                 "reliability_tier",
-                "route",
-                "status",
-                "closed",
-                "snow_mm_h",
-                "temp_c",
-                "reason",
-                "delay_attribution",
-                "actual_s",
-                "actual_state",
-                "actual_scope",
-                "past"
+                "status"
               ],
               "properties": {
                 "hour": { "type": "integer" },
