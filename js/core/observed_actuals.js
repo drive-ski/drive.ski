@@ -296,3 +296,35 @@ export function resolveObservedActual({ dir, hour, feederS, row, obsBins = null,
     actualSpurPct: rowSpurPct,
   };
 }
+
+/**
+ * Format structured hero stat labels for a past hour with an observed actual duration.
+ */
+export function buildObservedActualStatParts(displayPt) {
+  const isInflight = displayPt.actualState === 'inflight';
+  const scopeTag = displayPt.actualTag || (isInflight ? 'en route' : 'actual');
+  const routeTag = !displayPt.actualMatchesWin && displayPt.actualRoute && !scopeTag.startsWith(displayPt.actualRoute)
+    ? ` ${displayPt.actualRoute}`
+    : '';
+  const actualTxt = `${isInflight ? '~' : ''}${displayPt.actualHuman}${routeTag} ${scopeTag}`;
+  const estHuman = displayPt.actualForecastHuman || displayPt.durationHuman;
+  const estPrefix = !displayPt.actualMatchesWin && displayPt.actualForecastRoute
+    ? `${displayPt.actualForecastRoute} est.`
+    : 'est.';
+  const delta = displayPt.actualDeltaMin;
+  let deltaClass = '';
+  let deltaText = '';
+  if (Number.isFinite(delta)) {
+    if (delta < 0) {
+      deltaClass = 'ds-delta ds-delta--fast';
+      deltaText = `(−${Math.abs(delta)}m)`;
+    } else if (delta > 0) {
+      deltaClass = 'ds-delta ds-delta--slow';
+      deltaText = `(+${delta}m)`;
+    } else {
+      deltaClass = 'ds-delta ds-delta--flat';
+      deltaText = '(on est.)';
+    }
+  }
+  return { actualTxt, estPrefix, estHuman, deltaClass, deltaText };
+}

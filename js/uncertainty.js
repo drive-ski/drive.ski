@@ -19,10 +19,15 @@ import {
   resolveGoldenWindowStatus,
   buildGoldenWindowSummary,
   buildHeroJourney,
+  normalizeWindHoldRisk,
+  resolveLotForArrival,
+  resolveOpsCueForDate,
 } from './core/golden.js';
 
 export {
   formatDecimalClock,
+  normalizeWindHoldRisk,
+  parseLiftClockHour,
   resolveDemandTier,
   resolveEffectiveLiftTiming,
   formatWindowRangeLabel,
@@ -30,6 +35,8 @@ export {
   resolveGoldenWindowStatus,
   buildGoldenWindowSummary,
   buildHeroJourney,
+  resolveLotForArrival,
+  resolveOpsCueForDate,
 };
 
 const MIN_FREE_FLOW_S = 1800;

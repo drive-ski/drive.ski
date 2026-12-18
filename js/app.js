@@ -16,8 +16,10 @@ import {
 } from './core/region.js';
 import {
   buildHeroJourney, buildReliabilityMeter, buildTripViewModel, formatHeroBounds, formatHourParts,
-  resolveDefaultActiveHour, resolveDetourNotice, resolveFeedFreshness, resolveHourAlert, resolvePointAtHour,
+  resolveDefaultActiveHour, resolveDetourNotice, resolveFeedFreshness, resolveHourAlert, resolveOpsCueForDate,
+  resolvePointAtHour,
 } from './view_model.js';
+import { buildObservedActualStatParts } from './core/observed_actuals.js';
 import { attachCurveScrub, renderWaveCurve } from './curve.js';
 import {
   LIVE_REFRESH_INTERVAL_MS,
@@ -219,11 +221,16 @@ function renderHero(vm, activePt) {
   const timeEl = document.getElementById('ds-time');
   const statEl = document.getElementById('ds-stat');
   const journeyEl = document.getElementById('ds-journey');
+  const opsCueEl = document.getElementById('ds-ops-cue');
   const detourEl = document.getElementById('ds-detour');
 
   const isScrubbed = state.selectedHour !== null;
   timeEl.classList.remove('ds-time--danger', 'ds-time--muted');
   if (journeyEl) journeyEl.hidden = true;
+  if (opsCueEl) {
+    opsCueEl.hidden = true;
+    opsCueEl.className = 'ds-ops-cue';
+  }
   if (detourEl) detourEl.hidden = true;
 
   if (!isScrubbed && vm.verdict === 'DONT_GO') {
@@ -251,30 +258,9 @@ function renderHero(vm, activePt) {
   timeEl.innerHTML = `${esc(parts.main)}<span class="ds-ampm">${esc(parts.ampm)}</span>`;
 
   if (displayPt.past && Number.isFinite(displayPt.actualS)) {
-    const isInflight = displayPt.actualState === 'inflight';
-    const scopeTag = displayPt.actualTag || (isInflight ? 'en route' : 'actual');
-    const routeTag = !displayPt.actualMatchesWin && displayPt.actualRoute && !scopeTag.startsWith(displayPt.actualRoute) ? ` ${displayPt.actualRoute}` : '';
-    const actualTxt = `${isInflight ? '~' : ''}${displayPt.actualHuman}${routeTag} ${scopeTag}`;
-    const estHuman = displayPt.actualForecastHuman || displayPt.durationHuman;
-    const estPrefix =
-      !displayPt.actualMatchesWin && displayPt.actualForecastRoute
-        ? `${displayPt.actualForecastRoute} est.`
-        : 'est.';
-    const delta = displayPt.actualDeltaMin;
-    let deltaHtml = '';
-    if (Number.isFinite(delta)) {
-      if (delta < 0) {
-        deltaHtml = `<span class="ds-delta ds-delta--fast">(−${Math.abs(delta)}m)</span>`;
-      } else if (delta > 0) {
-        deltaHtml = `<span class="ds-delta ds-delta--slow">(+${delta}m)</span>`;
-      } else {
-        deltaHtml = `<span class="ds-delta ds-delta--flat">(on est.)</span>`;
-      }
-    }
-    statEl.innerHTML =
-      `<strong>${esc(actualTxt)}</strong>` +
-      `<span>· ${esc(estPrefix)} ${esc(estHuman)}</span>` +
-      deltaHtml;
+    const p = buildObservedActualStatParts(displayPt);
+    const deltaHtml = p.deltaText ? `<span class="${p.deltaClass}">${esc(p.deltaText)}</span>` : '';
+    statEl.innerHTML = `<strong>${esc(p.actualTxt)}</strong><span>· ${esc(p.estPrefix)} ${esc(p.estHuman)}</span>${deltaHtml}`;
     return;
   }
 
@@ -305,6 +291,19 @@ function renderHero(vm, activePt) {
       `<span class="ds-journey__arr" aria-hidden="true">→</span>` +
       `<span>${esc(journey.step2Label)} <strong>${esc(journey.step2Time)}</strong></span>${refHtml}`;
     journeyEl.hidden = false;
+  }
+
+  if (opsCueEl && vm.resort?.opsContext) {
+    const opsSummary = resolveOpsCueForDate(vm.resort.opsContext, vm.date?.date || null, {
+      isToday: vm.date?.key === 'today',
+      activeLot: journey?.activeLot || null,
+    });
+    const cue = opsSummary?.cue;
+    if (cue?.text) {
+      opsCueEl.className = cue.tone === 'warn' ? 'ds-ops-cue ds-ops-cue--warn' : cue.tone === 'ok' ? 'ds-ops-cue ds-ops-cue--ok' : 'ds-ops-cue';
+      opsCueEl.innerHTML = `<span class="ds-ops-cue__dot" aria-hidden="true"></span><span>${esc(cue.text)}</span><span class="ds-ops-cue__chev" aria-hidden="true">›</span>`;
+      opsCueEl.hidden = false;
+    }
   }
 
   const detour = resolveDetourNotice(vm, displayPt);

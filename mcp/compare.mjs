@@ -17,6 +17,7 @@ import {
   formatDurationHuman,
   formatWindowRangeLabel,
   interpFeeders,
+  normalizeWindHoldRisk,
   resolveDefaultActiveHour,
   resolveEffectiveLiftTiming,
   resolveGoldenWindowStatus,
@@ -383,6 +384,15 @@ export async function executeCompareResorts(
           ? goldenWindows.map((w) => w.windowLabel || formatWindowRangeLabel(w.startHr, w.endHr, { closing: w.status === 'closing' })).join(' / ')
           : null,
       arrive_by_leave_clock: arriveByRec?.feasible ? arriveByRec.leave_by_clock : null,
+      ...(meta.ops_summary
+        ? {
+            events: (Array.isArray(meta.ops_summary.daily_events) ? meta.ops_summary.daily_events : [])
+              .filter((e) => e?.title && (!e.start_date || e.start_date <= dayObj.date) && (!e.end_date || dayObj.date <= e.end_date))
+              .map((e) => String(e.title))
+              .slice(0, 2),
+            wind_hold_risk: dayObj.horizon_days === 0 ? normalizeWindHoldRisk(meta.ops_summary.wind_hold_risk) : 'NONE',
+          }
+        : {}),
       short_url: buildShortUrl(slug, dirResolved.dir, originZone.geohash, dayObj.date, (dayObj.horizon_days ?? 0) >= 2, canonicalBase),
     };
   });

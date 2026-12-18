@@ -22,6 +22,8 @@ import {
   resolveDetourNotice,
   resolveFeedFreshness,
   resolveGoldenWindowStatus,
+  resolveLotForArrival,
+  resolveOpsCueForDate,
   resolvePointAtHour,
   resolveReliabilityTier,
   solveArriveBy,
@@ -378,14 +380,45 @@ async function executeSkiDeparture(safeArgs, { baseUrl, publicBaseUrl, regionCfg
 
   const goldenWindowStatus = vm.goldenWindowStatus || resolveGoldenWindowStatus(vm);
   const goldenWindowSummary = buildGoldenWindowSummary(vm, optPt);
+  const optArrLotHr = isToMountain(vm.dir) && optPt && Number.isFinite(optHour) && Number.isFinite(optPt.durationS)
+    ? optHour + optPt.durationS / 3600
+    : null;
+  const activeLot = optArrLotHr !== null
+    ? resolveLotForArrival(vm.resort.opsContext, optArrLotHr, {
+        demandTier: vm.resort.demandTier || 'quiet_weekday',
+        fallbackAccessMin: vm.resort.parkToLiftMin,
+      })
+    : null;
+  const opsInfo = resolveOpsCueForDate(vm.resort.opsContext, vm.date?.date || null, {
+    isToday: vm.date?.key === 'today',
+    activeLot,
+  });
   const parkingContext = {
     demand_tier: vm.resort.demandTier || 'quiet_weekday',
-    access_min: Number.isFinite(vm.resort.parkToLiftMin) ? Math.round(vm.resort.parkToLiftMin) : null,
+    access_min: activeLot
+      ? activeLot.effectiveAccessMin
+      : (Number.isFinite(vm.resort.parkToLiftMin) ? Math.round(vm.resort.parkToLiftMin) : null),
     lift_to_car_min: Number.isFinite(vm.resort.liftToCarMin) ? Math.round(vm.resort.liftToCarMin) : null,
     lot_cutoff_local: vm.resort.lotCutoffLocal || null,
     reservation_note: vm.resort.reservationNote || null,
     active_portals: Array.isArray(vm.resort.activePortals) ? vm.resort.activePortals : [],
+    ...(activeLot?.lotName ? { projected_lot: activeLot.lotName } : {}),
   };
+  const resortOps = vm.resort.opsContext
+    ? {
+        events: opsInfo.events.slice(0, 3).map((e) => ({
+          title: clipText(e.title, 60),
+          category: e.category ? String(e.category) : null,
+          impact: e.impact ? String(e.impact) : null,
+          note: clipText(e.note || '', 80),
+        })),
+        wind_hold_risk: opsInfo.windRisk,
+        max_gust_mph: opsInfo.maxGustMph,
+        snow_check_status: opsInfo.snowCheck?.status || 'UNCONFIRMED',
+        vms_parking_alert: opsInfo.vmsAlert ? clipText(opsInfo.vmsAlert, 96) : null,
+        calibration_status: String(vm.resort.opsContext?.calibration?.status || 'INSUFFICIENT_DATA'),
+      }
+    : null;
 
   return {
     summary,
@@ -451,6 +484,7 @@ async function executeSkiDeparture(safeArgs, { baseUrl, publicBaseUrl, regionCfg
     golden_window_status: goldenWindowStatus,
     golden_window_summary: goldenWindowSummary,
     parking_context: parkingContext,
+    ...(resortOps ? { resort_ops: resortOps } : {}),
     golden_windows: (vm.goldenWindows || []).map((w) => ({
       kind: w.kind,
       label: w.label,

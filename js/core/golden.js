@@ -657,7 +657,10 @@ function formatClockCompactNoAmPm(hr) {
   return `${h12}:${String(min).padStart(2, '0')}`;
 }
 
-function resolveShortAccessLabel(note) {
+function resolveShortAccessLabel(note, transitMode = null) {
+  const m = String(transitMode || '').toLowerCase();
+  if (m.includes('gondola')) return 'park/gondola';
+  if (m.includes('shuttle') || m.includes('bus')) return 'lot/shuttle';
   const s = String(note || '').toLowerCase();
   if (s.includes('breckconnect') || s.includes('gondola')) return 'park/gondola';
   if (s.includes('cabriolet')) return 'lot/Cabriolet';
@@ -665,6 +668,135 @@ function resolveShortAccessLabel(note) {
   if (s.includes('garage')) return 'garage/walk';
   if (s.includes('stair')) return 'boot/stairs';
   return 'boot/walk';
+}
+
+const MS_TO_MPH = 2.23693629;
+const M_TO_INCHES = 39.3700787;
+const VALID_WIND_HOLD_RISKS = new Set(['NONE', 'ELEVATED', 'HIGH']);
+
+/**
+ * Clamp external wind-hold risk strings strictly to the MCP/UI schema enum.
+ */
+export function normalizeWindHoldRisk(val) {
+  const norm = String(val || 'NONE').trim().toUpperCase();
+  return VALID_WIND_HOLD_RISKS.has(norm) ? norm : 'NONE';
+}
+
+function parseOptionalStageMin(stage) {
+  if (!stage || stage.access_min === null || stage.access_min === undefined || stage.access_min === '') return null;
+  const n = Number(stage.access_min);
+  return Number.isFinite(n) ? Math.max(GOLDEN_MIN_PARK_TO_LIFT_MIN, Math.round(n)) : null;
+}
+
+/**
+ * Resolve active lot stage for a given arrival hour (`arrLotHr`) using certified
+ * geometry-grounded `ops_context.lot_cascade`. Single source of truth for effective
+ * walk/shuttle minutes across Hero, Why callout, Mountain & Parking card, and MCP.
+ */
+export function resolveLotForArrival(opsContext, arrLotHr, { demandTier = 'quiet_weekday', fallbackAccessMin = null } = {}) {
+  const stages = Array.isArray(opsContext?.lot_cascade) ? opsContext.lot_cascade : [];
+  if (stages.length === 0) return null;
+  const primary = stages[0];
+  const overflow = stages.length > 1 ? stages[1] : null;
+  const baseMin = Math.max(
+    GOLDEN_MIN_PARK_TO_LIFT_MIN,
+    Number.isFinite(Number(fallbackAccessMin)) && fallbackAccessMin !== null
+      ? Math.round(Number(fallbackAccessMin))
+      : GOLDEN_DEFAULT_PARK_TO_LIFT_MIN,
+  );
+  const cutoffStr = primary?.typical_cutoff || null;
+  const cutoffHr = cutoffStr ? parseLiftClockHour(cutoffStr, null) : null;
+  const busy = demandTier !== 'quiet_weekday';
+  const shifted = Boolean(
+    busy && overflow && Number.isFinite(cutoffHr) && Number.isFinite(arrLotHr) && arrLotHr > cutoffHr + 1e-6,
+  );
+  const chosen = shifted ? overflow : primary;
+  const overflowRaw = parseOptionalStageMin(overflow);
+  const primaryDisplayMin = baseMin;
+  const overflowDisplayMin = overflow ? (overflowRaw !== null ? Math.max(baseMin, overflowRaw) : baseMin) : null;
+  const effectiveAccessMin = shifted && overflowDisplayMin !== null ? overflowDisplayMin : primaryDisplayMin;
+  const deltaMin = shifted && overflowDisplayMin !== null ? Math.max(0, overflowDisplayMin - primaryDisplayMin) : 0;
+  return {
+    stage: Number(chosen?.stage) || (shifted ? 2 : 1),
+    lotName: String(chosen?.lot_name || ''),
+    portalId: String(chosen?.portal_id || 'main_base'),
+    transitMode: String(chosen?.transit_mode || 'walk'),
+    feeTier: String(chosen?.fee_tier || 'free'),
+    accessMin: effectiveAccessMin,
+    effectiveAccessMin,
+    primaryDisplayMin,
+    overflowDisplayMin,
+    shifted,
+    deltaMin,
+    cutoffLocal: cutoffStr,
+    primaryLotName: String(primary?.lot_name || ''),
+  };
+}
+
+function buildTerseVmsCue(vmsAlert) {
+  const clean = String(vmsAlert || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return null;
+  if (/\bfull\b/i.test(clean)) return 'Highway sign: lot full';
+  const clipped = clean.length <= 32 ? clean : `${clean.slice(0, 31).trimEnd()}…`;
+  return `Highway sign: ${clipped}`;
+}
+
+/**
+ * Resolve ultra-terse (3-7 word), physically verified hero cue and structured
+ * mountain-ops facts for a target ISO date. Zero unproven inference.
+ */
+export function resolveOpsCueForDate(opsContext, dateIso, { isToday = false, activeLot = null } = {}) {
+  if (!opsContext || typeof opsContext !== 'object') {
+    return { cue: null, events: [], windRisk: 'NONE', maxGustMph: null, snowCheck: null, vmsAlert: null };
+  }
+  const allEvents = Array.isArray(opsContext.daily_events) ? opsContext.daily_events : [];
+  const events = dateIso
+    ? allEvents.filter((e) => e && e.title && (!e.start_date || e.start_date <= dateIso) && (!e.end_date || dateIso <= e.end_date))
+    : [];
+
+  const windObj = opsContext.wind_hold || {};
+  const windRisk = isToday ? normalizeWindHoldRisk(windObj.expected_risk) : 'NONE';
+  const maxGustMs = Number(windObj.max_gust_ms);
+  const maxGustMph = isToday && Number.isFinite(maxGustMs) && maxGustMs > 0 ? Math.round(maxGustMs * MS_TO_MPH) : null;
+
+  const rawSnow = opsContext.snow_check || null;
+  const snowStatus = isToday ? String(rawSnow?.status || 'UNCONFIRMED').toUpperCase() : 'UNCONFIRMED';
+  const confirmedM = Number(rawSnow?.confirmed_morning_snow_m);
+  const forecastM = Number(rawSnow?.forecast_snow_24h_m);
+  const confirmedIn = isToday && Number.isFinite(confirmedM) ? Math.round(confirmedM * M_TO_INCHES) : null;
+  const forecastIn = isToday && Number.isFinite(forecastM) ? Math.round(forecastM * M_TO_INCHES) : null;
+  const snowCheck = isToday && rawSnow
+    ? { status: snowStatus, confirmedIn, forecastIn, source: rawSnow.source || null }
+    : null;
+
+  const vmsAlert = isToday && opsContext.vms_parking_alert ? String(opsContext.vms_parking_alert).trim() : null;
+
+  let cue = null;
+  if (vmsAlert) {
+    const vmsTxt = buildTerseVmsCue(vmsAlert);
+    if (vmsTxt) cue = { text: vmsTxt, tone: 'warn', kind: 'vms' };
+  } else if (windRisk === 'HIGH') {
+    cue = {
+      text: maxGustMph ? `Wind hold risk · ${maxGustMph} mph gusts` : 'Wind hold risk today',
+      tone: 'warn',
+      kind: 'wind',
+    };
+  } else if (events.length > 0) {
+    const primaryEv = events[0];
+    const cleanTitle = String(primaryEv.title).trim();
+    cue = { text: `Event: ${cleanTitle}`, tone: 'neutral', kind: 'event' };
+  } else if (snowStatus === 'CONFIRMED_POWDER' && confirmedIn !== null) {
+    cue = { text: `Confirmed ${confirmedIn}" snow`, tone: 'ok', kind: 'snow' };
+  } else if (snowStatus === 'UNDERPERFORMED' && confirmedIn !== null && forecastIn !== null) {
+    cue = { text: `${confirmedIn}" fell vs ${forecastIn}" forecast`, tone: 'warn', kind: 'snow' };
+  } else if (windRisk === 'ELEVATED' && maxGustMph) {
+    cue = { text: `Gusty ridges · ${maxGustMph} mph`, tone: 'warn', kind: 'wind' };
+  } else if (activeLot?.shifted && activeLot.lotName) {
+    const deltaTxt = activeLot.deltaMin > 0 ? ` (+${activeLot.deltaMin}m)` : '';
+    cue = { text: `Later lot: ${activeLot.lotName}${deltaTxt}`, tone: 'neutral', kind: 'lot' };
+  }
+
+  return { cue, events, windRisk, maxGustMph, snowCheck, vmsAlert };
 }
 
 /**
@@ -677,7 +809,15 @@ export function buildHeroJourney(vm, pt) {
   const goingUp = isToMountain(vm.dir);
   if (goingUp) {
     const lotHr = pt.hour + pt.durationS / 3600;
-    const accessMin = Math.max(GOLDEN_MIN_PARK_TO_LIFT_MIN, Number(vm.resort?.parkToLiftMin) || GOLDEN_DEFAULT_PARK_TO_LIFT_MIN);
+    const baseAccessMin = Math.max(
+      GOLDEN_MIN_PARK_TO_LIFT_MIN,
+      Number(vm.resort?.parkToLiftMin) || GOLDEN_DEFAULT_PARK_TO_LIFT_MIN,
+    );
+    const activeLot = resolveLotForArrival(vm.resort?.opsContext, lotHr, {
+      demandTier: vm.resort?.demandTier || 'quiet_weekday',
+      fallbackAccessMin: baseAccessMin,
+    });
+    const accessMin = activeLot ? activeLot.effectiveAccessMin : baseAccessMin;
     const liftHr = lotHr + accessMin / 60;
     const openHr = vm.resort?.liftOpen ? parseLiftClockHour(vm.resort.liftOpen, null) : null;
     const lotCutoffHr = vm.resort?.lotCutoffLocal ? parseLiftClockHour(vm.resort.lotCutoffLocal, null) : null;
@@ -692,11 +832,12 @@ export function buildHeroJourney(vm, pt) {
     return {
       step1Label: 'Lot',
       step1Time: formatClockCompactNoAmPm(lotHr),
-      midText: `+${accessMin}m ${resolveShortAccessLabel(vm.resort?.parkToLiftNote)}`,
+      midText: `+${accessMin}m ${resolveShortAccessLabel(vm.resort?.parkToLiftNote, activeLot?.shifted ? activeLot.transitMode : null)}`,
       step2Label: 'Lift',
       step2Time: formatClockCompactNoAmPm(liftHr),
       refText,
       tone,
+      activeLot,
     };
   }
   const homeHr = pt.hour + pt.durationS / 3600;

@@ -404,7 +404,41 @@
               "lift_to_car_min": { "type": ["integer", "null"] },
               "lot_cutoff_local": { "type": ["string", "null"] },
               "reservation_note": { "type": ["string", "null"] },
-              "active_portals": { "type": "array", "items": { "type": "string" } }
+              "active_portals": { "type": "array", "items": { "type": "string" } },
+              "projected_lot": { "type": ["string", "null"] }
+            }
+          },
+          "resort_ops": {
+            "type": ["object", "null"],
+            "additionalProperties": false,
+            "required": [
+              "events",
+              "wind_hold_risk",
+              "max_gust_mph",
+              "snow_check_status",
+              "vms_parking_alert",
+              "calibration_status"
+            ],
+            "properties": {
+              "events": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["title", "category", "impact", "note"],
+                  "properties": {
+                    "title": { "type": "string" },
+                    "category": { "type": ["string", "null"] },
+                    "impact": { "type": ["string", "null"] },
+                    "note": { "type": "string" }
+                  }
+                }
+              },
+              "wind_hold_risk": { "type": "string", "enum": ["NONE", "ELEVATED", "HIGH"] },
+              "max_gust_mph": { "type": ["integer", "null"] },
+              "snow_check_status": { "type": "string" },
+              "vms_parking_alert": { "type": ["string", "null"] },
+              "calibration_status": { "type": "string" }
             }
           },
           "golden_windows": {
@@ -744,6 +778,8 @@
                 "golden_window_status": { "type": "string", "enum": ["active", "closing", "passed", "none"] },
                 "golden_window_clock": { "type": ["string", "null"] },
                 "arrive_by_leave_clock": { "type": ["string", "null"] },
+                "events": { "type": "array", "items": { "type": "string" } },
+                "wind_hold_risk": { "type": "string", "enum": ["NONE", "ELEVATED", "HIGH"] },
                 "short_url": { "type": "string" }
               }
             }

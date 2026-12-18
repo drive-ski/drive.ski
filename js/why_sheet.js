@@ -11,14 +11,18 @@
 import { getActualScopeMeta } from './core/observed_actuals.js';
 import { isFromMountain, isToMountain } from './core/region.js';
 import {
+  formatDecimalClock,
   formatDurationHuman,
   formatHourParts,
   formatSnowLabel,
   formatTemp,
   hasPrimaryClosureAtHour,
   isAlertActiveAtHour,
+  parseLiftClockHour,
   resolveDefaultActiveHour,
   resolveDetourNotice,
+  resolveLotForArrival,
+  resolveOpsCueForDate,
   resolvePointAtHour,
 } from './view_model.js';
 import {
@@ -116,6 +120,104 @@ const _WEATHER_REASON_WHITELIST = [
   [/\bsnow\s*-?\s*packed roads?\b/i, 'Snowpacked'],
   [/\bwinter weather advisory\b/i, 'Weather advisory'],
 ];
+
+function formatShortTransitMode(mode) {
+  const m = String(mode || '').trim().toLowerCase();
+  if (!m || m === 'walk') return '';
+  if (m === 'shuttle_and_gondola') return 'shuttle/gondola';
+  if (m === 'walk_or_shuttle') return 'walk/shuttle';
+  return m.replace(/_/g, '/');
+}
+
+function buildResortOpsWhySection(vm, activePt) {
+  const ops = vm?.resort?.opsContext;
+  if (!ops || typeof ops !== 'object') return '';
+  const isToday = vm?.date?.key === 'today';
+  const goingUp = isToMountain(vm?.dir);
+  const lotHr = goingUp && activePt && !activePt.past && Number.isFinite(activePt.durationS)
+    ? activePt.hour + activePt.durationS / 3600
+    : null;
+  const activeLot = lotHr !== null
+    ? resolveLotForArrival(ops, lotHr, {
+        demandTier: vm.resort?.demandTier || 'quiet_weekday',
+        fallbackAccessMin: vm.resort?.parkToLiftMin,
+      })
+    : null;
+  const info = resolveOpsCueForDate(ops, vm?.date?.date || null, { isToday, activeLot });
+  const rows = [];
+
+  for (const ev of info.events.slice(0, 2)) {
+    const detail = ev.note ? `${ev.title} · ${ev.note}` : ev.title;
+    rows.push(
+      `<div class="ds-ops-row"><span class="ds-ops-row__k">Event</span><span class="ds-ops-row__v">${esc(detail)}</span></div>`,
+    );
+  }
+  if (info.vmsAlert) {
+    rows.push(
+      `<div class="ds-ops-row"><span class="ds-ops-row__k">Highway sign</span><span class="ds-ops-row__v ds-ops-row__v--warn">${esc(info.vmsAlert)}</span></div>`,
+    );
+  }
+  if (info.windRisk === 'HIGH' || info.windRisk === 'ELEVATED') {
+    const wLabel = info.windRisk === 'HIGH' ? 'High risk' : 'Elevated risk';
+    const gTxt = info.maxGustMph ? ` (${info.maxGustMph} mph gusts)` : '';
+    rows.push(
+      `<div class="ds-ops-row"><span class="ds-ops-row__k">Wind holds</span><span class="ds-ops-row__v ds-ops-row__v--warn">${esc(`${wLabel}${gTxt}`)}</span></div>`,
+    );
+  }
+  if (info.snowCheck && info.snowCheck.status !== 'UNCONFIRMED' && info.snowCheck.status !== 'QUIET') {
+    let sTxt = '';
+    let sCls = 'ds-ops-row__v';
+    if (info.snowCheck.status === 'CONFIRMED_POWDER' && info.snowCheck.confirmedIn !== null) {
+      sTxt = `Confirmed ${info.snowCheck.confirmedIn}" overnight`;
+      sCls = 'ds-ops-row__v ds-ops-row__v--ok';
+    } else if (info.snowCheck.status === 'UNDERPERFORMED' && info.snowCheck.confirmedIn !== null) {
+      sTxt = `${info.snowCheck.confirmedIn}" fell vs ${info.snowCheck.forecastIn ?? 0}" forecast`;
+      sCls = 'ds-ops-row__v ds-ops-row__v--warn';
+    } else if (info.snowCheck.status === 'CONFIRMED_TRACE' && info.snowCheck.confirmedIn !== null) {
+      sTxt = `${info.snowCheck.confirmedIn}" measured`;
+    }
+    if (sTxt) {
+      rows.push(
+        `<div class="ds-ops-row"><span class="ds-ops-row__k">Snow check</span><span class="${sCls}">${esc(sTxt)}</span></div>`,
+      );
+    }
+  }
+
+  const cascade = Array.isArray(ops.lot_cascade) ? ops.lot_cascade.slice(0, 2) : [];
+  let lotRowsHtml = '';
+  if (goingUp && cascade.length >= 2) {
+    const s1 = cascade[0];
+    const s2 = cascade[1];
+    const cutHr = s1.typical_cutoff ? parseLiftClockHour(s1.typical_cutoff, null) : null;
+    const cutClock = Number.isFinite(cutHr) ? formatDecimalClock(cutHr) : null;
+    const s1Active = activeLot ? !activeLot.shifted : true;
+    const s2Active = Boolean(activeLot?.shifted);
+    const s2Mode = formatShortTransitMode(s2.transit_mode);
+    const stageLot = activeLot || resolveLotForArrival(ops, null, {
+      demandTier: vm.resort?.demandTier || 'quiet_weekday',
+      fallbackAccessMin: vm.resort?.parkToLiftMin,
+    });
+    const s1Min = stageLot?.primaryDisplayMin ?? Math.round(Number(vm.resort?.parkToLiftMin) || 0);
+    const s2Min = stageLot?.overflowDisplayMin ?? s1Min;
+    lotRowsHtml =
+      `<div class="ds-ops-lot-step${s1Active ? ' ds-ops-lot-step--active' : ''}">` +
+      `<span>${cutClock ? `Before ${esc(cutClock)}` : 'Primary'}: <strong>${esc(s1.lot_name)}</strong></span>` +
+      `<span class="ds-ops-lot-step__dur">+${s1Min}m</span>` +
+      `</div>` +
+      `<div class="ds-ops-lot-step${s2Active ? ' ds-ops-lot-step--active' : ''}">` +
+      `<span>${cutClock ? `After ${esc(cutClock)}` : 'Overflow'}: <strong>${esc(s2.lot_name)}</strong></span>` +
+      `<span class="ds-ops-lot-step__dur">+${s2Min}m${s2Mode ? ` ${esc(s2Mode)}` : ''}</span>` +
+      `</div>`;
+  }
+
+  if (rows.length === 0 && !lotRowsHtml) return '';
+  return (
+    `<div>` +
+    `<div class="ds-sec-lbl"><span>Mountain &amp; Parking</span></div>` +
+    `<div class="ds-ops-card">${rows.join('')}${lotRowsHtml}</div>` +
+    `</div>`
+  );
+}
 
 function resolveLiveSurfaceCond(vm, activePt) {
   if (!vm || (vm.date && vm.date.key !== 'today')) return null;
@@ -511,11 +613,20 @@ export function renderWhySheetContent({ titleEl, subEl, bodyEl, vm, activePt, on
     if (goingUp && vm.resort?.liftOpen && p2l > 0) {
       const openHr = parseClock(vm.resort.liftOpen);
       if (openHr !== null) {
+        const lotHr = activePt.hour + activePt.durationS / 3600;
+        const activeLot = resolveLotForArrival(vm.resort?.opsContext, lotHr, {
+          demandTier: vm.resort?.demandTier || 'quiet_weekday',
+          fallbackAccessMin: vm.resort?.parkToLiftMin,
+        });
+        const effP2l = activeLot ? activeLot.effectiveAccessMin : p2l;
         const openFmt = formatHourParts(openHr);
-        const onLiftFmt = formatHourParts(activePt.hour + activePt.durationS / 3600 + p2l / 60);
-        const accessTxt = rawNote
-          ? `~${p2l}m ${/to lift$/i.test(rawNote) ? rawNote : `via ${rawNote}`}`
-          : (p2l <= 20 ? `~${p2l}m park to lift` : `~${p2l}m park & walk/shuttle`);
+        const onLiftFmt = formatHourParts(lotHr + effP2l / 60);
+        const shiftedMode = activeLot?.shifted ? formatShortTransitMode(activeLot.transitMode) : '';
+        const accessTxt = activeLot?.shifted && activeLot.lotName
+          ? `~${effP2l}m via ${activeLot.lotName}${shiftedMode ? ` (${shiftedMode})` : ''}`
+          : (rawNote
+            ? `~${effP2l}m ${/to lift$/i.test(rawNote) ? rawNote : `via ${rawNote}`}`
+            : (effP2l <= 20 ? `~${effP2l}m park to lift` : `~${effP2l}m park & walk/shuttle`));
         const cutoffHr = vm.resort?.lotCutoffLocal ? parseClock(vm.resort.lotCutoffLocal) : null;
         const cutoffFmt = cutoffHr !== null ? formatHourParts(cutoffHr) : null;
         const cutoffTxt = cutoffFmt ? ` · target lot by ${cutoffFmt.main} ${cutoffFmt.ampm}` : '';
@@ -717,6 +828,11 @@ export function renderWhySheetContent({ titleEl, subEl, bodyEl, vm, activePt, on
       `<span class="ds-jump-cta">Jump →</span>` +
       `</button>`,
     );
+  }
+
+  const opsSectionHtml = buildResortOpsWhySection(vm, activePt);
+  if (opsSectionHtml) {
+    sections.push(opsSectionHtml);
   }
 
   if (vm.resort.caveat) {

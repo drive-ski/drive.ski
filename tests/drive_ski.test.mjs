@@ -3336,3 +3336,105 @@ test('js/sheets/feedback.js buildFeedbackRequestPayload trims inputs, omits blan
   });
   assert.equal(withEmail.contact_email, 'rider@example.com');
 });
+
+test('resort ops_context: lot cascade shifts past cutoff, terse events/wind/snow cues abstain honestly, and Why renders Mountain & Parking', async () => {
+  const { resolveLotForArrival, resolveOpsCueForDate } = await import('../js/view_model.js');
+  const opsCtx = {
+    daily_events: [
+      { title: 'U.S. Grand Prix', category: 'competition', impact: 'high', note: 'Super Pipe finals · busier Center Village', start_date: '2026-12-16', end_date: '2026-12-20' },
+    ],
+    wind_hold: { observed_state: null, expected_risk: 'HIGH', max_gust_ms: 20.6 },
+    snow_check: { forecast_snow_24h_m: 0.20, confirmed_morning_snow_m: 0.18, status: 'CONFIRMED_POWDER', source: 'usda_snotel' },
+    lot_cascade: [
+      { stage: 1, lot_name: 'Alpine Lot', portal_id: 'east_village', transit_mode: 'walk_or_shuttle', fee_tier: 'free', access_min: 24, typical_cutoff: '08:10' },
+      { stage: 2, lot_name: 'Far East Lot', portal_id: 'east_village', transit_mode: 'shuttle', fee_tier: 'free', access_min: 35 },
+    ],
+    vms_parking_alert: null,
+    calibration: { status: 'INSUFFICIENT_DATA', sample_days: 0 },
+  };
+
+  // Lot cascade stays Stage 1 on quiet weekday or before cutoff; shifts to Stage 2 past 08:10 on weekend
+  const early = resolveLotForArrival(opsCtx, 7.8, { demandTier: 'normal_weekend', fallbackAccessMin: 24 });
+  assert.equal(early.shifted, false);
+  assert.equal(early.lotName, 'Alpine Lot');
+
+  const lateWkdy = resolveLotForArrival(opsCtx, 8.5, { demandTier: 'quiet_weekday', fallbackAccessMin: 24 });
+  assert.equal(lateWkdy.shifted, false);
+
+  const lateWknd = resolveLotForArrival(opsCtx, 8.5, { demandTier: 'normal_weekend', fallbackAccessMin: 24 });
+  assert.equal(lateWknd.shifted, true);
+  assert.equal(lateWknd.lotName, 'Far East Lot');
+  assert.equal(lateWknd.accessMin, 35);
+  assert.equal(lateWknd.deltaMin, 11);
+
+  // Today with HIGH wind hold prioritizes terse wind warning; Tomorrow suppresses today's wind and shows Event
+  const todayOps = resolveOpsCueForDate(opsCtx, '2026-12-18', { isToday: true, activeLot: early });
+  assert.equal(todayOps.cue.text, 'Wind hold risk · 46 mph gusts');
+  assert.equal(todayOps.cue.tone, 'warn');
+
+  const tmwOps = resolveOpsCueForDate(opsCtx, '2026-12-19', { isToday: false, activeLot: early });
+  assert.equal(tmwOps.cue.text, 'Event: U.S. Grand Prix');
+  assert.equal(tmwOps.cue.tone, 'neutral');
+
+  const afterEvOps = resolveOpsCueForDate(opsCtx, '2026-12-22', { isToday: false, activeLot: early });
+  assert.equal(afterEvOps.cue, null);
+
+  // Confirmed powder shows when no wind/event overrides; underperformed flags busted storm
+  const powOps = resolveOpsCueForDate(
+    { ...opsCtx, daily_events: [], wind_hold: { expected_risk: 'NONE', max_gust_ms: 5.0 } },
+    '2026-12-18',
+    { isToday: true },
+  );
+  assert.equal(powOps.cue.text, 'Confirmed 7" snow');
+  assert.equal(powOps.cue.tone, 'ok');
+
+  // buildHeroJourney reflects Stage 2 access minutes past cutoff
+  const fakeVm = {
+    dir: 'wb',
+    origin: { displayLabel: 'Denver', geohash: '9xj64u' },
+    date: { key: 'today', date: '2026-12-18', shortLabel: 'Today' },
+    resort: {
+      slug: 'copper', name: 'Copper', short: 'Copper', corridorId: 'I-70',
+      liftOpen: '09:00', parkToLiftMin: 24, demandTier: 'normal_weekend',
+      lotCutoffLocal: '08:10', parkToLiftNote: 'walk', opsContext: opsCtx,
+    },
+    hourly: [{ hour: 7, durationS: 5400, delayMin: 10, past: false, closed: false }],
+  };
+  const journey = buildHeroJourney(fakeVm, fakeVm.hourly[0]); // 7:00 + 1h30m = 8:30 lot (> 8:10 cutoff!)
+  assert.equal(journey.midText, '+35m lot/shuttle');
+  assert.equal(journey.activeLot.lotName, 'Far East Lot');
+
+  // Why sheet renders Mountain & Parking section cleanly
+  const titleEl = { textContent: '' };
+  const subEl = { textContent: '' };
+  const bodyEl = { innerHTML: '', querySelector: () => null };
+  renderWhySheetContent({ titleEl, subEl, bodyEl, vm: fakeVm, activePt: fakeVm.hourly[0] });
+  assert.match(bodyEl.innerHTML, /Mountain &amp; Parking/);
+  assert.match(bodyEl.innerHTML, /U\.S\. Grand Prix/);
+  assert.match(bodyEl.innerHTML, /46 mph gusts/);
+  assert.match(bodyEl.innerHTML, /Far East Lot/);
+
+  // Parity when parkToLiftMin exceeds raw stage access_min, strict wind enum clamping, and honest VMS cue
+  const { normalizeWindHoldRisk } = await import('../js/view_model.js');
+  assert.equal(normalizeWindHoldRisk('MODERATE'), 'NONE');
+  assert.equal(normalizeWindHoldRisk('elevated'), 'ELEVATED');
+  const peakFloor = resolveLotForArrival(opsCtx, 8.5, { demandTier: 'high_demand_peak', fallbackAccessMin: 40 });
+  assert.equal(peakFloor.effectiveAccessMin, 40);
+  assert.equal(peakFloor.primaryDisplayMin, 40);
+  assert.equal(peakFloor.overflowDisplayMin, 40);
+
+  // Quiet-day parity when raw stage-1 access_min (24) exceeds resort quiet parkToLiftMin (17)
+  const quietParity = resolveLotForArrival(opsCtx, 7.8, { demandTier: 'quiet_weekday', fallbackAccessMin: 17 });
+  assert.equal(quietParity.shifted, false);
+  assert.equal(quietParity.effectiveAccessMin, 17);
+  assert.equal(quietParity.primaryDisplayMin, 17);
+
+  const vmsNonFull = resolveOpsCueForDate(
+    { ...opsCtx, daily_events: [], wind_hold: { expected_risk: 'UNKNOWN' }, vms_parking_alert: 'LOVELAND PASS CLOSED' },
+    '2026-12-18',
+    { isToday: true },
+  );
+  assert.equal(vmsNonFull.windRisk, 'NONE');
+  assert.equal(vmsNonFull.cue.text, 'Highway sign: LOVELAND PASS CLOSED');
+  assert.doesNotMatch(vmsNonFull.cue.text, /lot full/i);
+});
