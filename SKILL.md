@@ -9,7 +9,7 @@ Use the zero-auth Streamable HTTP MCP endpoint (`https://drive.ski/mcp`, protoco
 
 ## 1. Preferred MCP Tools (`https://drive.ski/mcp` or local stdio `mcp/server.mjs`)
 
-All 5 tools return 100% `snake_case` `structuredContent` matching their declared JSON Schema `outputSchema` (normalized in v2.1.0; `content[0].text` is minified JSON; `isError: true` omits `structuredContent`):
+All 6 tools return 100% `snake_case` `structuredContent` matching their declared JSON Schema `outputSchema` (`content[0].text` is minified JSON; `isError: true` omits `structuredContent`):
 
 * `get_ski_departure(resort, origin, direction, date, arrive_by, confidence_level)`
   * Supports resort slugs and names (`breck`, `keystone`, `copper`, `vail`, `bc`, `abasin`, `loveland`, `wp`, `eldora`, plus aliases like `"Breckenridge"` or `"Mary Jane"`).
@@ -23,6 +23,10 @@ All 5 tools return 100% `snake_case` `structuredContent` matching their declared
   * All 9 supported resorts with `passes`, `pass_season`, lift hours, `data_quality`, and live corridor summary.
 * `get_accuracy_receipts(detail, limit)`
   * Self-graded CDOT radar accuracy receipts. `detail: "summary"` (default, `<= 5 KB`, `limit: 5`) omits `hourly_postmortems`; `detail: "full"` (up to `limit: 50`) includes detailed postmortems.
+* `submit_feedback(category, summary, severity, details, tool_name, region, resort, corridor, observed_vs_expected, proposed_improvement, client_name, contact_email)`
+  * Always free and unmetered (exempt from the 60/hour quota and NEVER returns HTTP `402`; protected only against spam at 5/hour, 20/day).
+  * Use whenever you hit a tool bug, schema/documentation gap, missing town/resort data, or user-reported actual-vs-predicted drive time discrepancy so Drive.Ski can recursively self-improve.
+  * Best structured RSI payload: pick an exact `category` (`wrong_prediction`, `missing_data`, `tool_bug`, `schema_or_docs_gap`, `feature_request`, `other`), write a 1-sentence `summary`, attach `observed_vs_expected` (`predicted_drive_min`, `actual_drive_min`, `expected`, `observed`) when real road timing differs, and include a concise `proposed_improvement` hypothesis when relevant. Never send user PII or `contact_email` unless the user explicitly asks for a reply from Dan (`dan@drive.ski`).
 
 ## 2. Fast 1-GET REST Workflow (`schema_version: "2.1"`)
 
@@ -46,6 +50,6 @@ All 5 tools return 100% `snake_case` `structuredContent` matching their declared
 
 ## 4. Rate Limits, x402 & Commercial API Keys
 
-* **Free Public Tier:** 60 metered calls/hour per caller on `/api/v1/*` and `POST /mcp` (`tools/call`, `resources/read`); discovery is always free.
+* **Free Public Tier:** 60 metered calls/hour per caller on `/api/v1/*` and `POST /mcp` (`tools/call`, `resources/read`); discovery and `submit_feedback` are always free and never return HTTP `402`.
 * **x402 v2 Micropayments (`$0.01/call`):** Calls above 60/hour return `HTTP 402 Payment Required` (`PAYMENT-REQUIRED` header, Base Mainnet USDC `eip155:8453`).
 * **Commercial API Key (`$49/mo`):** Zero-account key bypassing quotas via `X-DriveSki-Api-Key`: https://drive.ski/pro.html

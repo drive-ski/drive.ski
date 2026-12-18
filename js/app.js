@@ -11,7 +11,7 @@ import {
   isInRegionGeohash, normalizeDirection, normalizeResortSlug, parseLatLonString, parseRouteUrl,
 } from './geohash.js';
 import {
-  flipDirection, getRegionDefaultGeohash, getRegionDefaultHubLabel, getRegionDefaultResort,
+  flipDirection, getRegionConfig, getRegionDefaultGeohash, getRegionDefaultHubLabel, getRegionDefaultResort,
   getRegionHubs, getRegionShortName, isToMountain, resolveDirectionSemantics, setRegionConfig,
 } from './core/region.js';
 import {
@@ -809,6 +809,11 @@ function wireControls() {
       analyticsBridge.defer((m) => m.analytics.track('receipts_opened', { resort, dir, target_date: targetDate }));
       renderReceiptsSheet();
     }
+  });
+  document.getElementById('ds-feedback-pop')?.addEventListener('beforetoggle', (e) => {
+    if (e.newState !== 'open') return;
+    analyticsBridge.defer((m) => m.analytics.track('feedback_opened', { resort: state.resort, dir: state.dir }));
+    void import('./sheets/feedback.js').then((m) => m.initFeedbackSheet({ getContext: () => ({ region: getRegionConfig().id || 'co', resort: state.resort, direction: state.dir, date: state.vm?.date?.date || state.date || null, origin_geohash: state.geohash, verdict: state.vm?.verdict || null, feed_generated_at: state.vm?.generatedAtUtc || null, page_path: window.location.pathname }), onSubmitted: () => analyticsBridge.defer((a) => a.analytics.track('feedback_submitted', { resort: state.resort, dir: state.dir })) }));
   });
 
   wireDeferredErrorAndLifecycle({

@@ -12,6 +12,7 @@
      - `get_corridor_status(corridor)`: live directional CDOT radar speeds, C.R.S. 42-4-106 traction/chain summaries, MEXL status, closures, and NWS alerts (strict 7-corridor enum filter).
      - `list_resorts()`: all 9 resorts with season pass affiliations (`passes`, `pass_season`), lift hours, `data_quality`, and live corridor summary.
      - `get_accuracy_receipts(detail, limit)`: self-graded CDOT radar accuracy receipts (`detail: "summary"` default `<= 5 KB` omits `hourly_postmortems`; `detail: "full"` includes postmortems).
+     - `submit_feedback(category, summary, severity, details, tool_name, region, resort, corridor, observed_vs_expected, proposed_improvement, client_name, contact_email)`: always free and unmetered (never triggers HTTP `402`; spam-protected at 5/hr, 20/day). Sends structured bug reports, schema/doc gaps, missing town/resort data, and real-world drive-time deltas (`observed_vs_expected`) directly to Dan (`dan@drive.ski`) and Drive.Ski's recursive self-improvement warehouse. Never send user PII unless the user explicitly requests a reply.
 2. **Compact 1-GET REST Feeds (for non-MCP agents, `schema_version: "2.1"`):**
    - Live corridors, operational controls, and NWS alerts (`<= 14 KB`): `https://drive.ski/api/v1/live.json`
    - Multi-resort 8-day tuple-packed ski-day comparison matrix with pass metadata (`<= 160 KB`): `https://drive.ski/api/v1/compare.json`
@@ -65,7 +66,7 @@ Each `/api/v1/resorts/{slug}.json` file contains:
 
 ## Rate Limits, x402 & Commercial API
 
-- **Free Tier (`$0`):** 60 metered calls/hour per caller on `/api/v1/*` and `POST /mcp` (`tools/call`, `resources/read`). Discovery (`GET /mcp`, `tools/list`, `/llms.txt`, `/.well-known/*`) and AI search/user-fetch indexing stay free.
+- **Free Tier (`$0`):** 60 metered calls/hour per caller on `/api/v1/*` and `POST /mcp` (`tools/call`, `resources/read`). Discovery (`GET /mcp`, `tools/list`, `/llms.txt`, `/.well-known/*`), `submit_feedback`, and AI search/user-fetch indexing stay free and never trigger HTTP `402`.
 - **Pay-Per-Call (x402 v2):** Calls above 60/hour (and AI training crawlers) return HTTP `402 Payment Required` with a Base64 `PAYMENT-REQUIRED` header (`$0.01` USDC on Base Mainnet `eip155:8453`).
 - **Commercial API Key (`$49/mo`):** Zero-account Stripe checkout mints an `X-DriveSki-Api-Key` bypassing rate limits and HTTP 402 at https://drive.ski/pro.html.
 

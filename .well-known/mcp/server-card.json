@@ -6,7 +6,7 @@
   "name": "ski.drive/drive-ski",
   "title": "Drive.Ski - Colorado Ski Departure Timing",
   "version": "2.2.1",
-  "description": "Zero-auth, read-only Colorado ski departure timing, live I-70/US-6/US-40/US-285 CDOT Wavetronix radar speeds, traction/chain laws, NWS winter alerts, Epic/Ikon pass comparisons, and radar-graded accuracy receipts for 9 Colorado resorts.",
+  "description": "Zero-auth Colorado ski departure timing, live I-70/US-6/US-40/US-285 CDOT Wavetronix radar speeds, traction/chain laws, NWS winter alerts, Epic/Ikon pass comparisons, radar-graded accuracy receipts, and unmetered agent feedback for 9 Colorado resorts.",
   "websiteUrl": "https://drive.ski",
   "documentationUrl": "https://drive.ski/agents.html",
   "iconUrl": "https://drive.ski/icons/icon-512.png",
@@ -85,6 +85,11 @@
       "name": "get_accuracy_receipts",
       "title": "Get CDOT Radar Accuracy Receipts",
       "description": "Self-graded Drive.Ski forecast accuracy ledger vs. CDOT Wavetronix radar (MAE, within-15m hit rate, closures, pending calls)."
+    },
+    {
+      "name": "submit_feedback",
+      "title": "Submit Drive.Ski Feedback or Bug Report",
+      "description": "Always free and unmetered (never triggers HTTP 402). Send structured bug reports, schema/doc gaps, missing data, or actual-vs-predicted drive times for recursive self-improvement."
     }
   ],
   "resources": [

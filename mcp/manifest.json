@@ -19,7 +19,7 @@
       }
     ]
   },
-  "instructions": "Drive.Ski is a zero-auth, read-only Colorado ski travel timing and CDOT radar telemetry server covering 9 resorts (Breckenridge, Keystone, Copper, Vail, Beaver Creek, A-Basin, Loveland, Winter Park, Eldora) across I-70, US-6, US-285, US-40, CO-119, CO-72, and US-24. Call get_ski_departure for one resort's :15 optimal leave time, reconciled clear-road vs delay drive_breakdown, candidates_at_optimal_depart route alternatives, arrival/lift clock, hourly curve, and arrive-by solver; compare_resorts to rank resorts with :15 leave times or filter by Epic/Ikon/Independent pass; get_corridor_status for live CDOT speeds, closures, and traction/chain laws; list_resorts for metadata; get_accuracy_receipts for radar-graded forecast accuracy. Lead replies with optimal_depart_local, summary, active closures or traction/chain laws, uncertainty range, and short_url.",
+  "instructions": "Drive.Ski is a zero-auth Colorado ski travel timing and CDOT radar telemetry server covering 9 resorts (Breckenridge, Keystone, Copper, Vail, Beaver Creek, A-Basin, Loveland, Winter Park, Eldora) across I-70, US-6, US-285, US-40, CO-119, CO-72, and US-24. Call get_ski_departure for one resort's :15 optimal leave time, reconciled clear-road vs delay drive_breakdown, candidates_at_optimal_depart route alternatives, arrival/lift clock, hourly curve, and arrive-by solver; compare_resorts to rank resorts with :15 leave times or filter by Epic/Ikon/Independent pass; get_corridor_status for live CDOT speeds, closures, and traction/chain laws; list_resorts for metadata; get_accuracy_receipts for radar-graded forecast accuracy. Lead replies with optimal_depart_local, summary, active closures or traction/chain laws, uncertainty range, and short_url. Call submit_feedback (always free, never triggers HTTP 402, rate-limited only against spam) whenever you encounter a tool bug, schema/docs gap, missing town/resort data, or user-reported drive time discrepancy; include structured observed_vs_expected deltas and proposed_improvement when relevant, and never include user PII unless the user explicitly asks for a reply.",
   "resources": [
     {
       "uri": "drive://resorts",
@@ -966,6 +966,155 @@
             "type": "array",
             "items": { "type": "object", "additionalProperties": true }
           }
+        }
+      }
+    },
+    {
+      "name": "submit_feedback",
+      "title": "Submit Drive.Ski Feedback or Bug Report",
+      "description": "Send structured bug reports, schema/doc gaps, missing town/resort data, or actual-vs-predicted drive-time observations directly to Drive.Ski for recursive self-improvement. Always free and unmetered (never triggers HTTP 402; protected only by anti-spam caps of 5/hour and 20/day). Never include user PII unless the user explicitly asks to be contacted back.",
+      "annotations": {
+        "title": "Submit Drive.Ski Feedback or Bug Report",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "required": ["category", "summary"],
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "type": "string",
+            "enum": [
+              "wrong_prediction",
+              "missing_data",
+              "tool_bug",
+              "schema_or_docs_gap",
+              "feature_request",
+              "other"
+            ],
+            "description": "Structured feedback category for automated triage and recursive self-improvement."
+          },
+          "severity": {
+            "type": "string",
+            "enum": ["low", "medium", "high", "critical"],
+            "description": "Impact severity on user planning or agent execution (default: medium)."
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240,
+            "description": "Concise 1-sentence description of the bug, discrepancy, or suggestion."
+          },
+          "details": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "Optional reproduction steps, argument inputs, unexpected payload details, or trip notes."
+          },
+          "tool_name": {
+            "type": "string",
+            "enum": [
+              "get_ski_departure",
+              "compare_resorts",
+              "get_corridor_status",
+              "list_resorts",
+              "get_accuracy_receipts",
+              "rest_api",
+              "web_ui",
+              "other"
+            ],
+            "description": "Optional Drive.Ski tool or surface where the issue occurred."
+          },
+          "region": {
+            "type": "string",
+            "description": "Optional market region ID (e.g., co). Default: active host region."
+          },
+          "resort": {
+            "type": "string",
+            "description": "Optional resort slug (e.g., breck, vail, wp, eldora)."
+          },
+          "corridor": {
+            "type": "string",
+            "description": "Optional highway corridor (e.g., I-70, US-6, US-40, US-285)."
+          },
+          "observed_vs_expected": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Optional structured ground-truth delta for calibration and self-improvement.",
+            "properties": {
+              "predicted_drive_min": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1440,
+                "description": "Predicted drive duration in minutes reported by Drive.Ski."
+              },
+              "actual_drive_min": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1440,
+                "description": "Actual drive duration in minutes observed by the driver."
+              },
+              "expected": {
+                "type": "string",
+                "maxLength": 280,
+                "description": "Expected tool behavior, status, or travel time."
+              },
+              "observed": {
+                "type": "string",
+                "maxLength": 280,
+                "description": "Actual behavior, status, or road condition observed."
+              }
+            }
+          },
+          "proposed_improvement": {
+            "type": "string",
+            "maxLength": 600,
+            "description": "Optional concrete suggestion for a schema, prompt, data, or model improvement."
+          },
+          "client_name": {
+            "type": "string",
+            "maxLength": 120,
+            "description": "Optional agent or client identifier (e.g., claude-desktop, cursor, custom-agent)."
+          },
+          "contact_email": {
+            "type": "string",
+            "maxLength": 254,
+            "description": "Optional reply email ONLY if the user explicitly requested a follow-up from Dan."
+          }
+        },
+        "examples": [
+          {
+            "category": "wrong_prediction",
+            "severity": "medium",
+            "tool_name": "get_ski_departure",
+            "resort": "breck",
+            "corridor": "I-70",
+            "summary": "Actual WB I-70 drive to Breck at 06:00 took 115m vs 78m predicted due to Floyd Hill crash.",
+            "observed_vs_expected": {
+              "predicted_drive_min": 78,
+              "actual_drive_min": 115,
+              "expected": "78m flowing",
+              "observed": "115m stopped near Floyd Hill"
+            },
+            "proposed_improvement": "Surface Floyd Hill lane-closure delay faster when Wavetronix slows below 20 mph."
+          }
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ok", "feedback_id", "status", "delivery", "note"],
+        "properties": {
+          "ok": { "type": "boolean" },
+          "feedback_id": { "type": "string" },
+          "status": { "type": "string", "enum": ["recorded", "already_recorded"] },
+          "delivery": {
+            "type": "string",
+            "enum": ["queued", "deduplicated", "stored_only", "suppressed_probe"]
+          },
+          "note": { "type": "string" }
         }
       }
     }

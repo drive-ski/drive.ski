@@ -487,14 +487,15 @@ test('stdio MCP server handles 2025-06-18 negotiation, tools/list, and all 5 too
     assert.equal(typeof byId[1].result.instructions, 'string');
     assert.ok(byId[1].result.instructions.length > 50);
     assert.deepEqual(byId[1].result.capabilities, { tools: {}, resources: {}, prompts: {} });
-    assert.equal(byId[2].result.tools.length, 5);
+    assert.equal(byId[2].result.tools.length, 6);
     for (const tool of byId[2].result.tools) {
       assert.equal(typeof tool.title, 'string');
       assert.equal(typeof tool.annotations?.title, 'string');
       assert.ok(tool.annotations.title.length > 0);
-      assert.equal(tool.annotations.readOnlyHint, true);
+      const isWriteFeedback = tool.name === 'submit_feedback';
+      assert.equal(tool.annotations.readOnlyHint, !isWriteFeedback);
       assert.equal(tool.annotations.destructiveHint, false);
-      assert.equal(tool.annotations.idempotentHint, true);
+      assert.equal(tool.annotations.idempotentHint, !isWriteFeedback);
       assert.equal(tool.annotations.openWorldHint, true);
       assert.ok(Array.isArray(tool.inputSchema?.examples) && tool.inputSchema.examples.length > 0, `${tool.name} missing examples`);
       assert.equal(tool.outputSchema?.type, 'object', `${tool.name} missing outputSchema`);
@@ -593,8 +594,9 @@ test('Cloudflare Worker Streamable HTTP MCP endpoint handles GET, OPTIONS, MCP-P
     assert.equal(getRes.status, 200);
     const meta = await getRes.json();
     assert.equal(meta.transport, 'streamable-http');
-    assert.equal(meta.tools.length, 5);
+    assert.equal(meta.tools.length, 6);
     assert.ok(meta.tools.includes('compare_resorts'));
+    assert.ok(meta.tools.includes('submit_feedback'));
 
     // Initialize negotiating 2025-03-26 echoes 2025-03-26 in both JSON and HTTP header
     const initLegacy = await worker.fetch(
@@ -735,7 +737,9 @@ test('Official MCP Registry server.json, root npm package, discovery manifests, 
   assert.equal(serverCard.serverInfo.version, '2.2.1');
   assert.equal(serverCard.protocolVersion, '2025-11-25');
   assert.equal(serverCard.transport.url, 'https://drive.ski/mcp');
-  assert.equal(serverCard.tools.length, 5);
+  assert.equal(serverCard.tools.length, 6);
+  assert.ok(serverCard.tools.some((t) => t.name === 'submit_feedback'));
+  assert.ok(mcpWk.tools.includes('submit_feedback'));
   assert.equal(mcpWk.version, '2.2.1');
   assert.equal(mcpWk.endpoint, 'https://drive.ski/mcp');
   assert.equal(agentCard.version, '2.2.1');
@@ -1259,7 +1263,7 @@ test('MCP handles upstream timeouts, corrupt JSON, empty feeds, and worker paylo
   );
   assert.equal(overBytes.status, 413);
   assert.equal((await overBytes.json()).error.code, -32600);
-  assert.equal(TOOL_DEFINITIONS.length, 5);
+  assert.equal(TOOL_DEFINITIONS.length, 6);
 });
 
 test('MCP plan_ski_return prompt and :15 summary/breakdown/miss_explanation contracts', async () => {
@@ -1644,4 +1648,81 @@ test('multi-region MCP supports --region CLI/env resolution, subdomain short_url
   } finally {
     coSrv.close();
   }
+});
+
+test('submit_feedback uses direct callback when provided and relays via JSON-RPC POST /mcp otherwise', async () => {
+  const seenCallback = [];
+  const cbReply = await handleMcpRequest(
+    {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: {
+        name: 'submit_feedback',
+        arguments: {
+          category: 'tool_bug',
+          summary: 'Arrive-by rejected 7:45 AM format.',
+          tool_name: 'get_ski_departure',
+        },
+      },
+    },
+    {
+      baseUrl: 'https://drive.ski',
+      onSubmitFeedback: async (args) => {
+        seenCallback.push(args);
+        return { ok: true, feedback_id: 'fb_cb_1', status: 'recorded', delivery: 'queued', note: 'Recorded.' };
+      },
+    },
+  );
+  const cbSc = assertToolResultContract('submit_feedback', cbReply);
+  assert.equal(cbSc.feedback_id, 'fb_cb_1');
+  assert.equal(seenCallback.length, 1);
+
+  const seenRelay = [];
+  const relayReply = await handleMcpRequest(
+    {
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'tools/call',
+      params: {
+        name: 'submit_feedback',
+        arguments: {
+          category: 'wrong_prediction',
+          summary: 'Breck WB took 110m instead of 80m.',
+          observed_vs_expected: { predicted_drive_min: 80, actual_drive_min: 110 },
+        },
+      },
+    },
+    {
+      baseUrl: 'https://drive.ski',
+      fetchImpl: async (url, init) => {
+        seenRelay.push({ url: String(url), method: init.method, body: JSON.parse(init.body) });
+        return new Response(
+          JSON.stringify({
+            jsonrpc: '2.0',
+            id: 1,
+            result: {
+              isError: false,
+              content: [{ type: 'text', text: '{}' }],
+              structuredContent: { ok: true, feedback_id: 'fb_relay_1', status: 'recorded', delivery: 'queued', note: 'Relayed.' },
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      },
+    },
+  );
+  const relaySc = assertToolResultContract('submit_feedback', relayReply);
+  assert.equal(relaySc.feedback_id, 'fb_relay_1');
+  assert.equal(seenRelay.length, 1);
+  assert.equal(seenRelay[0].url, 'https://drive.ski/mcp');
+  assert.equal(seenRelay[0].body.method, 'tools/call');
+  assert.equal(seenRelay[0].body.params.name, 'submit_feedback');
+
+  const badCatReply = await handleMcpRequest(
+    { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'submit_feedback', arguments: { category: 'bogus', summary: 'x' } } },
+    { baseUrl: 'https://drive.ski' },
+  );
+  assert.equal(badCatReply.result.isError, true);
+  assert.equal(badCatReply.result.structuredContent, undefined);
 });

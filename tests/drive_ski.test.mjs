@@ -2852,7 +2852,7 @@ test('instant-load critical path: inline critical CSS parity, modulepreload orde
   ]);
 
   // 4. Non-critical sheets and analytics are code-split (zero static top-level imports in app.js)
-  for (const lazyMod of ['./why_sheet.js', './sheets/receipts.js', './places_search.js', './analytics.js']) {
+  for (const lazyMod of ['./why_sheet.js', './sheets/receipts.js', './sheets/feedback.js', './places_search.js', './analytics.js']) {
     assert.equal(
       new RegExp(`^import[\\s\\S]*?from\\s+['"]${lazyMod.replace(/\./g, '\\.')}['"]`, 'm').test(appSrc),
       false,
@@ -2864,7 +2864,8 @@ test('instant-load critical path: inline critical CSS parity, modulepreload orde
   const bootScript = indexSrc.match(/window\.__dsBoot = \{[\s\S]*?\};/)?.[0] || '';
   assert.ok(bootScript.length > 50, 'index.html must include inline window.__dsBoot prefetcher');
   assert.equal(bootScript.includes('places.json'), false, 'boot prefetcher must not fetch lazy places.json');
-  assert.match(indexSrc, /<!--email_off--><a href="mailto:dan@drive\.ski[^"]*">Feedback<\/a><!--\/email_off-->/);
+  assert.match(indexSrc, /<button type="button" class="ds-foot-link" id="ds-feedback-btn" popovertarget="ds-feedback-pop">Feedback<\/button>/);
+  assert.match(indexSrc, /id="ds-feedback-pop" class="ds-sheet" popover[\s\S]*<!--email_off--><a href="mailto:dan@drive\.ski[^"]*"[^>]*>dan@drive\.ski<\/a><!--\/email_off-->/);
   assert.match(aboutSrc, /<!--email_off--><a href="mailto:dan@drive\.ski[^"]*"[^>]*>dan@drive\.ski<\/a><!--\/email_off-->/);
 });
 
@@ -3315,4 +3316,23 @@ test('service worker strips Server-Timing header from cached navigation response
   const cachedNav = stores.get(`drive-ski-shell-v${ver}`).get(`${origin}/`);
   assert.ok(cachedNav, 'navigation response must be cached under stripped key');
   assert.equal(cachedNav.headers.has('server-timing'), false, 'cached navigation MUST strip Server-Timing');
+});
+
+test('js/sheets/feedback.js buildFeedbackRequestPayload trims inputs, omits blank email, and filters context keys', async () => {
+  const { buildFeedbackRequestPayload } = await import('../js/sheets/feedback.js');
+  const anon = buildFeedbackRequestPayload({
+    message: '  Eldora time looked 10m optimistic  ',
+    contactEmail: '   ',
+    website: '',
+    context: { region: 'co', resort: 'eldora', direction: 'wb', origin_geohash: '9xj5ss', raw_secret: 'drop' },
+  });
+  assert.equal(anon.message, 'Eldora time looked 10m optimistic');
+  assert.equal(anon.contact_email, undefined);
+  assert.deepEqual(anon.context, { region: 'co', resort: 'eldora', direction: 'wb', origin_geohash: '9xj5ss' });
+
+  const withEmail = buildFeedbackRequestPayload({
+    message: 'Missing town: Niwot',
+    contactEmail: ' rider@example.com ',
+  });
+  assert.equal(withEmail.contact_email, 'rider@example.com');
 });

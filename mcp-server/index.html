@@ -23,11 +23,11 @@
   <meta name="twitter:description" content="Public zero-auth Model Context Protocol (MCP) server and OpenAPI JSON feeds for Colorado ski traffic, I-70 departure timing, US-6 Loveland Pass, US-40 Berthoud Pass, and CDOT radar accuracy receipts." />
   <meta name="twitter:image" content="https://drive.ski/icons/og-card.png" />
   <meta name="twitter:image:alt" content="drive.ski Colorado ski corridor departure wave card powered by live CDOT radar speeds and NOAA/NWS forecasts." />
-  <link rel="icon" type="image/svg+xml" href="../icons/icon.svg?v=40" />
-  <link rel="apple-touch-icon" href="../icons/apple-touch-icon.png?v=40" />
+  <link rel="icon" type="image/svg+xml" href="../icons/icon.svg?v=41" />
+  <link rel="apple-touch-icon" href="../icons/apple-touch-icon.png?v=41" />
   <link rel="alternate" type="application/json" title="Drive.Ski Master Catalog" href="https://drive.ski/api/v1/index.json" />
   <link rel="describedby" type="text/plain" title="Agent Handbook (llms.txt)" href="https://drive.ski/llms.txt" />
-  <link rel="stylesheet" href="../styles/app.css?v=40" />
+  <link rel="stylesheet" href="../styles/app.css?v=41" />
   <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -222,13 +222,14 @@
       </section>
 
       <section class="ds-doc-sec">
-        <h2>Five Read-Only MCP Tools</h2>
+        <h2>Six MCP Tools (5 Read-Only + Free Feedback)</h2>
         <ul class="ds-doc-list">
           <li><strong><span class="ds-code">get_ski_departure</span>:</strong> Door-to-door departure timing, 15-minute <span class="ds-code">arrive_by</span> solver, hourly travel-time range, live traction/chain laws, and anonymous short link.</li>
           <li><strong><span class="ds-code">compare_resorts</span>:</strong> Rank up to all 9 Colorado resorts by drive time or delay, filtered by Epic, Ikon, or Independent pass.</li>
           <li><strong><span class="ds-code">get_corridor_status</span>:</strong> Live directional CDOT speeds, closures, 2-lane alternating traffic, traction/chain laws (C.R.S. 42-4-106), and NWS alerts across 7 corridors.</li>
           <li><strong><span class="ds-code">list_resorts</span>:</strong> All 9 supported resorts with pass affiliations, lift open/close hours, data quality flags, and live status.</li>
           <li><strong><span class="ds-code">get_accuracy_receipts</span>:</strong> Self-graded historical forecast accuracy vs measured CDOT radar actuals.</li>
+          <li><strong><span class="ds-code">submit_feedback</span>:</strong> Always free and unmetered (never triggers HTTP <span class="ds-code">402</span>; spam-limited at 5/hr). Send structured bug reports, schema/doc gaps, missing town data, or actual-vs-predicted drive times for recursive self-improvement.</li>
         </ul>
       </section>
 
@@ -270,7 +271,7 @@
     </footer>
   </div>
   <script type="module">
-    import { analytics } from '../js/analytics.js?v=40';
+    import { analytics } from '../js/analytics.js?v=41';
 
     analytics.track('page_viewed', { page_kind: 'mcp_server' });
   </script>

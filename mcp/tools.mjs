@@ -518,13 +518,86 @@ async function executeSkiDeparture(safeArgs, { baseUrl, publicBaseUrl, regionCfg
   };
 }
 
+const FEEDBACK_CATEGORIES = new Set([
+  'wrong_prediction',
+  'missing_data',
+  'tool_bug',
+  'schema_or_docs_gap',
+  'feature_request',
+  'other',
+]);
+
+async function executeSubmitFeedback(args, { publicBaseUrl, fetchImpl, timeoutMs, onSubmitFeedback }) {
+  const category = typeof args.category === 'string' ? args.category.trim().toLowerCase() : '';
+  const summary = typeof args.summary === 'string' ? args.summary.trim() : '';
+  if (!FEEDBACK_CATEGORIES.has(category)) {
+    throw new Error(`Invalid category. Use one of: ${[...FEEDBACK_CATEGORIES].join(', ')}`);
+  }
+  if (!summary) {
+    throw new Error('summary is required (1-240 chars).');
+  }
+  if (typeof onSubmitFeedback === 'function') {
+    return onSubmitFeedback(args);
+  }
+  const endpoint = `${publicBaseUrl.replace(/\/+$/, '')}/mcp`;
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    const res = await fetchImpl(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'submit_feedback', arguments: args },
+      }),
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+    const text = await res.text().catch(() => '');
+    let parsed = null;
+    try {
+      parsed = text ? JSON.parse(text) : null;
+    } catch {
+      parsed = null;
+    }
+    if (!res.ok) {
+      const msg = parsed?.error?.message || parsed?.error || `HTTP ${res.status}`;
+      throw new Error(`Feedback relay failed: ${msg}`);
+    }
+    if (parsed?.error) {
+      throw new Error(parsed.error.message || 'Feedback relay error');
+    }
+    const result = parsed?.result;
+    if (result?.isError) {
+      const msg = result?.content?.[0]?.text || 'Feedback rejected by server';
+      throw new Error(msg);
+    }
+    if (isPlainObject(result?.structuredContent)) {
+      return result.structuredContent;
+    }
+    throw new Error('Feedback relay returned unexpected response');
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 export async function executeTool(
   name,
   args = {},
-  { baseUrl = 'https://drive.ski', fetchImpl = fetch, timeoutMs = DEFAULT_UPSTREAM_TIMEOUT_MS, nowMs = Date.now() } = {},
+  {
+    baseUrl = 'https://drive.ski',
+    fetchImpl = fetch,
+    timeoutMs = DEFAULT_UPSTREAM_TIMEOUT_MS,
+    nowMs = Date.now(),
+    onSubmitFeedback = null,
+  } = {},
 ) {
   const safeArgs = isPlainObject(args) ? args : {};
   const { fetchBaseUrl, publicBaseUrl, regionId } = resolveToolBaseUrls(safeArgs.region, baseUrl);
+  if (name === 'submit_feedback') {
+    return executeSubmitFeedback(safeArgs, { publicBaseUrl, fetchImpl, timeoutMs, onSubmitFeedback });
+  }
   const needsRegionCfg = name === 'get_corridor_status' || name === 'get_ski_departure' || name === 'compare_resorts';
   const regionCfg = needsRegionCfg
     ? await loadRegionContextIfNeeded({ baseUrl: fetchBaseUrl, regionId, fetchImpl, timeoutMs })
