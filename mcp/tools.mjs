@@ -357,9 +357,18 @@ async function executeSkiDeparture(safeArgs, { baseUrl, publicBaseUrl, regionCfg
   );
   const estArrHr = canComputeArr ? optHour + optPt.durationS / 3600 : null;
   const estArrivalLocal = estArrHr !== null ? formatDecimalClock(estArrHr) : null;
+  const activeLot = estArrHr !== null && isToMountain(dirResolved.dir)
+    ? resolveLotForArrival(vm.resort.opsContext, estArrHr, {
+        demandTier: vm.resort.demandTier || 'quiet_weekday',
+        fallbackAccessMin: vm.resort.parkToLiftMin,
+      })
+    : null;
+  const effAccessMin = activeLot
+    ? activeLot.effectiveAccessMin
+    : (Number.isFinite(vm.resort.parkToLiftMin) ? Math.round(vm.resort.parkToLiftMin) : null);
   const estAtLiftLocal =
-    estArrHr !== null && isToMountain(dirResolved.dir) && Number.isFinite(vm.resort.parkToLiftMin)
-      ? formatDecimalClock(estArrHr + vm.resort.parkToLiftMin / 60)
+    estArrHr !== null && isToMountain(dirResolved.dir) && effAccessMin !== null
+      ? formatDecimalClock(estArrHr + effAccessMin / 60)
       : null;
 
   const rawDetour = optPt ? resolveDetourNotice(vm, optPt) : null;
@@ -380,24 +389,13 @@ async function executeSkiDeparture(safeArgs, { baseUrl, publicBaseUrl, regionCfg
 
   const goldenWindowStatus = vm.goldenWindowStatus || resolveGoldenWindowStatus(vm);
   const goldenWindowSummary = buildGoldenWindowSummary(vm, optPt);
-  const optArrLotHr = isToMountain(vm.dir) && optPt && Number.isFinite(optHour) && Number.isFinite(optPt.durationS)
-    ? optHour + optPt.durationS / 3600
-    : null;
-  const activeLot = optArrLotHr !== null
-    ? resolveLotForArrival(vm.resort.opsContext, optArrLotHr, {
-        demandTier: vm.resort.demandTier || 'quiet_weekday',
-        fallbackAccessMin: vm.resort.parkToLiftMin,
-      })
-    : null;
   const opsInfo = resolveOpsCueForDate(vm.resort.opsContext, vm.date?.date || null, {
     isToday: vm.date?.key === 'today',
     activeLot,
   });
   const parkingContext = {
     demand_tier: vm.resort.demandTier || 'quiet_weekday',
-    access_min: activeLot
-      ? activeLot.effectiveAccessMin
-      : (Number.isFinite(vm.resort.parkToLiftMin) ? Math.round(vm.resort.parkToLiftMin) : null),
+    access_min: effAccessMin,
     lift_to_car_min: Number.isFinite(vm.resort.liftToCarMin) ? Math.round(vm.resort.liftToCarMin) : null,
     lot_cutoff_local: vm.resort.lotCutoffLocal || null,
     reservation_note: vm.resort.reservationNote || null,

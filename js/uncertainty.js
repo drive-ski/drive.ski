@@ -371,11 +371,30 @@ function makeOption(key, entry, extra = {}) {
 
 export function selectSkiDayWindow(
   hourly,
-  { dir, liftOpen, liftClose, hasEveningTown, isToday, parkToLiftMin = GOLDEN_DEFAULT_PARK_TO_LIFT_MIN },
+  {
+    dir,
+    liftOpen,
+    liftClose,
+    hasEveningTown,
+    isToday,
+    parkToLiftMin = GOLDEN_DEFAULT_PARK_TO_LIFT_MIN,
+    demandTier = 'quiet_weekday',
+    opsContext = null,
+  },
 ) {
   const openHr = parseLiftClockHour(liftOpen, 8.5);
   const closeHr = parseLiftClockHour(liftClose, 16.0);
-  const p2lH = Math.max(0, Number.isFinite(Number(parkToLiftMin)) ? Number(parkToLiftMin) : GOLDEN_DEFAULT_PARK_TO_LIFT_MIN) / 60;
+  const baseP2lMin = Math.max(
+    0,
+    Number.isFinite(Number(parkToLiftMin)) ? Number(parkToLiftMin) : GOLDEN_DEFAULT_PARK_TO_LIFT_MIN,
+  );
+  const p2lH = baseP2lMin / 60;
+  const p2lHFor = (entry) => {
+    if (!opsContext || !Number.isFinite(entry?.durationS)) return p2lH;
+    const arrLotH = entry.hour + entry.durationS / 3600;
+    const lot = resolveLotForArrival(opsContext, arrLotH, { demandTier, fallbackAccessMin: baseP2lMin });
+    return (lot ? lot.effectiveAccessMin : baseP2lMin) / 60;
+  };
   const upcoming = isToday ? hourly.filter((e) => !e.past) : hourly.slice();
 
   if (isToMountain(dir)) {
@@ -384,11 +403,13 @@ export function selectSkiDayWindow(
     const openPool = viable.filter((e) => !e.closed);
     const pool = openPool.length > 0 ? openPool : viable;
     const best = pool.reduce((a, b) => {
-      const ca = wbCost(a, openHr, p2lH);
-      const cb = wbCost(b, openHr, p2lH);
+      const pa = p2lHFor(a);
+      const pb = p2lHFor(b);
+      const ca = wbCost(a, openHr, pa);
+      const cb = wbCost(b, openHr, pb);
       if (Math.abs(cb - ca) <= 1e-6) {
-        const da = Math.abs((a.hour + a.durationS / 3600 + p2lH) - openHr);
-        const db = Math.abs((b.hour + b.durationS / 3600 + p2lH) - openHr);
+        const da = Math.abs((a.hour + a.durationS / 3600 + pa) - openHr);
+        const db = Math.abs((b.hour + b.durationS / 3600 + pb) - openHr);
         if (Math.abs(db - da) <= 1e-6) return b.hour > a.hour ? b : a;
         return db < da ? b : a;
       }
@@ -396,11 +417,11 @@ export function selectSkiDayWindow(
     });
 
     const options = [];
-    const fcPool = pool.filter((e) => e.hour + e.durationS / 3600 + p2lH <= openHr + 0.25);
+    const fcPool = pool.filter((e) => e.hour + e.durationS / 3600 + p2lHFor(e) <= openHr + 0.25);
     const fc = fcPool.length > 0
       ? fcPool.reduce((a, b) => {
-          const ca = wbCost(a, openHr, p2lH);
-          const cb = wbCost(b, openHr, p2lH);
+          const ca = wbCost(a, openHr, p2lHFor(a));
+          const cb = wbCost(b, openHr, p2lHFor(b));
           if (Math.abs(cb - ca) <= 1e-6) return b.hour > a.hour ? b : a;
           return cb < ca ? b : a;
         })

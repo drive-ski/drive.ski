@@ -11,14 +11,12 @@
 import { getActualScopeMeta } from './core/observed_actuals.js';
 import { isFromMountain, isToMountain } from './core/region.js';
 import {
-  formatDecimalClock,
   formatDurationHuman,
   formatHourParts,
   formatSnowLabel,
   formatTemp,
   hasPrimaryClosureAtHour,
   isAlertActiveAtHour,
-  parseLiftClockHour,
   resolveDefaultActiveHour,
   resolveDetourNotice,
   resolveLotForArrival,
@@ -183,38 +181,11 @@ function buildResortOpsWhySection(vm, activePt) {
     }
   }
 
-  const cascade = Array.isArray(ops.lot_cascade) ? ops.lot_cascade.slice(0, 2) : [];
-  let lotRowsHtml = '';
-  if (goingUp && cascade.length >= 2) {
-    const s1 = cascade[0];
-    const s2 = cascade[1];
-    const cutHr = s1.typical_cutoff ? parseLiftClockHour(s1.typical_cutoff, null) : null;
-    const cutClock = Number.isFinite(cutHr) ? formatDecimalClock(cutHr) : null;
-    const s1Active = activeLot ? !activeLot.shifted : true;
-    const s2Active = Boolean(activeLot?.shifted);
-    const s2Mode = formatShortTransitMode(s2.transit_mode);
-    const stageLot = activeLot || resolveLotForArrival(ops, null, {
-      demandTier: vm.resort?.demandTier || 'quiet_weekday',
-      fallbackAccessMin: vm.resort?.parkToLiftMin,
-    });
-    const s1Min = stageLot?.primaryDisplayMin ?? Math.round(Number(vm.resort?.parkToLiftMin) || 0);
-    const s2Min = stageLot?.overflowDisplayMin ?? s1Min;
-    lotRowsHtml =
-      `<div class="ds-ops-lot-step${s1Active ? ' ds-ops-lot-step--active' : ''}">` +
-      `<span>${cutClock ? `Before ${esc(cutClock)}` : 'Primary'}: <strong>${esc(s1.lot_name)}</strong></span>` +
-      `<span class="ds-ops-lot-step__dur">+${s1Min}m</span>` +
-      `</div>` +
-      `<div class="ds-ops-lot-step${s2Active ? ' ds-ops-lot-step--active' : ''}">` +
-      `<span>${cutClock ? `After ${esc(cutClock)}` : 'Overflow'}: <strong>${esc(s2.lot_name)}</strong></span>` +
-      `<span class="ds-ops-lot-step__dur">+${s2Min}m${s2Mode ? ` ${esc(s2Mode)}` : ''}</span>` +
-      `</div>`;
-  }
-
-  if (rows.length === 0 && !lotRowsHtml) return '';
+  if (rows.length === 0) return '';
   return (
     `<div>` +
     `<div class="ds-sec-lbl"><span>Mountain &amp; Parking</span></div>` +
-    `<div class="ds-ops-card">${rows.join('')}${lotRowsHtml}</div>` +
+    `<div class="ds-ops-card">${rows.join('')}</div>` +
     `</div>`
   );
 }

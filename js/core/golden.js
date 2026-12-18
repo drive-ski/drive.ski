@@ -305,6 +305,7 @@ export function computeGoldenWindows(
     liftToCarMin = null,
     demandTier = 'quiet_weekday',
     lotCutoffLocal = null,
+    opsContext = null,
     minDepartHr = null,
   } = {},
 ) {
@@ -347,7 +348,11 @@ export function computeGoldenWindows(
       arr
         .map((s) => {
           const arrLotH = s.t + s.durationS / 3600;
-          const atLiftH = arrLotH + p2lH;
+          const lot = opsContext
+            ? resolveLotForArrival(opsContext, arrLotH, { demandTier, fallbackAccessMin: p2lMin })
+            : null;
+          const effP2lH = (lot ? lot.effectiveAccessMin : p2lMin) / 60;
+          const atLiftH = arrLotH + effP2lH;
           const onSnowH = Math.max(openHr, atLiftH);
           const slopeH = Math.max(0, closeHr - onSnowH);
           return { ...s, arrLotH, atLiftH, slopeH };
@@ -603,6 +608,7 @@ export function resolveGoldenWindowStatus(vm) {
         liftToCarMin: vm.resort?.liftToCarMin,
         demandTier: vm.resort?.demandTier,
         lotCutoffLocal: vm.resort?.lotCutoffLocal,
+        opsContext: vm.resort?.opsContext || null,
         minDepartHr: null,
       },
     );
@@ -625,8 +631,11 @@ export function buildGoldenWindowSummary(vm, optPt = null) {
     if (goingUp) {
       const lotTxt = Number.isFinite(w0.arrivesLotHr) ? formatDecimalClock(w0.arrivesLotHr) : null;
       const liftTxt = Number.isFinite(w0.atLiftHr) ? formatDecimalClock(w0.atLiftHr) : null;
+      const winAccessMin = Number.isFinite(w0.arrivesLotHr) && Number.isFinite(w0.atLiftHr)
+        ? Math.max(0, Math.round((w0.atLiftHr - w0.arrivesLotHr) * 60))
+        : accessMin;
       const tail = lotTxt && liftTxt
-        ? `: parked ~${lotTxt} (+${accessMin}m to lift -> ~${liftTxt}${openClock ? `, first chair ${openClock}` : ''})`
+        ? `: parked ~${lotTxt} (+${winAccessMin}m to lift -> ~${liftTxt}${openClock ? `, first chair ${openClock}` : ''})`
         : '';
       return wins.length > 1
         ? `Golden windows ${spanText}${tail}.`

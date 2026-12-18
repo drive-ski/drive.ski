@@ -3404,7 +3404,7 @@ test('resort ops_context: lot cascade shifts past cutoff, terse events/wind/snow
   assert.equal(journey.midText, '+35m lot/shuttle');
   assert.equal(journey.activeLot.lotName, 'Far East Lot');
 
-  // Why sheet renders Mountain & Parking section cleanly
+  // Why sheet renders actionable Mountain & Parking facts cleanly (no noisy walk-time table)
   const titleEl = { textContent: '' };
   const subEl = { textContent: '' };
   const bodyEl = { innerHTML: '', querySelector: () => null };
@@ -3412,7 +3412,37 @@ test('resort ops_context: lot cascade shifts past cutoff, terse events/wind/snow
   assert.match(bodyEl.innerHTML, /Mountain &amp; Parking/);
   assert.match(bodyEl.innerHTML, /U\.S\. Grand Prix/);
   assert.match(bodyEl.innerHTML, /46 mph gusts/);
-  assert.match(bodyEl.innerHTML, /Far East Lot/);
+  assert.match(bodyEl.innerHTML, /~35m via Far East Lot \(shuttle\)/);
+  assert.doesNotMatch(bodyEl.innerHTML, /Before 8:10 AM:/);
+
+  // Quiet day with no events/wind/snow/VMS omits Mountain & Parking card entirely
+  const quietBody = { innerHTML: '', querySelector: () => null };
+  const quietVm = {
+    ...fakeVm,
+    resort: {
+      ...fakeVm.resort,
+      opsContext: { ...opsCtx, daily_events: [], wind_hold: { expected_risk: 'NONE', max_gust_ms: 5.0 }, snow_check: { status: 'UNCONFIRMED' } },
+    },
+  };
+  renderWhySheetContent({ titleEl, subEl, bodyEl: quietBody, vm: quietVm, activePt: quietVm.hourly[0] });
+  assert.doesNotMatch(quietBody.innerHTML, /Mountain &amp; Parking/);
+
+  // Stage-aware lot cascade silently drives selectSkiDayWindow when overflow pushes lift arrival late
+  const { selectSkiDayWindow } = await import('../js/uncertainty.js');
+  const lateHourly = [
+    { hour: 6.5, durationS: 5700, delayMin: 10, past: false, closed: false }, // lot 8:05 -> Alpine +24m -> lift 8:29 (on time for 8:30)
+    { hour: 7, durationS: 5400, delayMin: 5, past: false, closed: false },    // lot 8:30 -> flat +24m = 8:54, Far East +35m = 9:05 (late!)
+  ];
+  const selNoOps = selectSkiDayWindow(lateHourly, {
+    dir: 'wb', liftOpen: '08:40', liftClose: '16:00', hasEveningTown: false, isToday: false,
+    parkToLiftMin: 24, demandTier: 'normal_weekend', opsContext: null,
+  });
+  const selWithOps = selectSkiDayWindow(lateHourly, {
+    dir: 'wb', liftOpen: '08:40', liftClose: '16:00', hasEveningTown: false, isToday: false,
+    parkToLiftMin: 24, demandTier: 'normal_weekend', opsContext: opsCtx,
+  });
+  assert.equal(selNoOps.best.hour, 7, 'without lot cascade, faster 7:00 drive wins');
+  assert.equal(selWithOps.best.hour, 6.5, 'with Far East overflow (+11m), solver pulls departure before 8:10 cutoff');
 
   // Parity when parkToLiftMin exceeds raw stage access_min, strict wind enum clamping, and honest VMS cue
   const { normalizeWindHoldRisk } = await import('../js/view_model.js');

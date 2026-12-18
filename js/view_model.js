@@ -548,6 +548,8 @@ export function solveAdaptiveRouteDay(routeDay, dir, feederMap, resortMeta, loca
     hasEveningTown: Boolean(resortMeta.has_evening_town),
     isToday,
     parkToLiftMin: liftTiming.parkToLiftMin,
+    demandTier: liftTiming.demandTier,
+    opsContext: resortMeta.ops_context || null,
   });
 
   const nowHour = isToday ? resolveTodayNowHour(routeDay, hourly, localTime) : null;
@@ -857,6 +859,7 @@ export function buildTripViewModel({ resortFeed, feeders = null, geohash = null,
         liftToCarMin: liftTiming.liftToCarMin,
         demandTier: liftTiming.demandTier,
         lotCutoffLocal: liftTiming.lotCutoffLocal,
+        opsContext: resortFeed.resort.ops_context || null,
         minDepartHr,
       });
 
