@@ -336,6 +336,9 @@ function deriveResorts(raw, resortsList, regionId) {
       }
     }
   }
+  if (typeof raw?.default_resort === 'string' && raw.default_resort.trim()) {
+    slugs.add(raw.default_resort.trim().toLowerCase());
+  }
   if (slugs.size === 0 && regionId === 'co') {
     for (const s of DEFAULT_CO_RESORT_SLUGS) slugs.add(s);
   }
@@ -477,6 +480,22 @@ export function getRegionTimezone(region = null) {
 
 export function getRegionUnitSystem(region = null) {
   return getRegionConfig(region)?.unit_system === 'metric' ? 'metric' : 'imperial';
+}
+
+export function formatSpeed(mph, unitSystem = null) {
+  if (!Number.isFinite(mph)) return null;
+  const units = unitSystem || getRegionUnitSystem();
+  if (units === 'metric') return `${Math.round(mph * 1.609344)} km/h`;
+  return `${Math.round(mph)} mph`;
+}
+
+export function formatSpeedRange(minMph, maxMph, unitSystem = null) {
+  if (!Number.isFinite(minMph) || !Number.isFinite(maxMph)) return null;
+  const units = unitSystem || getRegionUnitSystem();
+  if (units === 'metric') {
+    return `${Math.round(minMph * 1.609344)}-${Math.round(maxMph * 1.609344)} km/h`;
+  }
+  return `${Math.round(minMph)}-${Math.round(maxMph)} mph`;
 }
 
 export function getRegionDefaultResort(region = null) {
@@ -645,13 +664,82 @@ export function resolveDirKey(container, dir) {
   return null;
 }
 
-export function resolveLiveCompass(liveMap, dir, winningCompass = null, corridorId = null, region = null) {
+export function resolveLiveCompass(
+  liveMap,
+  dir,
+  winningCompass = null,
+  corridorId = null,
+  region = null,
+  tripDirections = null,
+) {
   if (!liveMap || typeof liveMap !== 'object') return null;
+  const cleanDir = String(dir || '').trim().toLowerCase();
+  const semantic = isToMountain(cleanDir)
+    ? 'to_mountain'
+    : isFromMountain(cleanDir)
+      ? 'from_mountain'
+      : null;
   const normCompass = typeof winningCompass === 'string' ? winningCompass.trim().toLowerCase() : '';
+
+  const td =
+    liveMap.trip_directions && typeof liveMap.trip_directions === 'object'
+      ? liveMap.trip_directions
+      : tripDirections && typeof tripDirections === 'object'
+        ? tripDirections
+        : null;
+  if (td && semantic) {
+    if (normCompass && td.catchments && typeof td.catchments === 'object') {
+      for (const catchMap of Object.values(td.catchments)) {
+        const ref = catchMap?.[semantic];
+        const refCompass = typeof ref?.compass === 'string' ? ref.compass.trim().toLowerCase() : '';
+        const refKey = typeof ref?.key === 'string' ? ref.key.trim().toLowerCase() : '';
+        if (refCompass === normCompass && refKey && liveMap[refKey] !== undefined && liveMap[refKey] !== null) {
+          return liveMap[refKey];
+        }
+      }
+    }
+    const rawRef = td[semantic];
+    const tdKey =
+      typeof rawRef === 'string'
+        ? rawRef.trim().toLowerCase()
+        : typeof rawRef?.key === 'string'
+          ? rawRef.key.trim().toLowerCase()
+          : '';
+    if (tdKey && liveMap[tdKey] !== undefined && liveMap[tdKey] !== null) {
+      return liveMap[tdKey];
+    }
+  }
+
+  if (semantic && liveMap[semantic] !== undefined && liveMap[semantic] !== null) {
+    return liveMap[semantic];
+  }
+
+  const hasWbOrEb =
+    (liveMap.wb !== undefined && liveMap.wb !== null) ||
+    (liveMap.eb !== undefined && liveMap.eb !== null);
+  const hasNbOrSb =
+    (liveMap.nb !== undefined && liveMap.nb !== null) ||
+    (liveMap.sb !== undefined && liveMap.sb !== null);
+
+  if (hasWbOrEb && !hasNbOrSb) {
+    const meta = getRegionCorridorMeta(corridorId, region);
+    const defaultToCompass = String(meta.to_mountain || '').trim().toLowerCase();
+    const defaultFromCompass = String(meta.from_mountain || '').trim().toLowerCase();
+    if (normCompass && defaultToCompass && defaultFromCompass && defaultToCompass !== defaultFromCompass) {
+      if (normCompass === defaultToCompass && liveMap.wb !== undefined && liveMap.wb !== null) {
+        return liveMap.wb;
+      }
+      if (normCompass === defaultFromCompass && liveMap.eb !== undefined && liveMap.eb !== null) {
+        return liveMap.eb;
+      }
+    }
+    if (semantic === 'to_mountain' && liveMap.wb !== undefined && liveMap.wb !== null) return liveMap.wb;
+    if (semantic === 'from_mountain' && liveMap.eb !== undefined && liveMap.eb !== null) return liveMap.eb;
+  }
+
   if (normCompass && liveMap[normCompass] !== undefined && liveMap[normCompass] !== null) {
     return liveMap[normCompass];
   }
-  const cleanDir = String(dir || '').trim().toLowerCase();
   if (cleanDir && liveMap[cleanDir] !== undefined && liveMap[cleanDir] !== null) {
     return liveMap[cleanDir];
   }
@@ -675,13 +763,45 @@ export function normalizeRegionId(raw) {
 export function resolveRegionBaseUrl(regionId, defaultBaseUrl = 'https://drive.ski') {
   const norm = normalizeRegionId(regionId);
   if (!norm) return defaultBaseUrl;
+  if (norm === 'co') return 'https://drive.ski';
   return `https://${norm}.drive.ski`;
 }
 
-if (typeof globalThis !== 'undefined' && globalThis.__dsRegion && typeof globalThis.__dsRegion === 'object') {
-  setRegionConfig(
-    globalThis.__dsRegion.region || globalThis.__dsRegion,
-    globalThis.__dsRegion.hubs || null,
-    globalThis.__dsRegion.resorts || null,
+export function hydrateBootRegion(rawBoot = null) {
+  if (!rawBoot || typeof rawBoot !== 'object') return null;
+  const nested = rawBoot.region && typeof rawBoot.region === 'object' ? rawBoot.region : null;
+  const merged = nested ? { ...rawBoot, ...nested } : { ...rawBoot };
+  for (const key of [
+    'hubs',
+    'coverage_bounds',
+    'resort_slugs',
+    'resort_aliases',
+    'default_geohash',
+    'corridors',
+    'direction_semantics',
+    'default_resort',
+    'default_hub',
+    'default_hub_label',
+    'primary_corridor',
+    'zip_ranges',
+    'zip_regex',
+    'state_codes',
+    'state_names',
+    'corridor_landmarks',
+    'corridor_meta',
+    'operational_control_scheme',
+  ]) {
+    if (merged[key] === undefined && rawBoot[key] !== undefined) {
+      merged[key] = rawBoot[key];
+    }
+  }
+  return setRegionConfig(
+    merged,
+    rawBoot.hubs || merged.hubs || null,
+    rawBoot.resorts || merged.resorts || null,
   );
+}
+
+if (typeof globalThis !== 'undefined' && globalThis.__dsRegion && typeof globalThis.__dsRegion === 'object') {
+  hydrateBootRegion(globalThis.__dsRegion);
 }

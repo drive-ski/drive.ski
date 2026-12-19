@@ -12,7 +12,7 @@ import {
 } from './geohash.js';
 import {
   flipDirection, getRegionConfig, getRegionDefaultGeohash, getRegionDefaultHubLabel, getRegionDefaultResort,
-  getRegionHubs, getRegionShortName, isToMountain, resolveDirectionSemantics, setRegionConfig,
+  getRegionHubs, getRegionResortSlugs, getRegionShortName, isToMountain, resolveDirectionSemantics, setRegionConfig,
 } from './core/region.js';
 import {
   buildHeroJourney, buildReliabilityMeter, buildTripViewModel, formatHeroBounds, formatHourParts,
@@ -22,27 +22,11 @@ import {
 import { buildObservedActualStatParts } from './core/observed_actuals.js';
 import { attachCurveScrub, renderWaveCurve } from './curve.js';
 import {
-  LIVE_REFRESH_INTERVAL_MS,
-  RECEIPTS_CACHE_TTL_MS,
-  RESORT_CACHE_TTL_MS,
-  VISIBILITY_REFRESH_MIN_AGE_MS,
-  bindLiveRefreshLifecycle,
-  bindShareAndInstallControls,
-  consumeBootPrefetch,
-  createDeferredAnalyticsBridge,
-  createTtlFeedCache,
-  escHtml as esc,
-  fetchJsonNoCache as fetchJson,
-  hidePopoverById as hidePopover,
-  hydrateBootFeeds,
-  isPickerPopoverOpen,
-  isPopoverOpen,
-  loadSavedAppState,
-  recordMorningWbVisit,
-  saveAppState,
-  shouldSmartFlipToReturn,
-  showToastMessage as showToast,
-  wireDeferredErrorAndLifecycle,
+  LIVE_REFRESH_INTERVAL_MS, RECEIPTS_CACHE_TTL_MS, RESORT_CACHE_TTL_MS, VISIBILITY_REFRESH_MIN_AGE_MS,
+  bindLiveRefreshLifecycle, bindShareAndInstallControls, consumeBootPrefetch, createDeferredAnalyticsBridge,
+  createTtlFeedCache, escHtml as esc, fetchJsonNoCache as fetchJson, hidePopoverById as hidePopover,
+  hydrateBootFeeds, isPickerPopoverOpen, isPopoverOpen, loadSavedAppState, recordMorningWbVisit,
+  saveAppState, shouldSmartFlipToReturn, showToastMessage as showToast, wireDeferredErrorAndLifecycle,
 } from './core/live_refresh.js';
 
 const STORAGE_KEY = 'drive_ski_state_v2';
@@ -72,33 +56,15 @@ const loadPlacesSearch = () =>
 const analyticsBridge = createDeferredAnalyticsBridge({ loadModule: () => import('./analytics.js') });
 
 const state = {
-  index: null,
-  indexPromise: null,
-  feeders: null,
-  places: null,
+  index: null, indexPromise: null, feeders: null, places: null,
   resortCache: createTtlFeedCache({ ttlMs: RESORT_CACHE_TTL_MS }),
   receiptsCache: createTtlFeedCache({ ttlMs: RECEIPTS_CACHE_TTL_MS }),
-  resort: getRegionDefaultResort(),
-  dir: resolveDirectionSemantics().toMountainKey,
-  geohash: getRegionDefaultGeohash(),
-  date: null,
-  explicitDate: false,
-  selectedHour: null,
-  receiptsRange: 'today',
-  receiptsPickerOpen: false,
-  vm: null,
-  curvePoints: [],
-  pendingTripTrigger: 'initial',
-  lastTripEventKey: '',
-  scrubTimer: null,
-  searchMissTimer: { id: null },
-  lastSearchMissKey: { value: '' },
-  liveRefresh: null,
-  pendingRefreshRender: false,
-  lastRenderedHour: null,
-  swRegistration: null,
-  hadUrlDir: false,
-  smartFlipEvaluated: false,
+  resort: getRegionDefaultResort(), dir: resolveDirectionSemantics().toMountainKey, geohash: getRegionDefaultGeohash(),
+  date: null, explicitDate: false, selectedHour: null, receiptsRange: 'today', receiptsPickerOpen: false,
+  vm: null, curvePoints: [], pendingTripTrigger: 'initial', lastTripEventKey: '',
+  scrubTimer: null, searchMissTimer: { id: null }, lastSearchMissKey: { value: '' },
+  liveRefresh: null, pendingRefreshRender: false, lastRenderedHour: null,
+  swRegistration: null, hadUrlDir: false, smartFlipEvaluated: false,
 };
 
 function buildTripProps(m, vm, activePt = null) {
@@ -185,6 +151,15 @@ function updateFreshnessIndicator(vm) {
   freshEl.hidden = !fresh.isStale;
   freshEl.classList.toggle('ds-fresh--stale', fresh.isStale);
   freshEl.textContent = fresh.isStale ? fresh.text : '';
+}
+
+function syncRegionChrome() {
+  const addrInput = document.getElementById('ds-address-input');
+  if (addrInput) {
+    const label = `${getRegionShortName() || 'Local'} ZIP code or city`;
+    addrInput.placeholder = label;
+    addrInput.setAttribute('aria-label', label);
+  }
 }
 
 function syncBrowserUrl(vm) {
@@ -587,6 +562,7 @@ async function refreshLiveData() {
   if (indexRes.status === 'fulfilled' && indexRes.value) {
     state.index = indexRes.value;
     if (indexRes.value.region) setRegionConfig(indexRes.value.region, indexRes.value.hubs || null, indexRes.value.resorts || null);
+    syncRegionChrome();
   }
   if (resortRes.status !== 'fulfilled') {
     updateFreshnessIndicator(state.vm);
@@ -630,12 +606,17 @@ function wireOriginSearch() {
   const gpsBtn = document.getElementById('ds-gps-btn');
   if (!input || !suggest) return;
 
+  const setSuggestOpen = (open) => {
+    suggest.hidden = !open;
+    input.setAttribute('aria-expanded', String(Boolean(open)));
+  };
+
   const selectZone = (gh, method = 'local_place') => {
     state.geohash = gh;
     state.selectedHour = null;
     state.pendingTripTrigger = 'origin_pick';
     input.value = '';
-    suggest.hidden = true;
+    setSuggestOpen(false);
     suggest.innerHTML = '';
     persistState();
     hidePopover('ds-origin-pop');
@@ -677,7 +658,7 @@ function wireOriginSearch() {
             `<button type="button" class="ds-suggest__item" data-local="${idx}" role="option"><span>${esc(m.label)} <span class="ds-suggest__meta">· ${esc(m.sub)}</span></span><span class="ds-suggest__sub">${esc(m.geohash)}</span></button>`,
         )
         .join('');
-      suggest.hidden = false;
+      setSuggestOpen(true);
       suggest.querySelectorAll('[data-local]').forEach((btn) => {
         btn.addEventListener('click', () => selectZone(matches[Number(btn.dataset.local)].geohash, 'local_place'));
       });
@@ -686,17 +667,17 @@ function wireOriginSearch() {
 
     if (placesMod?.looksLikeStreetQuery(q)) {
       suggest.innerHTML = `<div class="ds-suggest__item"><span>Enter your 5-digit ${esc(getRegionShortName())} ZIP code, city, or tap GPS</span></div>`;
-      suggest.hidden = false;
+      setSuggestOpen(true);
       return;
     }
 
     if (q.length >= 3) {
       suggest.innerHTML = `<div class="ds-suggest__item"><span>No ${esc(getRegionShortName())} ZIP or city match; try a 5-digit ZIP or GPS</span></div>`;
-      suggest.hidden = false;
+      setSuggestOpen(true);
       return;
     }
 
-    suggest.hidden = true;
+    setSuggestOpen(false);
     suggest.innerHTML = '';
   };
 
@@ -705,7 +686,7 @@ function wireOriginSearch() {
     latestTopChoice = null;
     if (q.length < 2) {
       clearTimeout(state.searchMissTimer.id);
-      suggest.hidden = true;
+      setSuggestOpen(false);
       suggest.innerHTML = '';
       return;
     }
@@ -715,7 +696,7 @@ function wireOriginSearch() {
       const gh = encodeGeohash(direct.lat, direct.lon, 6);
       latestTopChoice = { gh, method: 'coords' };
       suggest.innerHTML = `<button type="button" class="ds-suggest__item" role="option"><span>Use coordinates</span><span class="ds-suggest__sub">${esc(gh)}</span></button>`;
-      suggest.hidden = false;
+      setSuggestOpen(true);
       suggest.querySelector('button').addEventListener('click', () => selectZone(gh, 'coords'));
       return;
     }
@@ -839,23 +820,35 @@ function getCurrentActivePoint(vm) {
   return (hr !== null ? resolvePointAtHour(vm.hourly, hr) : null) || (!vm.pastWindow ? vm.hourly[0] : null);
 }
 
+function resolveRouteSelection(loc, saved, cur = {}) {
+  const parsed = parseRouteUrl(loc.search, loc.hash, loc.pathname);
+  const urlGeohashOutOfRange = !parsed.geohash && hasOutOfRangeGeohashParam(loc.search, loc.hash, loc.pathname);
+  return {
+    parsed,
+    urlGeohashOutOfRange,
+    resort: normalizeResortSlug(parsed.resort) || normalizeResortSlug(saved.resort) || normalizeResortSlug(cur.resort) || getRegionDefaultResort(),
+    dir: normalizeDirection(parsed.dir) || normalizeDirection(cur.dir) || normalizeDirection(saved.dir) || resolveDirectionSemantics().toMountainKey,
+    geohash:
+      (isInRegionGeohash(parsed.geohash) && parsed.geohash) ||
+      (isInRegionGeohash(cur.geohash) && cur.geohash) ||
+      (!urlGeohashOutOfRange && isInRegionGeohash(saved.geohash) && saved.geohash) ||
+      getRegionDefaultGeohash(),
+  };
+}
+
 async function init() {
   const saved = loadSavedState();
-  const parsed = parseRouteUrl(window.location.search, window.location.hash, window.location.pathname);
-  const urlGeohashOutOfRange =
-    !parsed.geohash && hasOutOfRangeGeohashParam(window.location.search, window.location.hash, window.location.pathname);
+  const initLocation = { search: window.location.search, hash: window.location.hash, pathname: window.location.pathname };
+  const initial = resolveRouteSelection(initLocation, saved);
+  const { parsed, urlGeohashOutOfRange } = initial;
 
-  state.resort = normalizeResortSlug(parsed.resort) || normalizeResortSlug(saved.resort) || getRegionDefaultResort();
+  state.resort = initial.resort;
   state.hadUrlDir = Boolean(parsed.dir);
-  state.dir = normalizeDirection(parsed.dir) || normalizeDirection(saved.dir) || resolveDirectionSemantics().toMountainKey;
-  state.geohash =
-    (isInRegionGeohash(parsed.geohash) && parsed.geohash) ||
-    (!urlGeohashOutOfRange && isInRegionGeohash(saved.geohash) && saved.geohash) ||
-    getRegionDefaultGeohash();
-  if (parsed.date) {
-    state.date = parsed.date;
-    state.explicitDate = true;
-  }
+  state.dir = initial.dir;
+  state.geohash = initial.geohash;
+  if (parsed.date) { state.date = parsed.date; state.explicitDate = true; }
+  const initialBootIncomplete =
+    !getRegionConfig()?.coverage_bounds || getRegionHubs().length === 0 || getRegionResortSlugs().size === 0 || !state.resort || !state.geohash;
 
   const hadUrlRoute = Boolean(parsed.resort || parsed.geohash || parsed.dir || parsed.date);
   const hadSavedState = Boolean(saved.resort || saved.geohash || saved.dir);
@@ -865,6 +858,7 @@ async function init() {
     { event: 'session_start', properties: { entry_source: entrySource } },
   );
 
+  syncRegionChrome();
   wireControls();
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
@@ -880,13 +874,25 @@ async function init() {
   };
 
   const { indexPromise } = await hydrateBootFeeds({
-    resort: state.resort,
-    resortCache: state.resortCache,
-    boot: consumeBootPrefetch(window),
-    fetchJson,
+    resort: state.resort, resortCache: state.resortCache, boot: consumeBootPrefetch(window), fetchJson,
     onIndex: (idx) => {
       state.index = idx;
       if (idx?.region) setRegionConfig(idx.region, idx.hubs || null, idx.resorts || null);
+      syncRegionChrome();
+      const next = resolveRouteSelection(initLocation, saved, state);
+      const resortChanged = Boolean(next.resort && next.resort !== state.resort);
+      const changed = resortChanged || (next.geohash && next.geohash !== state.geohash) || (next.dir && next.dir !== state.dir);
+      if (initialBootIncomplete || changed) {
+        if (next.resort) state.resort = next.resort;
+        if (next.geohash) state.geohash = next.geohash;
+        if (next.dir) state.dir = next.dir;
+        if (next.parsed.dir) state.hadUrlDir = true;
+        if (next.parsed.date && !state.explicitDate) { state.date = next.parsed.date; state.explicitDate = true; }
+        renderResortPicker();
+        if (resortChanged) void loadAndRender();
+        else if (state.resortCache.get(state.resort)) renderAll();
+        return;
+      }
       renderResortPicker();
       if (state.vm) renderPickers(state.vm);
     },
@@ -898,8 +904,7 @@ async function init() {
     onLive: ({ resortData, feedersData, previewGen, previewHadFeeders }) => {
       if (!resortData) return;
       if (feedersData) state.feeders = feedersData;
-      const needsRender =
-        !previewGen || !state.vm || resortData.generated_at_utc !== previewGen || Boolean(state.feeders) !== previewHadFeeders;
+      const needsRender = !previewGen || !state.vm || resortData.generated_at_utc !== previewGen || Boolean(state.feeders) !== previewHadFeeders;
       state.pendingTripTrigger = 'initial';
       try {
         if (needsRender) renderAll();
@@ -926,20 +931,11 @@ async function init() {
     },
   });
   state.indexPromise = indexPromise;
-
   state.liveRefresh = bindLiveRefreshLifecycle({
-    refresh: refreshLiveData,
-    getSwRegistration: () => state.swRegistration,
-    onPendingRenderRelease: () => {
-      if (!state.pendingRefreshRender) return;
-      state.pendingRefreshRender = false;
-      safeRenderPreservingWhyScroll();
-    },
-    intervalMs: LIVE_REFRESH_INTERVAL_MS,
-    minVisibilityAgeMs: VISIBILITY_REFRESH_MIN_AGE_MS,
+    refresh: refreshLiveData, getSwRegistration: () => state.swRegistration,
+    onPendingRenderRelease: () => { if (state.pendingRefreshRender) { state.pendingRefreshRender = false; safeRenderPreservingWhyScroll(); } },
+    intervalMs: LIVE_REFRESH_INTERVAL_MS, minVisibilityAgeMs: VISIBILITY_REFRESH_MIN_AGE_MS,
   });
 }
 
-if (typeof window !== 'undefined' && typeof document !== 'undefined') {
-  init();
-}
+if (typeof window !== 'undefined' && typeof document !== 'undefined') init();

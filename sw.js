@@ -60,7 +60,30 @@ async function precacheFresh(cache) {
   );
 }
 
-function saveToCache(event, cacheName, cacheKey, response, { stripTiming = false } = {}) {
+function isBypassPath(pathname) {
+  return (
+    pathname === '/_billing' ||
+    pathname.startsWith('/_billing/') ||
+    pathname === '/_p' ||
+    pathname.startsWith('/_p/') ||
+    pathname === '/_feedback' ||
+    pathname.startsWith('/_feedback/') ||
+    pathname === '/mcp' ||
+    pathname.startsWith('/mcp/')
+  );
+}
+
+function isNoStore(req, response) {
+  if (req && req.cache === 'no-store') return true;
+  const cc =
+    response && response.headers && typeof response.headers.get === 'function'
+      ? String(response.headers.get('cache-control') || '')
+      : '';
+  return /\bno-store\b/i.test(cc);
+}
+
+function saveToCache(event, cacheName, cacheKey, response, { stripTiming = false, req = null } = {}) {
+  if (isNoStore(req, response)) return;
   const copy = response.clone();
   const toStore = stripTiming ? stripServerTiming(copy) : copy;
   const write = caches
@@ -96,7 +119,9 @@ async function networkFirst(
       }
       const preloaded = await preloadResponse;
       if (preloaded && preloaded.ok && !preloaded.redirected) {
-        saveToCache(event, cacheName, cacheKey, preloaded, { stripTiming: isNavigate });
+        if (!isNoStore(req, preloaded)) {
+          saveToCache(event, cacheName, cacheKey, preloaded, { stripTiming: isNavigate, req });
+        }
         return preloaded;
       }
       if (preloaded && preloaded.type === 'opaqueredirect') {
@@ -105,8 +130,8 @@ async function networkFirst(
     }
     const fetchReq = bypassHttpCache ? new Request(req, { cache: 'no-cache' }) : req;
     const res = await fetch(fetchReq);
-    if (res.ok && !res.redirected) {
-      saveToCache(event, cacheName, cacheKey, res, { stripTiming: isNavigate });
+    if (res.ok && !res.redirected && !isNoStore(req, res)) {
+      saveToCache(event, cacheName, cacheKey, res, { stripTiming: isNavigate, req });
     }
     return res;
   } catch {
@@ -115,11 +140,12 @@ async function networkFirst(
 }
 
 async function cacheFirstVersioned(event, req) {
+  if (req && req.cache === 'no-store') return fetch(req);
   const cached = await caches.match(req);
   if (cached) return cached;
   const res = await fetch(req);
-  if (res.ok && !res.redirected) {
-    saveToCache(event, SHELL_CACHE, req, res);
+  if (res.ok && !res.redirected && !isNoStore(req, res)) {
+    saveToCache(event, SHELL_CACHE, req, res, { req });
   }
   return res;
 }
@@ -152,6 +178,7 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  if (isBypassPath(url.pathname) || req.cache === 'no-store') return;
 
   if (url.pathname.endsWith('/js/analytics.js')) {
     event.respondWith(networkFirst(event, req, SHELL_CACHE, { bypassHttpCache: true }));

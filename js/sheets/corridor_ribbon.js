@@ -7,6 +7,8 @@
  */
 
 import {
+  formatSpeed,
+  formatSpeedRange,
   getRegionCorridorMeta,
   getRegionPrimaryCorridor,
   isToMountain,
@@ -41,6 +43,27 @@ export const ROUTE_DISPLAY_META = {
   g_co72_arvada: { corridorId: 'CO-72', label: 'CO-72 Coal Creek', fromLabel: 'Arvada', midLabel: 'Coal Creek', toLabel: 'Nederland' },
   corridor_us40: { corridorId: 'US-40', label: 'US-40 Berthoud', fromLabel: 'Empire', midLabel: 'Berthoud Pass', toLabel: 'Winter Park' },
 };
+
+export function resolveRouteDisplayMeta(routeKey, liveRoutes = null, resort = null) {
+  if (!routeKey) return null;
+  if (routeKey in ROUTE_DISPLAY_META) return ROUTE_DISPLAY_META[routeKey];
+  if (routeKey === 'g_us6_golden') return null;
+  const lr = liveRoutes && typeof liveRoutes === 'object' ? liveRoutes[routeKey] : null;
+  if (!lr || typeof lr !== 'object') return null;
+  const corridorId = String(lr.corridor_id || resort?.corridorId || '').trim().toUpperCase();
+  const label = String(lr.label || corridorId || routeKey).trim();
+  if (!corridorId && !label) return null;
+  const fromLabel = String(lr.from_label || '').trim() || label;
+  const toLabel = String(lr.to_label || resort?.short || '').trim() || label;
+  const midLabel = lr.mid_label != null ? String(lr.mid_label).trim() : '';
+  return {
+    corridorId: corridorId || label,
+    label,
+    fromLabel,
+    midLabel,
+    toLabel,
+  };
+}
 
 const PUBLIC_SOURCE_LABELS = {
   live_cam_cv: 'Cam CV',
@@ -155,10 +178,10 @@ function formatRouteSpeedText(status, meanMph, minMph) {
   const meanOk = Number.isFinite(meanMph);
   const minOk = Number.isFinite(minMph);
   if (status === 'SLOW') {
-    if (minOk && meanOk && meanMph - minMph >= 5) return `${Math.round(minMph)}-${Math.round(meanMph)} mph`;
-    return meanOk ? `${Math.round(meanMph)} mph slow` : 'Slow';
+    if (minOk && meanOk && meanMph - minMph >= 5) return formatSpeedRange(minMph, meanMph);
+    return meanOk ? `${formatSpeed(meanMph)} slow` : 'Slow';
   }
-  return meanOk ? `${Math.round(meanMph)} mph flowing` : 'Flowing';
+  return meanOk ? `${formatSpeed(meanMph)} flowing` : 'Flowing';
 }
 
 export function resolveExplicitRouteKey(activePt) {
@@ -252,10 +275,11 @@ export function formatRoadCondition(raw) {
 }
 
 export function resolveRouteRoadCondition(vm, explicitKey, isStandaloneAlt) {
-  if (isStandaloneAlt) {
+  const routeMeta = isStandaloneAlt ? resolveRouteDisplayMeta(explicitKey, vm.liveRoutes, vm.resort) : null;
+  if (isStandaloneAlt && routeMeta) {
     const direct = vm.liveRoutes?.[explicitKey]?.road_condition;
     if (direct) return direct;
-    if (vm.resort?.corridorId === ROUTE_DISPLAY_META[explicitKey].corridorId) {
+    if (vm.resort?.corridorId === routeMeta.corridorId) {
       return vm.liveCorridor?.road_condition || null;
     }
     return null;
@@ -468,8 +492,8 @@ function formatStillConditionText(sc) {
   return 'Pass camera advisory';
 }
 
-function buildStandaloneRouteSegments(liveRoute, routeKey, resort, dir, fallbackLiveDir, activePt) {
-  const meta = ROUTE_DISPLAY_META[routeKey];
+function buildStandaloneRouteSegments(liveRoute, routeKey, resort, dir, fallbackLiveDir, activePt, resolvedMeta = null) {
+  const meta = resolvedMeta || resolveRouteDisplayMeta(routeKey, liveRoute ? { [routeKey]: liveRoute } : null, resort);
   if (!meta) return null;
   const goingUp = isToMountain(dir);
   const { dirLabel: standaloneDirLabel } = resolveCorridorDir(meta.corridorId, dir, liveRoute);
@@ -526,7 +550,7 @@ function buildStandaloneRouteSegments(liveRoute, routeKey, resort, dir, fallback
         label: routeLabel,
         mpRange: goingUp ? `${fromLbl} → ${toLbl}` : `${toLbl} → ${fromLbl}`,
         status: 'FLOWING',
-        speedText: `~${Math.round(liveRoute.inferred_mph)} mph est. flowing`,
+        speedText: `~${formatSpeed(liveRoute.inferred_mph)} est. flowing`,
       });
     } else if (bad.length > 0 || slow.length > 0) {
       if (bad.length > 0) {
@@ -621,7 +645,7 @@ function buildStandaloneRouteSegments(liveRoute, routeKey, resort, dir, fallback
         label: routeLabel,
         mpRange: goingUp ? `${fromLbl} → ${toLbl}` : `${toLbl} → ${fromLbl}`,
         status: routeStatus,
-        speedText: estMph !== null ? `~${estMph} mph est. ${stateWord}` : formatRouteSpeedText(routeStatus, null, null),
+        speedText: estMph !== null ? `~${formatSpeed(estMph)} est. ${stateWord}` : formatRouteSpeedText(routeStatus, null, null),
       });
     }
     const destName = resort?.short || toLbl;
@@ -780,8 +804,9 @@ export function buildCorridorSegments(liveDir, resort, dir = 'wb', opts = {}) {
   const { activePt = null, liveRoutes = null } = opts || {};
   const routeKey = resolveRouteKey(activePt, resort);
 
-  if (routeKey in ROUTE_DISPLAY_META) {
-    return buildStandaloneRouteSegments(liveRoutes?.[routeKey] || null, routeKey, resort, dir, liveDir, activePt);
+  const routeMeta = resolveRouteDisplayMeta(routeKey, liveRoutes, resort);
+  if (routeMeta) {
+    return buildStandaloneRouteSegments(liveRoutes?.[routeKey] || null, routeKey, resort, dir, liveDir, activePt, routeMeta);
   }
 
   if (resort?.corridorId === 'US-40') {

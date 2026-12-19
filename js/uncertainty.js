@@ -415,7 +415,7 @@ export function selectSkiDayWindow(
       fallbackAccessMin: baseP2lMin,
       accessProfile,
       isWeekend,
-      vmsParkingAlert: opsContext?.vms_parking_alert || null,
+      vmsParkingAlert: isToday ? (opsContext?.vms_parking_alert || null) : null,
       lotCutoffLocal,
     });
     return (lot ? lot.effectiveAccessMin : baseP2lMin) / 60;

@@ -567,6 +567,20 @@ export function bindAppLinkAndErrorTracking(client, getContext) {
         resort: ctx.resort || null,
       });
     });
+    window.addEventListener('unhandledrejection', (e) => {
+      const ctx = getContext() || {};
+      const r = e?.reason;
+      const errName = r instanceof Error
+        ? (r.name || 'Error')
+        : (typeof r === 'object' && r !== null && typeof r.name === 'string' && r.name.trim() ? r.name.trim() : 'Rejection');
+      client.track('client_error', {
+        error_kind: 'unhandled_rejection',
+        error_name: errName,
+        source_file: sanitizeErrorSource(r?.fileName || 'js/app.js'),
+        line: Number.isFinite(r?.lineNumber) ? r.lineNumber : null,
+        resort: ctx.resort || null,
+      });
+    });
   }
 }
 

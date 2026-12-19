@@ -687,7 +687,7 @@ test('Official MCP Registry server.json, root npm package, discovery manifests, 
   assert.equal(rootPkgJson.exports, undefined);
   assert.equal(rootPkgJson.dependencies, undefined);
   assert.equal(rootPkgJson.devDependencies, undefined);
-  assert.equal(rootPkgJson.scripts, undefined);
+  assert.deepEqual(rootPkgJson.scripts, { test: 'node --test tests/*.test.mjs' });
   assert.ok(Array.isArray(rootPkgJson.files) && rootPkgJson.files.length > 0);
   const packedSet = new Set(rootPkgJson.files);
   for (const rel of rootPkgJson.files) {
@@ -1375,7 +1375,7 @@ test('MCP plan_ski_return prompt and :15 summary/breakdown/miss_explanation cont
 test('multi-region MCP supports --region CLI/env resolution, subdomain short_url, widened corridors, and California Tahoe feeds', async () => {
   // 1. CLI --region and DRIVE_SKI_REGION env resolution
   assert.equal(resolveServerBaseUrl([], {}), 'https://drive.ski');
-  assert.equal(resolveServerBaseUrl(['--region', 'co'], {}), 'https://co.drive.ski');
+  assert.equal(resolveServerBaseUrl(['--region', 'co'], {}), 'https://drive.ski');
   assert.equal(resolveServerBaseUrl(['--region=ca'], {}), 'https://ca.drive.ski');
   assert.equal(resolveServerBaseUrl([], { DRIVE_SKI_REGION: 'ca' }), 'https://ca.drive.ski');
   assert.equal(
@@ -1465,8 +1465,12 @@ test('multi-region MCP supports --region CLI/env resolution, subdomain short_url
     },
     active_alerts: [],
     live_corridor: {
-      eb: { status: 'SLOW', has_closure: false, coverage_pct: 90, mean_mph: 38, freshness_s: 60 },
-      wb: { status: 'FLOWING', has_closure: false, coverage_pct: 88, mean_mph: 62, freshness_s: 60 },
+      wb: { status: 'SLOW', has_closure: false, coverage_pct: 90, mean_mph: 38, freshness_s: 60 },
+      eb: { status: 'FLOWING', has_closure: false, coverage_pct: 88, mean_mph: 62, freshness_s: 60 },
+      trip_directions: {
+        to_mountain: { key: 'wb', compass: 'EB', status: 'SLOW' },
+        from_mountain: { key: 'eb', compass: 'WB', status: 'FLOWING' },
+      },
     },
     route_days: [
       {
@@ -1504,7 +1508,11 @@ test('multi-region MCP supports --region CLI/env resolution, subdomain short_url
         lift_open: '09:00',
         lift_close: '16:00',
         data_quality: 'high',
-        live_corridor_status: { eb: 'SLOW', wb: 'FLOWING' },
+        live_corridor_status: { wb: 'SLOW', eb: 'FLOWING' },
+        trip_directions: {
+          to_mountain: { key: 'wb', compass: 'EB', status: 'SLOW' },
+          from_mountain: { key: 'eb', compass: 'WB', status: 'FLOWING' },
+        },
         routes: { g_i80_applegate: 'I-80 Donner EB' },
       },
     },

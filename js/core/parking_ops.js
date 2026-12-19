@@ -6,7 +6,7 @@
  * full-lot guardrails, terse hero cues, and B3 three-beat journey chains.
  */
 
-import { isToMountain } from './region.js';
+import { formatSpeed, isToMountain } from './region.js';
 
 export const GOLDEN_DEFAULT_PARK_TO_LIFT_MIN = 30;
 export const GOLDEN_MIN_PARK_TO_LIFT_MIN = 5;
@@ -229,6 +229,9 @@ function buildTerseVmsCue(vmsAlert, { hardLockoutPolicy = null } = {}) {
   if (hardLockoutPolicy === 'shelf_road_turnaround' && VMS_FULL_RE.test(clean)) {
     return 'Shelf Rd closed · turn around';
   }
+  if (hardLockoutPolicy === 'full_lot_turnaround' && VMS_FULL_RE.test(clean)) {
+    return 'Lots full · turn around';
+  }
   if (/\bfull\b/i.test(clean)) return 'Highway sign: lot full';
   const clipped = clean.length <= 32 ? clean : `${clean.slice(0, 31).trimEnd()}…`;
   return `Highway sign: ${clipped}`;
@@ -274,7 +277,7 @@ export function resolveOpsCueForDate(opsContext, dateIso, { isToday = false, act
     if (vmsTxt) cue = { text: vmsTxt, tone: 'warn', kind: 'vms' };
   } else if (windRisk === 'HIGH') {
     cue = {
-      text: maxGustMph ? `Wind hold risk · ${maxGustMph} mph gusts` : 'Wind hold risk today',
+      text: maxGustMph ? `Wind hold risk · ${formatSpeed(maxGustMph)} gusts` : 'Wind hold risk today',
       tone: 'warn',
       kind: 'wind',
     };
@@ -287,7 +290,7 @@ export function resolveOpsCueForDate(opsContext, dateIso, { isToday = false, act
   } else if (snowStatus === 'UNDERPERFORMED' && confirmedIn !== null && forecastIn !== null) {
     cue = { text: `${confirmedIn}" fell vs ${forecastIn}" forecast`, tone: 'warn', kind: 'snow' };
   } else if (windRisk === 'ELEVATED' && maxGustMph) {
-    cue = { text: `Gusty ridges · ${maxGustMph} mph`, tone: 'warn', kind: 'wind' };
+    cue = { text: `Gusty ridges · ${formatSpeed(maxGustMph)}`, tone: 'warn', kind: 'wind' };
   } else if (activeLot?.turnoverActive) {
     cue = {
       text: activeLot.savedVsPeakMin >= 4 ? 'Midday turnover · close lots open' : 'Parking opening · shorter walk',

@@ -114,11 +114,14 @@ export function solveCompareResortOnDay(
   resortDayRaw,
   feederMap,
   localTime,
-  { dir, arriveByHour, confidenceLevel },
+  { dir, arriveByHour, confidenceLevel, activeAlerts = null },
 ) {
-  const unpacked = unpackCompareResortDay(dayObj, resortDayRaw, meta);
+  const opsCtx = meta.ops_context || meta.ops_summary || null;
+  const effectiveAlerts = meta.active_alerts || dayObj.active_alerts || activeAlerts || null;
+  const metaWithOps = meta.ops_context ? meta : (opsCtx ? { ...meta, ops_context: opsCtx } : meta);
+  const unpacked = unpackCompareResortDay(dayObj, resortDayRaw, metaWithOps);
   const solved = unpacked
-    ? solveAdaptiveRouteDay(unpacked, dir, feederMap, meta, localTime)
+    ? solveAdaptiveRouteDay(unpacked, dir, feederMap, metaWithOps, localTime, effectiveAlerts)
     : null;
   if (!solved) {
     return { slug, meta, solved: null, hourly: [], bestPt: null, arriveByRec: null, pastWindow: true };
@@ -138,13 +141,14 @@ export function solveCompareResortOnDay(
     dayKind: dayObj.day_kind,
     isHoliday: Boolean(dayObj.is_holiday),
     hourly,
-    activeAlerts: meta.active_alerts || dayObj.active_alerts || null,
+    activeAlerts: effectiveAlerts,
     closedPortals: meta.closed_portals || null,
   });
   const minDepartHr = resolveMinDepartHour(localTime, {
     date: dayObj.date,
     horizonDays: dayObj.horizon_days ?? 0,
   });
+  const isTodayCmp = (dayObj.horizon_days ?? 0) === 0;
   const isWkndCmp = String(dayObj.day_kind || '').trim().toLowerCase() === 'weekend' || Boolean(dayObj.is_holiday);
   const goldenWindows = solved.pastWindow
     ? []
@@ -157,10 +161,10 @@ export function solveCompareResortOnDay(
         liftToCarMin: liftTiming.liftToCarMin,
         demandTier: liftTiming.demandTier,
         lotCutoffLocal: liftTiming.lotCutoffLocal,
-        opsContext: meta.ops_context || null,
+        opsContext: opsCtx,
         accessProfile: meta.access_profile || null,
         isWeekend: isWkndCmp,
-        vmsParkingAlert: meta.ops_context?.vms_parking_alert || null,
+        vmsParkingAlert: isTodayCmp ? (opsCtx?.vms_parking_alert || null) : null,
         minDepartHr,
       });
   const goldenWindowStatus = resolveGoldenWindowStatus({
@@ -169,7 +173,12 @@ export function solveCompareResortOnDay(
     pastWindow: Boolean(solved.pastWindow),
     minDepartHr,
     goldenWindows,
-    date: { dayKind: dayObj.day_kind, isHoliday: Boolean(dayObj.is_holiday) },
+    date: {
+      key: isTodayCmp ? 'today' : ((dayObj.horizon_days ?? 0) === 1 ? 'tomorrow' : 'outlook'),
+      horizonDays: dayObj.horizon_days ?? 0,
+      dayKind: dayObj.day_kind,
+      isHoliday: Boolean(dayObj.is_holiday),
+    },
     resort: {
       liftOpen: liftTiming.liftOpen,
       liftClose: meta.lift_close,
@@ -178,7 +187,7 @@ export function solveCompareResortOnDay(
       liftToCarMin: liftTiming.liftToCarMin,
       demandTier: liftTiming.demandTier,
       lotCutoffLocal: liftTiming.lotCutoffLocal,
-      opsContext: meta.ops_context || null,
+      opsContext: opsCtx,
       accessProfile: meta.access_profile || null,
     },
   });
@@ -287,7 +296,13 @@ export async function executeCompareResorts(
     });
   }
 
-  const solveOpts = { dir: dirResolved.dir, arriveByHour, confidenceLevel };
+  const resolveCompareAlerts = (slug) => {
+    const raw = compareFeed?.active_alerts;
+    if (Array.isArray(raw)) return raw;
+    if (isPlainObject(raw) && Array.isArray(raw[slug])) return raw[slug];
+    return null;
+  };
+  const baseSolveOpts = { dir: dirResolved.dir, arriveByHour, confidenceLevel };
   const day0Cache = new Map();
   let dayObj;
   if (dateResolved.dateIso) {
@@ -304,7 +319,7 @@ export async function executeCompareResorts(
           days[0].resorts?.[s],
           feederMap,
           compareFeed.local_time || '',
-          solveOpts,
+          { ...baseSolveOpts, activeAlerts: resolveCompareAlerts(s) },
         );
         day0Cache.set(s, probed);
         if (!probed.pastWindow) allPastToday = false;
@@ -325,7 +340,7 @@ export async function executeCompareResorts(
           dayObj.resorts?.[slug],
           feederMap,
           compareFeed.local_time || '',
-          solveOpts,
+          { ...baseSolveOpts, activeAlerts: resolveCompareAlerts(slug) },
         );
     const {
       solved, hourly, bestPt, optHour, optPt, liftTiming, goldenWindows, goldenWindowStatus, arriveByRec,
@@ -359,7 +374,14 @@ export async function executeCompareResorts(
       typeof corridorRaw === 'string'
         ? corridorRaw
         : isPlainObject(corridorRaw)
-          ? resolveLiveCompass(corridorRaw, dirResolved.dir, solved?.winningCompass, meta.corridor_id, activeRegion) ?? null
+          ? resolveLiveCompass(
+              corridorRaw,
+              dirResolved.dir,
+              solved?.winningCompass,
+              meta.corridor_id,
+              activeRegion,
+              meta.trip_directions || null,
+            ) ?? null
           : null;
     const isOpen = Boolean(solved && !solved.pastWindow && !bestPt?.closed);
     const tier = arriveByHour !== null ? (useArriveBy ? 0 : isOpen ? 1 : 2) : isOpen ? 0 : bestPt?.closed ? 1 : 2;
@@ -394,12 +416,14 @@ export async function executeCompareResorts(
           : null,
       arrive_by_leave_clock: arriveByRec?.feasible ? arriveByRec.leave_by_clock : null,
       ...(() => {
-        if (!meta.ops_summary) return {};
-        const dayEvents = (Array.isArray(meta.ops_summary.daily_events) ? meta.ops_summary.daily_events : [])
+        const opsMeta = meta.ops_summary || meta.ops_context || null;
+        if (!opsMeta) return {};
+        const dayEvents = (Array.isArray(opsMeta.daily_events) ? opsMeta.daily_events : [])
           .filter((e) => e?.title && (!e.start_date || e.start_date <= dayObj.date) && (!e.end_date || dayObj.date <= e.end_date))
           .map((e) => String(e.title))
           .slice(0, 2);
-        const windRisk = dayObj.horizon_days === 0 ? normalizeWindHoldRisk(meta.ops_summary.wind_hold_risk) : 'NONE';
+        const rawRisk = opsMeta.wind_hold_risk ?? opsMeta.wind_hold?.expected_risk;
+        const windRisk = dayObj.horizon_days === 0 ? normalizeWindHoldRisk(rawRisk) : 'NONE';
         return {
           ...(dayEvents.length > 0 ? { events: dayEvents } : {}),
           ...(windRisk !== 'NONE' ? { wind_hold_risk: windRisk } : {}),

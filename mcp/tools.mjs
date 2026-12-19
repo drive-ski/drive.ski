@@ -8,9 +8,12 @@
  */
 
 import {
+  getRegionDefaultHubLabel,
   getRegionResortSlugs,
+  getRegionShortName,
   isToMountain,
   normalizeRegionConfig,
+  resolveDirectionSemantics,
 } from '../js/core/region.js';
 import {
   buildDayOptions,
@@ -35,6 +38,7 @@ import {
   bandBounds,
   buildShortUrl,
   clipText,
+  inferHostRegionId,
   isPlainObject,
   resolveMcpArriveBy,
   resolveMcpCorridor,
@@ -568,7 +572,23 @@ const FEEDBACK_CATEGORIES = new Set([
   'other',
 ]);
 
-async function executeSubmitFeedback(args, { publicBaseUrl, fetchImpl, timeoutMs, onSubmitFeedback }) {
+function isSameMcpEndpoint(requestUrl, targetEndpoint) {
+  if (!requestUrl || !targetEndpoint) return false;
+  try {
+    const reqU = new URL(String(requestUrl));
+    const endU = new URL(String(targetEndpoint));
+    const reqPath = reqU.pathname.replace(/\/+$/, '') || '/';
+    const endPath = endU.pathname.replace(/\/+$/, '') || '/';
+    return reqU.origin === endU.origin && (reqPath === endPath || (reqPath === '/' && endPath === '/mcp'));
+  } catch {
+    return false;
+  }
+}
+
+async function executeSubmitFeedback(
+  args,
+  { publicBaseUrl, fetchImpl, timeoutMs, onSubmitFeedback, allowFeedbackRelay = true, requestUrl = null },
+) {
   const category = typeof args.category === 'string' ? args.category.trim().toLowerCase() : '';
   const summary = typeof args.summary === 'string' ? args.summary.trim() : '';
   if (!FEEDBACK_CATEGORIES.has(category)) {
@@ -581,12 +601,19 @@ async function executeSubmitFeedback(args, { publicBaseUrl, fetchImpl, timeoutMs
     return onSubmitFeedback(args);
   }
   const endpoint = `${publicBaseUrl.replace(/\/+$/, '')}/mcp`;
+  if (!allowFeedbackRelay || isSameMcpEndpoint(requestUrl, endpoint)) {
+    throw new Error('Feedback submission is not configured on this endpoint; submit via https://drive.ski or email dan@drive.ski.');
+  }
   const controller = typeof AbortController === 'function' ? new AbortController() : null;
   const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
   try {
     const res = await fetchImpl(endpoint, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'X-Drive-Ski-Relay': '1',
+      },
       body: JSON.stringify({
         jsonrpc: '2.0',
         id: 1,
@@ -632,12 +659,21 @@ export async function executeTool(
     timeoutMs = DEFAULT_UPSTREAM_TIMEOUT_MS,
     nowMs = Date.now(),
     onSubmitFeedback = null,
+    allowFeedbackRelay = true,
+    requestUrl = null,
   } = {},
 ) {
   const safeArgs = isPlainObject(args) ? args : {};
   const { fetchBaseUrl, publicBaseUrl, regionId } = resolveToolBaseUrls(safeArgs.region, baseUrl);
   if (name === 'submit_feedback') {
-    return executeSubmitFeedback(safeArgs, { publicBaseUrl, fetchImpl, timeoutMs, onSubmitFeedback });
+    return executeSubmitFeedback(safeArgs, {
+      publicBaseUrl,
+      fetchImpl,
+      timeoutMs,
+      onSubmitFeedback,
+      allowFeedbackRelay,
+      requestUrl,
+    });
   }
   const needsRegionCfg = name === 'get_corridor_status' || name === 'get_ski_departure' || name === 'compare_resorts';
   const regionCfg = needsRegionCfg
@@ -662,7 +698,10 @@ function optTrimmedStr(args, key) {
   return typeof args[key] === 'string' ? args[key].trim() : '';
 }
 
-async function readMcpResource(uri, { baseUrl = 'https://drive.ski', fetchImpl = fetch, timeoutMs = DEFAULT_UPSTREAM_TIMEOUT_MS } = {}) {
+async function readMcpResource(
+  uri,
+  { baseUrl = 'https://drive.ski', regionCfg = null, fetchImpl = fetch, timeoutMs = DEFAULT_UPSTREAM_TIMEOUT_MS } = {},
+) {
   const cleanUri = typeof uri === 'string' ? uri.trim() : '';
   if (!cleanUri) throw rpcInvalidParams('Invalid params: missing resource uri');
   let relPath = STATIC_RESOURCE_FEED_MAP[cleanUri] || null;
@@ -673,7 +712,14 @@ async function readMcpResource(uri, { baseUrl = 'https://drive.ski', fetchImpl =
     } catch {
       throw rpcInvalidParams(`Malformed resource URI: ${cleanUri}`);
     }
-    const slug = resolveMcpResortSlug(rawSlug);
+    let activeRegion = regionCfg;
+    if (!activeRegion) {
+      const hostRegionId = inferHostRegionId(baseUrl);
+      if (hostRegionId && hostRegionId !== 'co') {
+        activeRegion = await loadRegionContextIfNeeded({ baseUrl, regionId: hostRegionId, fetchImpl, timeoutMs });
+      }
+    }
+    const slug = resolveMcpResortSlug(rawSlug, activeRegion);
     if (slug) relPath = `api/v1/resorts/${slug}.json`;
   }
   if (!relPath) throw rpcInvalidParams(`Unknown resource URI: ${cleanUri}`);
@@ -689,23 +735,33 @@ async function readMcpResource(uri, { baseUrl = 'https://drive.ski', fetchImpl =
   };
 }
 
-function getMcpPrompt(name, rawArgs = {}) {
+function getMcpPrompt(name, rawArgs = {}, regionCfg = null) {
   const cleanName = typeof name === 'string' ? name.trim() : '';
   const args = isPlainObject(rawArgs) ? rawArgs : {};
   if (!cleanName) throw rpcInvalidParams('Invalid params: missing prompt name');
+  const isCo = !regionCfg || regionCfg.region_id === 'co';
+  const regionName = getRegionShortName(regionCfg) || 'Colorado';
+  const defaultOrigin = getRegionDefaultHubLabel(regionCfg) || 'Denver';
+  const returnDir = resolveDirectionSemantics(regionCfg).fromMountainKey;
+  const rawRegionArg = optTrimmedStr(args, 'region');
+  const regionExtra = rawRegionArg ? `, region=${JSON.stringify(rawRegionArg)}` : '';
+
   if (cleanName === 'plan_ski_departure') {
     const rawResort = optTrimmedStr(args, 'resort');
     if (!rawResort) throw rpcInvalidParams('Invalid params: plan_ski_departure requires resort');
-    const resort = resolveMcpResortSlug(rawResort) || rawResort;
-    const origin = optTrimmedStr(args, 'origin') || 'Denver';
+    const resort = resolveMcpResortSlug(rawResort, regionCfg) || rawResort;
+    const origin = optTrimmedStr(args, 'origin') || defaultOrigin;
     const arriveBy = optTrimmedStr(args, 'arrive_by');
     const date = optTrimmedStr(args, 'date');
     const extras = [
       arriveBy ? `, arrive_by=${JSON.stringify(arriveBy)}` : '',
       date ? `, date=${JSON.stringify(date)}` : '',
+      regionExtra,
     ].join('');
     return {
-      description: 'Plan a Colorado ski departure window using Drive.Ski CDOT radar telemetry.',
+      description: isCo
+        ? 'Plan a Colorado ski departure window using Drive.Ski CDOT radar telemetry.'
+        : `Plan a ${regionName} ski departure window using live Drive.Ski corridor telemetry.`,
       messages: [
         {
           role: 'user',
@@ -720,39 +776,42 @@ function getMcpPrompt(name, rawArgs = {}) {
   if (cleanName === 'plan_ski_return') {
     const rawResort = optTrimmedStr(args, 'resort');
     if (!rawResort) throw rpcInvalidParams('Invalid params: plan_ski_return requires resort');
-    const resort = resolveMcpResortSlug(rawResort) || rawResort;
-    const origin = optTrimmedStr(args, 'origin') || 'Denver';
+    const resort = resolveMcpResortSlug(rawResort, regionCfg) || rawResort;
+    const origin = optTrimmedStr(args, 'origin') || defaultOrigin;
     const date = optTrimmedStr(args, 'date');
-    const extras = date ? `, date=${JSON.stringify(date)}` : '';
+    const extras = [date ? `, date=${JSON.stringify(date)}` : '', regionExtra].join('');
     return {
-      description: 'Plan the best eastbound return time from a Colorado ski resort after last chair.',
+      description: isCo
+        ? 'Plan the best eastbound return time from a Colorado ski resort after last chair.'
+        : `Plan the best return time from a ${regionName} ski resort after last chair.`,
       messages: [
         {
           role: 'user',
           content: {
             type: 'text',
-            text: `Call get_ski_departure(resort=${JSON.stringify(resort)}, origin=${JSON.stringify(origin)}, direction="eb"${extras}) and summarize the best return leave time relative to lift close, whether leaving early or waiting avoids an afternoon rush, route alternatives, road conditions, and the drive.ski short_url.`,
+            text: `Call get_ski_departure(resort=${JSON.stringify(resort)}, origin=${JSON.stringify(origin)}, direction=${JSON.stringify(returnDir)}${extras}) and summarize the best return leave time relative to lift close, whether leaving early or waiting avoids an afternoon rush, route alternatives, road conditions, and the drive.ski short_url.`,
           },
         },
       ],
     };
   }
   if (cleanName === 'pick_fastest_resort') {
-    const origin = optTrimmedStr(args, 'origin') || 'Denver';
+    const origin = optTrimmedStr(args, 'origin') || defaultOrigin;
     const pass = optTrimmedStr(args, 'pass');
     const date = optTrimmedStr(args, 'date');
     const extras = [
       pass ? `, pass=${JSON.stringify(pass)}` : '',
       date ? `, date=${JSON.stringify(date)}` : '',
+      regionExtra,
     ].join('');
     return {
-      description: 'Compare Colorado ski resorts by drive time, delay, and pass access.',
+      description: `Compare ${regionName} ski resorts by drive time, delay, and pass access.`,
       messages: [
         {
           role: 'user',
           content: {
             type: 'text',
-            text: `Call compare_resorts(origin=${JSON.stringify(origin)}${extras}) and rank the top Colorado ski resorts by drive time, delay, corridor status, and confidence, including each resort's drive.ski short_url.`,
+            text: `Call compare_resorts(origin=${JSON.stringify(origin)}${extras}) and rank the top ${regionName} ski resorts by drive time, delay, corridor status, and confidence, including each resort's drive.ski short_url.`,
           },
         },
       ],
@@ -812,7 +871,20 @@ export async function handleMcpRequest(msg, opts = {}) {
         return { jsonrpc: '2.0', id, error: { code: -32602, message: 'Invalid params: arguments must be an object' } };
       }
       try {
-        return { jsonrpc: '2.0', id, result: getMcpPrompt(params.name, params.arguments || {}) };
+        const promptArgs = params.arguments || {};
+        let promptRegionCfg = opts.regionCfg || null;
+        if (!promptRegionCfg) {
+          const { fetchBaseUrl, regionId } = resolveToolBaseUrls(promptArgs.region, opts.baseUrl || 'https://drive.ski');
+          if (regionId && regionId !== 'co') {
+            promptRegionCfg = await loadRegionContextIfNeeded({
+              baseUrl: fetchBaseUrl,
+              regionId,
+              fetchImpl: opts.fetchImpl || fetch,
+              timeoutMs: opts.timeoutMs || DEFAULT_UPSTREAM_TIMEOUT_MS,
+            });
+          }
+        }
+        return { jsonrpc: '2.0', id, result: getMcpPrompt(params.name, promptArgs, promptRegionCfg) };
       } catch (err) {
         return { jsonrpc: '2.0', id, error: { code: err?.rpcCode || -32602, message: String(err?.message || err) } };
       }

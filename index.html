@@ -429,11 +429,13 @@ dialog:not([open]),
   <link rel="modulepreload" href="js/curve.js?v=44" />
   <link rel="modulepreload" href="js/uncertainty.js?v=44" />
   <link rel="modulepreload" href="js/core/golden.js?v=44" />
+  <link rel="modulepreload" href="js/core/parking_ops.js?v=44" />
   <link rel="modulepreload" href="js/core/observed_actuals.js?v=44" />
   <link rel="modulepreload" href="js/core/live_refresh.js?v=44" />
   <script>
   (function () {
-    var reg = (window.__dsRegion && (window.__dsRegion.region || window.__dsRegion)) || null;
+    var bootReg = window.__dsRegion || null;
+    var reg = (bootReg && (bootReg.region || bootReg)) || null;
     var SLUGS = { breck: 1, keystone: 1, copper: 1, vail: 1, bc: 1, abasin: 1, loveland: 1, wp: 1, eldora: 1 };
     var ALIAS = {
       breckenridge: 'breck', 'breckenridge-ski-resort': 'breck', 'keystone-resort': 'keystone',
@@ -443,10 +445,27 @@ dialog:not([open]),
       'winter-park': 'wp', 'winter-park-resort': 'wp', winterpark: 'wp',
       'eldora-mountain': 'eldora', 'eldora-mountain-resort': 'eldora'
     };
-    if (reg && Array.isArray(reg.resort_slugs) && reg.resort_slugs.length > 0) {
+    var regSlugs = (bootReg && Array.isArray(bootReg.resort_slugs) && bootReg.resort_slugs.length > 0)
+      ? bootReg.resort_slugs
+      : (reg && Array.isArray(reg.resort_slugs) && reg.resort_slugs.length > 0 ? reg.resort_slugs : null);
+    var regAliases = (bootReg && bootReg.resort_aliases && typeof bootReg.resort_aliases === 'object')
+      ? bootReg.resort_aliases
+      : (reg && reg.resort_aliases && typeof reg.resort_aliases === 'object' ? reg.resort_aliases : null);
+    if (regSlugs) {
       SLUGS = {};
-      for (var ri = 0; ri < reg.resort_slugs.length; ri += 1) SLUGS[String(reg.resort_slugs[ri]).toLowerCase()] = 1;
-      ALIAS = (reg.resort_aliases && typeof reg.resort_aliases === 'object') ? reg.resort_aliases : {};
+      for (var ri = 0; ri < regSlugs.length; ri += 1) SLUGS[String(regSlugs[ri]).toLowerCase()] = 1;
+      ALIAS = regAliases || {};
+    } else if (bootReg && Array.isArray(bootReg.resorts) && bootReg.resorts.length > 0) {
+      SLUGS = {};
+      for (var rj = 0; rj < bootReg.resorts.length; rj += 1) {
+        var rs = bootReg.resorts[rj] && bootReg.resorts[rj].slug;
+        if (rs) SLUGS[String(rs).toLowerCase()] = 1;
+      }
+      ALIAS = regAliases || {};
+    } else if (reg && reg.default_resort && String(reg.region_id || reg.id || 'co').toLowerCase() !== 'co') {
+      SLUGS = {};
+      SLUGS[String(reg.default_resort).toLowerCase()] = 1;
+      ALIAS = regAliases || {};
     }
     var defaultSlug = (reg && reg.default_resort) ? String(reg.default_resort).toLowerCase() : 'breck';
     function norm(raw) {
@@ -620,14 +639,14 @@ dialog:not([open]),
   </div>
 
   <!-- Origin / Anonymous Address Sheet -->
-  <div id="ds-origin-pop" class="ds-sheet" popover>
+  <div id="ds-origin-pop" class="ds-sheet" popover role="dialog" aria-labelledby="ds-origin-sheet-title">
     <div class="ds-sheet__head">
-      <h2>Starting Zone</h2>
+      <h2 id="ds-origin-sheet-title">Starting Zone</h2>
       <button type="button" class="ds-sheet__close" popovertarget="ds-origin-pop" popovertargetaction="hide">Done</button>
     </div>
     <div class="ds-sheet__body">
       <div class="ds-search-row">
-        <input type="search" id="ds-address-input" class="ds-input" placeholder="Colorado ZIP code or city" autocomplete="postal-code" inputmode="search" />
+        <input type="search" id="ds-address-input" class="ds-input" placeholder="Colorado ZIP code or city" aria-label="Colorado ZIP code or city" role="combobox" aria-autocomplete="list" aria-controls="ds-suggest" aria-expanded="false" autocomplete="postal-code" inputmode="search" />
         <button type="button" id="ds-gps-btn" class="ds-pill-btn">GPS</button>
       </div>
       <div id="ds-suggest" class="ds-suggest" role="listbox" hidden></div>
@@ -637,7 +656,7 @@ dialog:not([open]),
   </div>
 
   <!-- Resort Picker Sheet -->
-  <div id="ds-resort-pop" class="ds-sheet" popover>
+  <div id="ds-resort-pop" class="ds-sheet" popover role="dialog" aria-labelledby="ds-resort-sheet-title">
     <div class="ds-sheet__head">
       <h2 id="ds-resort-sheet-title">Destination</h2>
       <button type="button" class="ds-sheet__close" popovertarget="ds-resort-pop" popovertargetaction="hide">Done</button>
@@ -648,9 +667,9 @@ dialog:not([open]),
   </div>
 
   <!-- Date Picker Sheet -->
-  <div id="ds-date-pop" class="ds-sheet" popover>
+  <div id="ds-date-pop" class="ds-sheet" popover role="dialog" aria-labelledby="ds-date-sheet-title">
     <div class="ds-sheet__head">
-      <h2>When</h2>
+      <h2 id="ds-date-sheet-title">When</h2>
       <button type="button" class="ds-sheet__close" popovertarget="ds-date-pop" popovertargetaction="hide">Done</button>
     </div>
     <div class="ds-sheet__body">
@@ -659,7 +678,7 @@ dialog:not([open]),
   </div>
 
   <!-- Why / Live Zones / Gateways Sheet -->
-  <div id="ds-why-pop" class="ds-sheet" popover>
+  <div id="ds-why-pop" class="ds-sheet" popover role="dialog" aria-labelledby="ds-why-title">
     <div class="ds-sheet__head">
       <div>
         <h2 id="ds-why-title">Why This Call</h2>
@@ -671,11 +690,11 @@ dialog:not([open]),
   </div>
 
   <!-- Accuracy Receipts Sheet -->
-  <div id="ds-receipts-pop" class="ds-sheet" popover>
+  <div id="ds-receipts-pop" class="ds-sheet" popover role="dialog" aria-labelledby="ds-receipts-sheet-title">
     <div class="ds-sheet__head">
       <div>
         <div class="ds-rc-title-line">
-          <h2>How We Did</h2>
+          <h2 id="ds-receipts-sheet-title">How We Did</h2>
           <span class="ds-arrow" aria-hidden="true">·</span>
           <button type="button" class="ds-tap ds-rc-tap" id="ds-receipts-range" aria-expanded="false">Today</button>
         </div>
@@ -687,10 +706,10 @@ dialog:not([open]),
   </div>
 
   <!-- Feedback Sheet -->
-  <div id="ds-feedback-pop" class="ds-sheet" popover>
+  <div id="ds-feedback-pop" class="ds-sheet" popover role="dialog" aria-labelledby="ds-feedback-sheet-title">
     <div class="ds-sheet__head">
       <div>
-        <h2>Feedback</h2>
+        <h2 id="ds-feedback-sheet-title">Feedback</h2>
         <div class="ds-sheet__sub">To <!--email_off--><a href="mailto:dan@drive.ski?subject=drive.ski%20feedback" class="ds-inline-link">dan@drive.ski</a><!--/email_off--></div>
       </div>
       <button type="button" class="ds-sheet__close" popovertarget="ds-feedback-pop" popovertargetaction="hide">Done</button>

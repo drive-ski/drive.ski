@@ -24,6 +24,8 @@ const CORS_HEADERS = {
   'Access-Control-Allow-Headers': 'Content-Type, Accept, Mcp-Session-Id, MCP-Protocol-Version',
   'Access-Control-Expose-Headers': 'Mcp-Session-Id, MCP-Protocol-Version',
   'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
 };
 
@@ -44,6 +46,21 @@ export default {
     }
 
     if (request.method === 'GET' && (url.pathname === '/' || url.pathname === '/mcp')) {
+      const accept = String(request.headers.get('Accept') || '').toLowerCase();
+      if (url.pathname === '/mcp' && accept.includes('text/event-stream')) {
+        return new Response(
+          JSON.stringify({ error: 'Method Not Allowed: SSE stream not supported on GET /mcp; use POST /mcp.' }),
+          {
+            status: 405,
+            headers: {
+              'Content-Type': 'application/json',
+              Allow: 'POST, OPTIONS',
+              'Cache-Control': 'no-store',
+              ...CORS_HEADERS,
+            },
+          },
+        );
+      }
       return new Response(
         JSON.stringify({
           server: SERVER_INFO,
@@ -92,6 +109,9 @@ export default {
       );
     }
 
+    const allowFeedbackRelay = !request.headers.get('X-Drive-Ski-Relay') && url.origin !== publicBaseUrl;
+    const mcpOpts = { baseUrl, requestUrl: request.url, allowFeedbackRelay };
+
     if (Array.isArray(body)) {
       if (body.length === 0) {
         return new Response(
@@ -112,7 +132,7 @@ export default {
       const replies = (
         await Promise.all(
           body.map((item) =>
-            handleMcpRequest(item, { baseUrl }).catch(() => ({
+            handleMcpRequest(item, mcpOpts).catch(() => ({
               jsonrpc: '2.0',
               id: item?.id ?? null,
               error: { code: -32603, message: 'Internal error' },
@@ -128,7 +148,7 @@ export default {
       });
     }
 
-    const reply = await handleMcpRequest(body, { baseUrl }).catch(() => ({
+    const reply = await handleMcpRequest(body, mcpOpts).catch(() => ({
       jsonrpc: '2.0',
       id: body?.id ?? null,
       error: { code: -32603, message: 'Internal error' },

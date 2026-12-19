@@ -14,6 +14,7 @@ import {
   formatDurationHuman,
   formatHourParts,
   formatSnowLabel,
+  formatSpeed,
   formatTemp,
   hasPrimaryClosureAtHour,
   isAlertActiveAtHour,
@@ -25,12 +26,12 @@ import {
 } from './view_model.js';
 import {
   I70_US6_JUNCTION_MP,
-  ROUTE_DISPLAY_META,
   buildCorridorSegments,
   clipInterval,
   corridorClipBounds,
   formatRoadCondition,
   resolveExplicitRouteKey,
+  resolveRouteDisplayMeta,
   resolveRouteRoadCondition,
   segToneClass,
 } from './sheets/corridor_ribbon.js';
@@ -141,7 +142,7 @@ function buildResortOpsWhySection(vm, activePt) {
         fallbackAccessMin: vm.resort?.parkToLiftMin,
         accessProfile: vm.resort?.accessProfile || null,
         isWeekend: vm.date?.dayKind === 'weekend' || Boolean(vm.date?.isHoliday),
-        vmsParkingAlert: ops?.vms_parking_alert || null,
+        vmsParkingAlert: isToday ? (ops?.vms_parking_alert || null) : null,
         lotCutoffLocal: vm.resort?.lotCutoffLocal || null,
       })
     : null;
@@ -155,16 +156,19 @@ function buildResortOpsWhySection(vm, activePt) {
     );
   }
   if (info.vmsAlert) {
-    const lockoutSuffix = activeLot?.lockoutActive && activeLot.hardLockoutPolicy === 'shelf_road_turnaround'
-      ? ' · Shelf Rd turn-around at 100% full'
-      : '';
+    const lockoutSuffix =
+      activeLot?.lockoutActive && activeLot.hardLockoutPolicy === 'shelf_road_turnaround'
+        ? ' · Shelf Rd turn-around at 100% full'
+        : activeLot?.lockoutActive && activeLot.hardLockoutPolicy === 'full_lot_turnaround'
+          ? ' · Turn-around at 100% full'
+          : '';
     rows.push(
       `<div class="ds-ops-row"><span class="ds-ops-row__k">Highway sign</span><span class="ds-ops-row__v ds-ops-row__v--warn">${esc(`${info.vmsAlert}${lockoutSuffix}`)}</span></div>`,
     );
   }
   if (info.windRisk === 'HIGH' || info.windRisk === 'ELEVATED') {
     const wLabel = info.windRisk === 'HIGH' ? 'High risk' : 'Elevated risk';
-    const gTxt = info.maxGustMph ? ` (${info.maxGustMph} mph gusts)` : '';
+    const gTxt = info.maxGustMph ? ` (${formatSpeed(info.maxGustMph)} gusts)` : '';
     rows.push(
       `<div class="ds-ops-row"><span class="ds-ops-row__k">Wind holds</span><span class="ds-ops-row__v ds-ops-row__v--warn">${esc(`${wLabel}${gTxt}`)}</span></div>`,
     );
@@ -200,18 +204,18 @@ function buildResortOpsWhySection(vm, activePt) {
 function resolveLiveSurfaceCond(vm, activePt) {
   if (!vm || (vm.date && vm.date.key !== 'today')) return null;
   const explicitKey = resolveExplicitRouteKey(activePt);
-  const isStandaloneAlt = Boolean(explicitKey && explicitKey in ROUTE_DISPLAY_META);
+  const isStandaloneAlt = Boolean(resolveRouteDisplayMeta(explicitKey, vm.liveRoutes, vm.resort));
   return formatRoadCondition(resolveRouteRoadCondition(vm, explicitKey, isStandaloneAlt));
 }
 
 function resolveLiveOperationalControls(vm, activePt) {
   if (!vm || (vm.date && vm.date.key !== 'today') || activePt?.past) return null;
   const explicitKey = resolveExplicitRouteKey(activePt);
-  const isStandaloneAlt = Boolean(explicitKey && explicitKey in ROUTE_DISPLAY_META);
-  if (isStandaloneAlt) {
+  const routeMeta = resolveRouteDisplayMeta(explicitKey, vm.liveRoutes, vm.resort);
+  if (routeMeta) {
     const direct = vm.liveRoutes?.[explicitKey]?.operational_controls;
     if (direct) return direct;
-    if (vm.resort?.corridorId === ROUTE_DISPLAY_META[explicitKey].corridorId) {
+    if (vm.resort?.corridorId === routeMeta.corridorId) {
       return vm.liveCorridor?.operational_controls || null;
     }
     return null;
@@ -374,10 +378,10 @@ export function buildPastMissExplanation(vm, activePt) {
       : formatDurationHuman(forecastS);
   const actHuman = activePt.actualHuman || formatDurationHuman(activePt.actualS);
 
-  const scopeDetail = getActualScopeMeta(activePt.actualScope)?.whyDetail || '';
+  const scopeDetail = getActualScopeMeta(activePt.actualScope, vm?.resort?.corridorId || null)?.whyDetail || '';
 
   if (Number.isFinite(activePt.actualMeanMph) && activePt.actualMeanMph > 0) {
-    const mphTxt = `${Math.round(activePt.actualMeanMph)} mph observed`;
+    const mphTxt = `${formatSpeed(activePt.actualMeanMph)} observed`;
     const tail = [mphTxt, scopeDetail, cleanReason].filter(Boolean).join('; ');
     return `${verb} ${signed} ${dirWord} than forecast (${tail}).`;
   }
@@ -406,14 +410,15 @@ export function extractRoadPills(vm, activePt) {
   }
 
   const explicitKey = resolveExplicitRouteKey(activePt);
-  const isStandaloneAlt = Boolean(explicitKey && explicitKey in ROUTE_DISPLAY_META);
+  const routeMeta = resolveRouteDisplayMeta(explicitKey, vm.liveRoutes, vm.resort);
+  const isStandaloneAlt = Boolean(routeMeta);
   const maxMpOverride = explicitKey === 'g_us6_golden' ? I70_US6_JUNCTION_MP : null;
   const { clipLo, clipHi } = corridorClipBounds(vm.resort, maxMpOverride);
   const routeIncidents = isToday
     ? isStandaloneAlt
       ? [
           ...(vm.liveRoutes?.[explicitKey]?.incidents || []),
-          ...(vm.resort?.corridorId === ROUTE_DISPLAY_META[explicitKey].corridorId ? vm.liveCorridor?.incidents || [] : []),
+          ...(vm.resort?.corridorId === routeMeta.corridorId ? vm.liveCorridor?.incidents || [] : []),
         ]
       : [
           ...(vm.liveCorridor?.incidents || []),
@@ -599,7 +604,7 @@ export function renderWhySheetContent({ titleEl, subEl, bodyEl, vm, activePt, on
           fallbackAccessMin: vm.resort?.parkToLiftMin,
           accessProfile: vm.resort?.accessProfile || null,
           isWeekend: isWknd,
-          vmsParkingAlert: vm.resort?.opsContext?.vms_parking_alert || null,
+          vmsParkingAlert: vm.date?.key === 'today' ? (vm.resort?.opsContext?.vms_parking_alert || null) : null,
           lotCutoffLocal: vm.resort?.lotCutoffLocal || null,
         });
         const effP2l = activeLot ? activeLot.effectiveAccessMin : p2l;
@@ -738,7 +743,7 @@ export function renderWhySheetContent({ titleEl, subEl, bodyEl, vm, activePt, on
 
   const alertPills = allPills.filter((p) => {
     if (p.kind === 'weather') return false;
-    if (p.kind === 'traction' && hasRibbonTraction) return false;
+    if ((p.kind === 'traction' || p.kind === 'chain_control') && hasRibbonTraction) return false;
     if (p.kind === 'condition' && inlineSurfacePill) return false;
     return true;
   });

@@ -105,7 +105,7 @@ function dedupePendingCalls(pendingRaw, todayIso, maxRows = 4) {
   const out = [];
   const seen = new Set();
   for (const p of pendingRaw || []) {
-    const title = shortTripTitle(p.label || p.slug, p.best_window);
+    const title = shortTripTitle(p.label || p.slug, p.best_window, p.direction || p.dir || null);
     const key = `${p.target_date || ''}|${title}`;
     if (seen.has(key)) continue;
     seen.add(key);

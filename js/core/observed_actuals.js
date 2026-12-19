@@ -31,8 +31,8 @@ function mergeScopes(a, b) {
 }
 
 function resolveTrunkLabel(scope, trunkLabel = null) {
-  if (trunkLabel) return String(trunkLabel);
   if (scope === 'i70_trunk') return 'I-70';
+  if (trunkLabel) return String(trunkLabel);
   return getRegionPrimaryCorridor() || 'I-70';
 }
 

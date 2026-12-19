@@ -332,7 +332,7 @@ export function computeGoldenWindows(
     opsContext = null,
     accessProfile = null,
     isWeekend = false,
-    vmsParkingAlert = null,
+    vmsParkingAlert = undefined,
     minDepartHr = null,
   } = {},
 ) {
@@ -371,7 +371,7 @@ export function computeGoldenWindows(
     closedHrs.some((ch) => ch < openHrs[openHrs.length - 1] && ch <= 10);
 
   if (isToMountain(dir)) {
-    const effVmsAlert = vmsParkingAlert || opsContext?.vms_parking_alert || null;
+    const effVmsAlert = vmsParkingAlert !== undefined ? vmsParkingAlert : (opsContext?.vms_parking_alert || null);
     const enrich = (arr) =>
       arr
         .map((s) => {
@@ -709,6 +709,10 @@ export function resolveGoldenWindowStatus(vm) {
         opsContext: vm.resort?.opsContext || null,
         accessProfile: vm.resort?.accessProfile || null,
         isWeekend: vm.date?.dayKind === 'weekend' || Boolean(vm.date?.isHoliday),
+        vmsParkingAlert:
+          vm.date?.key === 'today' || vm.date?.horizonDays === 0
+            ? (vm.resort?.opsContext?.vms_parking_alert || null)
+            : null,
         minDepartHr: null,
       },
     );
@@ -764,7 +768,10 @@ export function buildGoldenWindowSummary(vm, optPt = null) {
             fallbackAccessMin: accessMin,
             accessProfile: vm.resort?.accessProfile || null,
             isWeekend: vm.date?.dayKind === 'weekend' || Boolean(vm.date?.isHoliday),
-            vmsParkingAlert: vm.resort?.opsContext?.vms_parking_alert || null,
+            vmsParkingAlert:
+              vm.date?.key === 'today' || vm.date?.horizonDays === 0
+                ? (vm.resort?.opsContext?.vms_parking_alert || null)
+                : null,
             lotCutoffLocal: vm.resort?.lotCutoffLocal || null,
           })
         : null;

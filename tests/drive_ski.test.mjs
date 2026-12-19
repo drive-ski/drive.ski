@@ -2839,7 +2839,7 @@ test('instant-load critical path: inline critical CSS parity, modulepreload orde
   assert.match(indexSrc, new RegExp(`<link rel="preload" href="styles/app\\.css\\?v=${ver}" as="style"`));
   assert.match(indexSrc, new RegExp(`<noscript><link rel="stylesheet" href="styles/app\\.css\\?v=${ver}" /></noscript>`));
 
-  // 3. Importmap precedes modulepreload links, and all 9 critical modules are modulepreloaded with ?v=<ASSET_VERSION>
+  // 3. Importmap precedes modulepreload links, and all 10 critical modules are modulepreloaded with ?v=<ASSET_VERSION>
   const importMapIdx = indexSrc.indexOf('<script type="importmap">');
   const firstPreloadIdx = indexSrc.indexOf('<link rel="modulepreload"');
   assert.ok(importMapIdx > 0 && firstPreloadIdx > importMapIdx, 'importmap must precede modulepreload links');
@@ -2852,6 +2852,7 @@ test('instant-load critical path: inline critical CSS parity, modulepreload orde
     `js/curve.js?v=${ver}`,
     `js/uncertainty.js?v=${ver}`,
     `js/core/golden.js?v=${ver}`,
+    `js/core/parking_ops.js?v=${ver}`,
     `js/core/observed_actuals.js?v=${ver}`,
     `js/core/live_refresh.js?v=${ver}`,
   ]);
@@ -3105,7 +3106,7 @@ test('multi-region hydration supports California Tahoe two-sided basin, ascendin
       },
       active_alerts: [],
       live_corridor: {
-        eb: {
+        wb: {
           status: 'SLOW',
           has_closure: false,
           coverage_pct: 90,
@@ -3119,7 +3120,7 @@ test('multi-region hydration supports California Tahoe two-sided basin, ascendin
             { type: 'Caltrans R-2 Chain Control', mp: 160, end_mp: 182, is_closure: false },
           ],
         },
-        wb: {
+        eb: {
           status: 'FLOWING',
           has_closure: false,
           coverage_pct: 85,
@@ -3128,6 +3129,20 @@ test('multi-region hydration supports California Tahoe two-sided basin, ascendin
             { mp_from: 185, mp_to: 201, status: 'FLOWING', mean_speed_mph: 64, min_speed_mph: 60 },
           ],
           incidents: [],
+        },
+        trip_directions: {
+          to_mountain: { key: 'wb', compass: 'EB', status: 'SLOW' },
+          from_mountain: { key: 'eb', compass: 'WB', status: 'FLOWING' },
+          catchments: {
+            west_slope: {
+              to_mountain: { key: 'wb', compass: 'EB', status: 'SLOW' },
+              from_mountain: { key: 'eb', compass: 'WB', status: 'FLOWING' },
+            },
+            reno_carson: {
+              to_mountain: { key: 'eb', compass: 'WB', status: 'FLOWING' },
+              from_mountain: { key: 'wb', compass: 'EB', status: 'SLOW' },
+            },
+          },
         },
       },
       route_days: [
