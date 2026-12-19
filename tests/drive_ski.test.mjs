@@ -3340,6 +3340,32 @@ test('js/sheets/feedback.js buildFeedbackRequestPayload trims inputs, omits blan
     contactEmail: ' rider@example.com ',
   });
   assert.equal(withEmail.contact_email, 'rider@example.com');
+
+  // Blank or undefined region must be omitted so Edge worker host-region wins (never hardcode 'co')
+  const omittedRegion = buildFeedbackRequestPayload({
+    message: 'I-80 chain control timing',
+    context: { region: undefined, resort: 'palisades' },
+  });
+  assert.equal('region' in omittedRegion.context, false);
+  assert.equal(omittedRegion.context.resort, 'palisades');
+
+  // app.js must read getRegionConfig()?.region_id (never .id || 'co')
+  const appSrc = fs.readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+  assert.match(appSrc, /region:\s*getRegionConfig\(\)\?\.region_id\b/);
+  assert.doesNotMatch(appSrc, /getRegionConfig\(\)\.id\b/);
+
+  // Active CA region config exposes region_id === 'ca' and flows into feedback request payload
+  const { setRegionConfig, getRegionConfig, resetRegionConfig } = await import('../js/core/region.js');
+  try {
+    setRegionConfig({ region_id: 'ca', name: 'California Tahoe', short_name: 'Tahoe', subdomain: 'ca.drive.ski' });
+    const caPayload = buildFeedbackRequestPayload({
+      message: 'Donner Pass delay',
+      context: { region: getRegionConfig()?.region_id, resort: 'palisades' },
+    });
+    assert.equal(caPayload.context.region, 'ca');
+  } finally {
+    resetRegionConfig();
+  }
 });
 
 test('resort ops_context: lot cascade shifts past cutoff, terse events/wind/snow cues abstain honestly, and Why renders Mountain & Parking', async () => {

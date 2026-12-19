@@ -808,7 +808,7 @@ function wireControls() {
   document.getElementById('ds-feedback-pop')?.addEventListener('beforetoggle', (e) => {
     if (e.newState !== 'open') return;
     analyticsBridge.defer((m) => m.analytics.track('feedback_opened', { resort: state.resort, dir: state.dir }));
-    void import('./sheets/feedback.js').then((m) => m.initFeedbackSheet({ getContext: () => ({ region: getRegionConfig().id || 'co', resort: state.resort, direction: state.dir, date: state.vm?.date?.date || state.date || null, origin_geohash: state.geohash, verdict: state.vm?.verdict || null, feed_generated_at: state.vm?.generatedAtUtc || null, page_path: window.location.pathname }), onSubmitted: () => analyticsBridge.defer((a) => a.analytics.track('feedback_submitted', { resort: state.resort, dir: state.dir })) }));
+    void import('./sheets/feedback.js').then((m) => m.initFeedbackSheet({ getContext: () => ({ region: getRegionConfig()?.region_id, resort: state.resort, direction: state.dir, date: state.vm?.date?.date || state.date || null, origin_geohash: state.geohash, verdict: state.vm?.verdict || null, feed_generated_at: state.vm?.generatedAtUtc || null, page_path: window.location.pathname }), onSubmitted: () => analyticsBridge.defer((a) => a.analytics.track('feedback_submitted', { resort: state.resort, dir: state.dir })) }));
   });
 
   wireDeferredErrorAndLifecycle({
