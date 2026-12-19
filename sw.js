@@ -1,5 +1,5 @@
 /* drive.ski service worker: network-first HTML/data/analytics, cache-first versioned shell */
-const ASSET_VERSION = '44';
+const ASSET_VERSION = '45';
 const SHELL_CACHE = `drive-ski-shell-v${ASSET_VERSION}`;
 const DATA_CACHE = `drive-ski-data-v${ASSET_VERSION}`;
 const VER_QS = `?v=${ASSET_VERSION}`;
