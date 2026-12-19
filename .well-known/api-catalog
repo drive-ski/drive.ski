@@ -1,0 +1,52 @@
+{
+  "linkset": [
+    {
+      "anchor": "https://drive.ski/api/v1/index.json",
+      "service-desc": [
+        {
+          "href": "https://drive.ski/openapi.json",
+          "type": "application/openapi+json"
+        }
+      ],
+      "service-doc": [
+        {
+          "href": "https://drive.ski/agents.html",
+          "type": "text/html"
+        },
+        {
+          "href": "https://drive.ski/mcp-server/",
+          "type": "text/html"
+        },
+        {
+          "href": "https://drive.ski/llms.txt",
+          "type": "text/markdown"
+        },
+        {
+          "href": "https://drive.ski/llms-full.txt",
+          "type": "text/markdown"
+        }
+      ],
+      "status": [
+        {
+          "href": "https://drive.ski/api/v1/corridor.json",
+          "type": "application/json"
+        }
+      ]
+    },
+    {
+      "anchor": "https://drive.ski/mcp",
+      "service-desc": [
+        {
+          "href": "https://drive.ski/.well-known/mcp/server-card.json",
+          "type": "application/json"
+        }
+      ],
+      "service-doc": [
+        {
+          "href": "https://drive.ski/agents.html",
+          "type": "text/html"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "ski.drive/drive-ski",
+  "title": "Drive.Ski - Colorado Ski Departure Timing",
+  "description": "Colorado ski departure timing, I-70/US-6/US-40/US-285 CDOT radar & chain laws for 9 resorts.",
+  "version": "2.2.1",
+  "websiteUrl": "https://drive.ski",
+  "repository": {
+    "url": "https://github.com/drive-ski/drive.ski",
+    "source": "github",
+    "id": "1485291165"
+  },
+  "icons": [
+    {
+      "src": "https://drive.ski/icons/icon-192.png",
+      "mimeType": "image/png",
+      "sizes": ["192x192"]
+    },
+    {
+      "src": "https://drive.ski/icons/icon-512.png",
+      "mimeType": "image/png",
+      "sizes": ["512x512"]
+    },
+    {
+      "src": "https://drive.ski/icons/icon.svg",
+      "mimeType": "image/svg+xml",
+      "sizes": ["any"]
+    }
+  ],
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "drive-ski-mcp",
+      "version": "2.2.1",
+      "runtimeHint": "npx",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://drive.ski/mcp"
+    }
+  ]
+}

@@ -1,0 +1,58 @@
+{
+  "name": "Drive.Ski Colorado Mountain Corridor Data Feed",
+  "description": "Zero-auth, structured Colorado ski corridor telemetry, ski-day departure windows, arrive-by timing, multi-resort pass comparisons, county-filtered NWS winter alerts, and self-graded CDOT radar accuracy receipts.",
+  "url": "https://drive.ski",
+  "version": "2.2.1",
+  "documentationUrl": "https://drive.ski/llms.txt",
+  "capabilities": {
+    "streaming": false,
+    "pushNotifications": false,
+    "stateTransitionHistory": true
+  },
+  "defaultInputModes": ["application/json"],
+  "defaultOutputModes": ["application/json", "text/plain"],
+  "skills": [
+    {
+      "id": "resort-departure-guidance",
+      "name": "Colorado Ski-Day Departure Timing + Arrive-By",
+      "description": "Compute going-up and going-home departure recommendations, 15-min interpolated arrive-by leave times (typical and conservative upper forecast travel-time range, high_s), hourly travel-time ranges, strategy options, and explicit sensor provenance across 9 Colorado resorts.",
+      "tags": ["colorado", "i70", "ski", "traffic", "arrive-by", "nws", "cdot"]
+    },
+    {
+      "id": "multi-resort-comparison",
+      "name": "Multi-Resort Pass & Drive-Time Ranking",
+      "description": "Compare and rank door-to-door ski-day drive times, delays, confidence, pass access (Epic, Ikon, Independent), and arrive-by leave times across all 9 Colorado resorts in one call.",
+      "tags": ["compare", "epic", "ikon", "independent", "ranking"]
+    },
+    {
+      "id": "corridor-telemetry",
+      "name": "Live CDOT Corridor Status & Controls",
+      "description": "Read directional CDOT Wavetronix radar speeds, C.R.S. 42-4-106 traction/chain summaries, MEXL status, OpenTMS incidents/closures, and county-scoped NWS winter alerts across I-70, US-6, US-285, US-40, CO-119, CO-72, and US-24.",
+      "tags": ["telemetry", "closures", "chain-law", "incidents"]
+    },
+    {
+      "id": "accuracy-receipts",
+      "name": "Public Forecast vs. Actual CDOT Receipts",
+      "description": "Audit frozen ski-day predictions graded automatically against spatial-scoped, length-weighted CDOT radar speeds (compact summary <= 5 KB or full postmortems).",
+      "tags": ["calibration", "benchmarks", "provenance"]
+    }
+  ],
+  "endpoints": {
+    "index_json": "https://drive.ski/api/v1/index.json",
+    "live_json": "https://drive.ski/api/v1/live.json",
+    "compare_json": "https://drive.ski/api/v1/compare.json",
+    "corridor_json": "https://drive.ski/api/v1/corridor.json",
+    "feeders_json": "https://drive.ski/api/v1/feeders.json",
+    "places_json": "https://drive.ski/api/v1/places.json",
+    "receipts_json": "https://drive.ski/api/v1/receipts.json",
+    "resort_feed_template": "https://drive.ski/api/v1/resorts/{slug}.json",
+    "llms_txt": "https://drive.ski/llms.txt",
+    "skill_md": "https://drive.ski/SKILL.md",
+    "openapi": "https://drive.ski/openapi.json",
+    "mcp_streamable_http": "https://drive.ski/mcp",
+    "mcp_server_card": "https://drive.ski/.well-known/mcp/server-card.json",
+    "mcp_json": "https://drive.ski/.well-known/mcp.json",
+    "ai_catalog": "https://drive.ski/.well-known/ai-catalog.json",
+    "agents_guide": "https://drive.ski/agents.html"
+  }
+}

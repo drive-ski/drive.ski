@@ -1,0 +1,49 @@
+{
+  "specVersion": "1.0",
+  "host": {
+    "displayName": "Drive.Ski",
+    "url": "https://drive.ski",
+    "documentationUrl": "https://drive.ski/agents.html",
+    "repositoryUrl": "https://github.com/drive-ski/drive.ski",
+    "license": "MIT"
+  },
+  "entries": [
+    {
+      "identifier": "ski.drive/drive-ski",
+      "displayName": "Drive.Ski MCP Server",
+      "type": "application/mcp-server-card+json",
+      "url": "https://drive.ski/.well-known/mcp/server-card.json",
+      "endpoint": "https://drive.ski/mcp",
+      "authentication": "none",
+      "description": "Zero-auth, read-only Streamable HTTP MCP server for Colorado ski departure timing, I-70/US-6/US-40/US-285 CDOT radar speeds, traction/chain laws, NWS winter alerts, and radar-graded accuracy receipts across 9 resorts."
+    },
+    {
+      "identifier": "ski.drive/a2a",
+      "displayName": "Drive.Ski A2A Agent Card",
+      "type": "application/json",
+      "url": "https://drive.ski/.well-known/agent-card.json",
+      "description": "Agent-to-Agent capability descriptor for Drive.Ski Colorado mountain corridor feeds."
+    },
+    {
+      "identifier": "ski.drive/openapi",
+      "displayName": "Drive.Ski Public JSON Feeds (OpenAPI 3.1)",
+      "type": "application/openapi+json",
+      "url": "https://drive.ski/openapi.json",
+      "description": "Static zero-auth JSON telemetry feeds updated every 15 minutes."
+    },
+    {
+      "identifier": "ski.drive/llms",
+      "displayName": "Drive.Ski LLM Handbook",
+      "type": "text/markdown",
+      "url": "https://drive.ski/llms.txt",
+      "description": "Concise agent instructions, resort slugs, and provenance rules."
+    },
+    {
+      "identifier": "ski.drive/skill",
+      "displayName": "Drive.Ski Agent Skill",
+      "type": "text/markdown",
+      "url": "https://drive.ski/SKILL.md",
+      "description": "Installable skill for querying Drive.Ski endpoints and MCP tools."
+    }
+  ]
+}

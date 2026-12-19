@@ -1,0 +1,106 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json",
+  "schemaVersion": "1.0",
+  "protocolVersion": "2025-11-25",
+  "supportedProtocolVersions": ["2025-11-25", "2025-06-18", "2025-03-26"],
+  "name": "ski.drive/drive-ski",
+  "title": "Drive.Ski - Colorado Ski Departure Timing",
+  "version": "2.2.1",
+  "description": "Zero-auth Colorado ski departure timing, live I-70/US-6/US-40/US-285 CDOT Wavetronix radar speeds, traction/chain laws, NWS winter alerts, Epic/Ikon pass comparisons, radar-graded accuracy receipts, and unmetered agent feedback for 9 Colorado resorts.",
+  "websiteUrl": "https://drive.ski",
+  "documentationUrl": "https://drive.ski/agents.html",
+  "iconUrl": "https://drive.ski/icons/icon-512.png",
+  "icons": [
+    {
+      "src": "https://drive.ski/icons/icon-192.png",
+      "mimeType": "image/png",
+      "sizes": ["192x192"]
+    },
+    {
+      "src": "https://drive.ski/icons/icon-512.png",
+      "mimeType": "image/png",
+      "sizes": ["512x512"]
+    },
+    {
+      "src": "https://drive.ski/icons/icon.svg",
+      "mimeType": "image/svg+xml",
+      "sizes": ["any"]
+    }
+  ],
+  "repository": {
+    "url": "https://github.com/drive-ski/drive.ski",
+    "source": "github",
+    "id": "1485291165"
+  },
+  "license": {
+    "name": "MIT",
+    "url": "https://github.com/drive-ski/drive.ski/blob/main/LICENSE"
+  },
+  "authentication": {
+    "required": false,
+    "type": "none"
+  },
+  "serverInfo": {
+    "name": "drive-ski",
+    "title": "Drive.Ski - Colorado Ski Departure Timing",
+    "version": "2.2.1"
+  },
+  "transport": {
+    "type": "streamable-http",
+    "url": "https://drive.ski/mcp"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://drive.ski/mcp"
+    }
+  ],
+  "capabilities": {
+    "tools": true,
+    "resources": true,
+    "prompts": true
+  },
+  "tools": [
+    {
+      "name": "get_ski_departure",
+      "title": "Get Ski Departure Timing",
+      "description": "Best leave/return window, arrive-by time, hourly range (low_s-high_s), route, traction/chain status, and short_url for one CO resort."
+    },
+    {
+      "name": "compare_resorts",
+      "title": "Compare Ski Resorts",
+      "description": "Rank up to 9 CO resorts by drive time, delay, confidence, Epic/Ikon pass, and arrive-by time in one read-only call."
+    },
+    {
+      "name": "get_corridor_status",
+      "title": "Get Live Colorado Corridor Status",
+      "description": "Live directional CDOT Wavetronix radar speeds, closures, traction/chain laws, MEXL status, and NWS winter alerts across 7 mountain corridors."
+    },
+    {
+      "name": "list_resorts",
+      "title": "List Supported Colorado Ski Resorts",
+      "description": "List all 9 Colorado ski resorts with pass access, lift hours, data_quality provenance, and corridor status."
+    },
+    {
+      "name": "get_accuracy_receipts",
+      "title": "Get CDOT Radar Accuracy Receipts",
+      "description": "Self-graded Drive.Ski forecast accuracy ledger vs. CDOT Wavetronix radar (MAE, within-15m hit rate, closures, pending calls)."
+    },
+    {
+      "name": "submit_feedback",
+      "title": "Submit Drive.Ski Feedback or Bug Report",
+      "description": "Always free and unmetered (never triggers HTTP 402). Send structured bug reports, schema/doc gaps, missing data, or actual-vs-predicted drive times for recursive self-improvement."
+    }
+  ],
+  "resources": [
+    "drive://resorts",
+    "drive://corridor/live",
+    "drive://compare/today",
+    "drive://receipts",
+    "drive://resorts/{slug}"
+  ],
+  "prompts": [
+    "plan_ski_departure",
+    "pick_fastest_resort"
+  ]
+}

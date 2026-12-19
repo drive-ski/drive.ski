@@ -1,0 +1,594 @@
+{
+  "schema_version": "2.0",
+  "generated_at_utc": "2026-12-19T19:05:23.586523+00:00",
+  "local_time": "2026-12-19 12:05 MST",
+  "timezone": "America/Denver",
+  "refresh_cadence_minutes": 15,
+  "endpoints": {
+    "index": "https://drive.ski/api/v1/index.json",
+    "corridor": "https://drive.ski/api/v1/corridor.json",
+    "live": "https://drive.ski/api/v1/live.json",
+    "compare": "https://drive.ski/api/v1/compare.json",
+    "feeders": "https://drive.ski/api/v1/feeders.json",
+    "receipts": "https://drive.ski/api/v1/receipts.json",
+    "resort_template": "https://drive.ski/api/v1/resorts/{slug}.json",
+    "openapi": "https://drive.ski/openapi.json",
+    "llms_txt": "https://drive.ski/llms.txt",
+    "agent_card": "https://drive.ski/.well-known/agent-card.json",
+    "places": "https://drive.ski/api/v1/places.json"
+  },
+  "region": {
+    "region_id": "co",
+    "name": "Colorado Front Range & I-70 Mountain Corridor",
+    "subdomain": "co.drive.ski",
+    "aliases": [
+      "co",
+      "colorado"
+    ],
+    "timezone": "America/Denver",
+    "unit_system": "imperial",
+    "bounds": {
+      "lat_min": 38.76,
+      "lat_max": 40.64,
+      "lon_min": -105.36,
+      "lon_max": -104.6
+    },
+    "grid_bounds": {
+      "lat_min": 38.76,
+      "lat_max": 40.64,
+      "lon_min": -105.36,
+      "lon_max": -104.6
+    },
+    "coverage_bounds": {
+      "lat_min": 36.5,
+      "lat_max": 41.5,
+      "lon_min": -109.5,
+      "lon_max": -102.0
+    },
+    "default_resort": "breck",
+    "default_hub": "denver",
+    "default_geohash": "9xj64f",
+    "direction_semantics": {
+      "canonical_keys": [
+        "to_mountain",
+        "from_mountain"
+      ],
+      "legacy_keys": {
+        "to_mountain": "wb",
+        "from_mountain": "eb"
+      },
+      "default_catchment": "front_range",
+      "catchments": [
+        {
+          "id": "front_range",
+          "label": "Colorado Front Range",
+          "default": true
+        }
+      ],
+      "corridors": {
+        "I-70": {
+          "to_mountain": "WB",
+          "from_mountain": "EB"
+        },
+        "US-6": {
+          "to_mountain": "WB",
+          "from_mountain": "EB"
+        },
+        "US-285": {
+          "to_mountain": "SB",
+          "from_mountain": "NB"
+        },
+        "US-40": {
+          "to_mountain": "WB",
+          "from_mountain": "EB"
+        },
+        "CO-119": {
+          "to_mountain": "WB",
+          "from_mountain": "EB"
+        },
+        "CO-72": {
+          "to_mountain": "WB",
+          "from_mountain": "EB"
+        },
+        "US-24": {
+          "to_mountain": "WB",
+          "from_mountain": "EB"
+        }
+      }
+    },
+    "corridor_landmarks": {
+      "I-70": [
+        {
+          "mp": 167.0,
+          "name": "Avon"
+        },
+        {
+          "mp": 176.0,
+          "name": "Vail"
+        },
+        {
+          "mp": 190.0,
+          "name": "Vail Pass",
+          "preferred_mid": true
+        },
+        {
+          "mp": 195.0,
+          "name": "Copper"
+        },
+        {
+          "mp": 205.0,
+          "name": "Silverthorne",
+          "preferred_mid": true
+        },
+        {
+          "mp": 214.0,
+          "name": "Eisenhower",
+          "preferred_mid": true
+        },
+        {
+          "mp": 228.0,
+          "name": "Georgetown",
+          "preferred_mid": true
+        },
+        {
+          "mp": 232.0,
+          "name": "Empire"
+        },
+        {
+          "mp": 240.0,
+          "name": "Idaho Springs",
+          "preferred_mid": true
+        },
+        {
+          "mp": 244.0,
+          "name": "US-6 Jct"
+        },
+        {
+          "mp": 247.0,
+          "name": "Floyd Hill",
+          "preferred_mid": true
+        },
+        {
+          "mp": 252.0,
+          "name": "El Rancho"
+        },
+        {
+          "mp": 259.0,
+          "name": "C-470"
+        }
+      ],
+      "US-6": [
+        {
+          "mp": 205.0,
+          "name": "Silverthorne"
+        },
+        {
+          "mp": 216.0,
+          "name": "Keystone"
+        },
+        {
+          "mp": 223.0,
+          "name": "A-Basin"
+        },
+        {
+          "mp": 229.0,
+          "name": "Loveland Pass",
+          "preferred_mid": true
+        },
+        {
+          "mp": 235.0,
+          "name": "Loveland Ski Area"
+        },
+        {
+          "mp": 257.0,
+          "name": "Floyd Hill (MP 244)"
+        },
+        {
+          "mp": 272.0,
+          "name": "Golden"
+        }
+      ],
+      "US-285": [
+        {
+          "mp": 160.0,
+          "name": "Hoosier Pass",
+          "preferred_mid": true
+        },
+        {
+          "mp": 183.0,
+          "name": "Fairplay"
+        },
+        {
+          "mp": 200.0,
+          "name": "Kenosha Pass",
+          "preferred_mid": true
+        },
+        {
+          "mp": 221.0,
+          "name": "Bailey"
+        },
+        {
+          "mp": 235.0,
+          "name": "Conifer"
+        },
+        {
+          "mp": 250.0,
+          "name": "Morrison"
+        }
+      ],
+      "US-40": [
+        {
+          "mp": 232.0,
+          "name": "Winter Park"
+        },
+        {
+          "mp": 243.0,
+          "name": "Berthoud Pass",
+          "preferred_mid": true
+        },
+        {
+          "mp": 256.0,
+          "name": "Empire"
+        }
+      ],
+      "CO-119": [
+        {
+          "mp": 14.0,
+          "name": "Eldora"
+        },
+        {
+          "mp": 26.0,
+          "name": "Nederland",
+          "preferred_mid": true
+        },
+        {
+          "mp": 41.0,
+          "name": "Boulder"
+        }
+      ],
+      "CO-72": [
+        {
+          "mp": 0.0,
+          "name": "Arvada"
+        },
+        {
+          "mp": 12.0,
+          "name": "Coal Creek",
+          "preferred_mid": true
+        },
+        {
+          "mp": 29.0,
+          "name": "Nederland"
+        }
+      ],
+      "US-24": [
+        {
+          "mp": 200.0,
+          "name": "Hoosier Pass"
+        },
+        {
+          "mp": 285.0,
+          "name": "Woodland Park",
+          "preferred_mid": true
+        },
+        {
+          "mp": 300.0,
+          "name": "Manitou"
+        }
+      ]
+    }
+  },
+  "corridor_status_summary": {
+    "I-70": {
+      "wb_status": "FLOWING",
+      "wb_coverage_pct": 97.9,
+      "wb_has_closure": false,
+      "eb_status": "FLOWING",
+      "eb_coverage_pct": 100.0,
+      "eb_has_closure": false,
+      "road_condition": "dry"
+    },
+    "US-6": {
+      "wb_status": "FLOWING",
+      "wb_coverage_pct": 85.9,
+      "wb_has_closure": false,
+      "eb_status": "FLOWING",
+      "eb_coverage_pct": 70.0,
+      "eb_has_closure": false,
+      "road_condition": "icy_spots",
+      "segments": {
+        "clear_creek": {
+          "label": "US-6 Clear Creek Canyon",
+          "mp_lo": 257.0,
+          "mp_hi": 272.5,
+          "wb_status": "FLOWING",
+          "wb_has_closure": false,
+          "wb_measured": true,
+          "eb_status": "FLOWING",
+          "eb_has_closure": false,
+          "eb_measured": true,
+          "public_telemetry_sources": [
+            "live_cam_cv",
+            "plow_probe"
+          ],
+          "road_condition": "dry"
+        },
+        "loveland_pass": {
+          "label": "US-6 Loveland Pass",
+          "mp_lo": 216.0,
+          "mp_hi": 235.0,
+          "wb_status": "FLOWING",
+          "wb_has_closure": false,
+          "wb_has_alternating_traffic": false,
+          "wb_measured": true,
+          "eb_status": "FLOWING",
+          "eb_has_closure": false,
+          "eb_has_alternating_traffic": false,
+          "eb_measured": true,
+          "public_telemetry_sources": [
+            "live_cam_cv"
+          ],
+          "road_condition": "icy_spots"
+        }
+      },
+      "closed_segments": []
+    },
+    "US-285": {
+      "wb_status": "FLOWING",
+      "wb_coverage_pct": 70.0,
+      "wb_has_closure": false,
+      "eb_status": "FLOWING",
+      "eb_coverage_pct": 70.0,
+      "eb_has_closure": false,
+      "road_condition": "dry"
+    },
+    "US-40": {
+      "wb_status": "SLOW",
+      "wb_coverage_pct": 16.7,
+      "wb_has_closure": false,
+      "eb_status": "SLOW",
+      "eb_coverage_pct": 16.7,
+      "eb_has_closure": false,
+      "road_condition": "icy_spots"
+    },
+    "CO-119": {
+      "wb_status": "FLOWING",
+      "wb_coverage_pct": 20.0,
+      "wb_has_closure": false,
+      "eb_status": "FLOWING",
+      "eb_coverage_pct": 40.0,
+      "eb_has_closure": false,
+      "road_condition": "dry"
+    },
+    "CO-72": {
+      "wb_status": "CLOSED",
+      "wb_coverage_pct": 0.0,
+      "wb_has_closure": true,
+      "eb_status": "CLOSED",
+      "eb_coverage_pct": 0.0,
+      "eb_has_closure": true,
+      "road_condition": "dry"
+    },
+    "US-24": {
+      "wb_status": "FLOWING",
+      "wb_coverage_pct": 100.0,
+      "wb_has_closure": false,
+      "eb_status": "FLOWING",
+      "eb_coverage_pct": 100.0,
+      "eb_has_closure": false,
+      "road_condition": "unknown"
+    }
+  },
+  "hubs": [
+    {
+      "id": "denver",
+      "label": "Denver",
+      "short": "Denver",
+      "lat": 39.7392,
+      "lon": -104.9903,
+      "geohash": "9xj64f"
+    },
+    {
+      "id": "boulder",
+      "label": "Boulder",
+      "short": "Boulder",
+      "lat": 40.015,
+      "lon": -105.2705,
+      "geohash": "9xj5ss"
+    },
+    {
+      "id": "golden",
+      "label": "Golden",
+      "short": "Golden",
+      "lat": 39.7555,
+      "lon": -105.2211,
+      "geohash": "9xj4jt"
+    },
+    {
+      "id": "dia",
+      "label": "Denver Airport (DEN)",
+      "short": "DEN",
+      "lat": 39.8561,
+      "lon": -104.6737,
+      "geohash": "9xjddp"
+    },
+    {
+      "id": "colorado-springs",
+      "label": "Colorado Springs",
+      "short": "Colo Spgs",
+      "lat": 38.8339,
+      "lon": -104.8214,
+      "geohash": "9wvkyt"
+    },
+    {
+      "id": "fort-collins",
+      "label": "Fort Collins",
+      "short": "Ft Collins",
+      "lat": 40.5853,
+      "lon": -105.0844,
+      "geohash": "9xjqbs"
+    }
+  ],
+  "resorts": [
+    {
+      "slug": "breck",
+      "name": "Breckenridge",
+      "corridor_id": "I-70",
+      "resort_type": "destination_town",
+      "passes": [
+        "epic"
+      ],
+      "pass_season": "2026-27",
+      "lift_open": "08:55",
+      "lift_close": "16:00",
+      "data_quality": "high",
+      "endpoint": "https://drive.ski/api/v1/resorts/breck.json"
+    },
+    {
+      "slug": "keystone",
+      "name": "Keystone",
+      "corridor_id": "I-70",
+      "resort_type": "destination_town",
+      "passes": [
+        "epic"
+      ],
+      "pass_season": "2026-27",
+      "lift_open": "09:00",
+      "lift_close": "16:00",
+      "data_quality": "high",
+      "endpoint": "https://drive.ski/api/v1/resorts/keystone.json"
+    },
+    {
+      "slug": "copper",
+      "name": "Copper Mountain",
+      "corridor_id": "I-70",
+      "resort_type": "destination_town",
+      "passes": [
+        "ikon"
+      ],
+      "pass_season": "2026-27",
+      "lift_open": "09:00",
+      "lift_close": "16:00",
+      "data_quality": "high",
+      "endpoint": "https://drive.ski/api/v1/resorts/copper.json"
+    },
+    {
+      "slug": "vail",
+      "name": "Vail",
+      "corridor_id": "I-70",
+      "resort_type": "destination_town",
+      "passes": [
+        "epic"
+      ],
+      "pass_season": "2026-27",
+      "lift_open": "09:00",
+      "lift_close": "15:30",
+      "data_quality": "high",
+      "endpoint": "https://drive.ski/api/v1/resorts/vail.json"
+    },
+    {
+      "slug": "bc",
+      "name": "Beaver Creek",
+      "corridor_id": "I-70",
+      "resort_type": "destination_town",
+      "passes": [
+        "epic"
+      ],
+      "pass_season": "2026-27",
+      "lift_open": "09:00",
+      "lift_close": "16:00",
+      "data_quality": "high",
+      "endpoint": "https://drive.ski/api/v1/resorts/bc.json"
+    },
+    {
+      "slug": "abasin",
+      "name": "Arapahoe Basin",
+      "corridor_id": "I-70",
+      "resort_type": "day_area",
+      "passes": [
+        "ikon"
+      ],
+      "pass_season": "2026-27",
+      "lift_open": "09:00",
+      "lift_close": "16:00",
+      "data_quality": "high",
+      "endpoint": "https://drive.ski/api/v1/resorts/abasin.json"
+    },
+    {
+      "slug": "loveland",
+      "name": "Loveland",
+      "corridor_id": "I-70",
+      "resort_type": "day_area",
+      "passes": [
+        "independent"
+      ],
+      "pass_season": "2026-27",
+      "lift_open": "09:00",
+      "lift_close": "16:00",
+      "data_quality": "high",
+      "endpoint": "https://drive.ski/api/v1/resorts/loveland.json"
+    },
+    {
+      "slug": "wp",
+      "name": "Winter Park",
+      "corridor_id": "US-40",
+      "resort_type": "destination_town",
+      "passes": [
+        "ikon"
+      ],
+      "pass_season": "2026-27",
+      "lift_open": "09:00",
+      "lift_close": "16:00",
+      "data_quality": "high",
+      "endpoint": "https://drive.ski/api/v1/resorts/wp.json"
+    },
+    {
+      "slug": "eldora",
+      "name": "Eldora",
+      "corridor_id": "CO-119",
+      "resort_type": "day_area",
+      "passes": [
+        "ikon"
+      ],
+      "pass_season": "2026-27",
+      "lift_open": "09:00",
+      "lift_close": "16:00",
+      "data_quality": "medium",
+      "endpoint": "https://drive.ski/api/v1/resorts/eldora.json"
+    }
+  ],
+  "active_alert_count": 0,
+  "provenance": {
+    "clean_room": true,
+    "data_only_api": true,
+    "region": "co",
+    "source_ids": [
+      "cdot_cotrip",
+      "cdot_otis",
+      "vail_municipal_parking",
+      "cdot_camera_cv",
+      "rtd_gtfs_rt",
+      "noaa_nws",
+      "osm_osrm_produced_works",
+      "driveski_derived"
+    ],
+    "sources": [
+      "CDOT COtrip Wavetronix Radar, OpenTMS Incidents, Road Weather Stations, WZDX & Snowplows",
+      "CDOT OTIS Multi-Year Continuous Count Stations",
+      "Town of Vail Municipal Parking Telemetry (vail.gov)",
+      "Public DOT Camera Computer-Vision Flow Telemetry (Clean-Room)",
+      "RTD Denver & Bustang GTFS-Realtime Vehicle Probes",
+      "NOAA / National Weather Service Forecast Archive & Active Alerts",
+      "OpenStreetMap / Self-Hosted OSRM Baseline Travel Matrices (ODbL Produced Works)",
+      "Drive.Ski First-Party Physics Models & Locked Forecast Accuracy Receipts"
+    ],
+    "disclaimer": "Experimental congestion and departure timing data feed. Always verify live road conditions, closures, and traction or chain laws before departing. Provided AS IS with no upstream sensor SLA.",
+    "attributions": [
+      "The data made available here has been modified for use from its original source, which is the State of Colorado. THE STATE OF COLORADO MAKES NO REPRESENTATIONS OR WARRANTY AS TO THE COMPLETENESS, ACCURACY, TIMELINESS, OR CONTENT OF ANY DATA MADE AVAILABLE THROUGH THIS SITE. THE STATE OF COLORADO EXPRESSLY DISCLAIMS ALL WARRANTIES, WHETHER EXPRESS OR IMPLIED, INCLUDING ANY IMPLIED WARRANTIES OF MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE. The data is subject to change as modifications and updates are complete. It is understood that the information contained in the Web feed is being used at one's own risk.",
+      "Transit probe derivations incorporate RTD GTFS-Realtime feeds provided AS IS without warranty; Drive.Ski is independent and does not use RTD trademarks.",
+      "Aggregate skier-lot turnover curves incorporate Town of Vail municipal parking sensor telemetry (vail.gov) provided AS IS without warranty; Drive.Ski is independent and not affiliated with the Town of Vail.",
+      "Weather forecasts and alerts derive from NOAA / National Weather Service (17 U.S.C. 105 Public Domain).",
+      "Baseline feeder routing times are Produced Works derived from OpenStreetMap data (\u00a9 OpenStreetMap contributors, ODbL)."
+    ]
+  }
+}

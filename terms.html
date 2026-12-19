@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#faf9f6" />
+  <meta name="description" content="Terms of Service for drive.ski web application, open JSON feeds, and public read-only MCP server for Colorado ski corridor travel timing." />
+  <title>Terms of Service | drive.ski</title>
+  <link rel="canonical" href="https://drive.ski/terms.html" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="drive.ski" />
+  <meta property="og:locale" content="en_US" />
+  <meta property="og:url" content="https://drive.ski/terms.html" />
+  <meta property="og:title" content="Terms of Service | drive.ski" />
+  <meta property="og:description" content="Terms of Service for drive.ski web application, open JSON feeds, and public read-only MCP server for Colorado ski corridor travel timing." />
+  <meta property="og:image" content="https://drive.ski/icons/og-card.png" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="drive.ski Colorado ski corridor departure timing and road forecast service." />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Terms of Service | drive.ski" />
+  <meta name="twitter:description" content="Terms of Service for drive.ski web application, open JSON feeds, and public read-only MCP server for Colorado ski corridor travel timing." />
+  <meta name="twitter:image" content="https://drive.ski/icons/og-card.png" />
+  <meta name="twitter:image:alt" content="drive.ski Colorado ski corridor departure timing and road forecast service." />
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg?v=44" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=44" />
+  <link rel="stylesheet" href="styles/app.css?v=44" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebPage",
+    "name": "Terms of Service | drive.ski",
+    "url": "https://drive.ski/terms.html",
+    "description": "Terms of Service for drive.ski web application, open JSON feeds, and public read-only MCP server for Colorado ski corridor travel timing.",
+    "inLanguage": "en-US",
+    "isPartOf": {
+      "@type": "WebSite",
+      "name": "drive.ski",
+      "url": "https://drive.ski/"
+    }
+  }
+  </script>
+  <style>
+    html, body { height: auto; min-height: 100%; overflow-x: clip; }
+    .ds-legal-page {
+      max-width: 560px;
+      margin: 0 auto;
+      padding: calc(34px + env(safe-area-inset-top, 0px)) 26px calc(48px + env(safe-area-inset-bottom, 0px));
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+    .ds-legal-top { display: flex; justify-content: space-between; align-items: center; font-size: 14px; }
+    .ds-legal-tag { color: var(--muted); font-size: 13px; }
+    .ds-back { color: var(--ink); font-weight: 600; text-decoration: none; border-bottom: 1.5px solid var(--gold); padding-bottom: 1px; }
+    .ds-back:hover { border-bottom-color: var(--ink); }
+    .ds-legal-h1 { font-size: clamp(30px, 8vw, 40px); font-weight: 700; letter-spacing: -0.035em; line-height: 1.08; color: var(--ink); }
+    .ds-legal-lead { font-size: 16px; line-height: 1.55; color: var(--ink-soft); margin-top: 8px; }
+    .ds-legal-sec { border-top: 1px solid var(--line); padding-top: 18px; display: flex; flex-direction: column; gap: 10px; }
+    .ds-legal-sec h2 { font-size: 18px; font-weight: 700; letter-spacing: -0.02em; color: var(--ink); }
+    .ds-legal-sec p, .ds-legal-sec li { font-size: 15px; line-height: 1.6; color: var(--ink-soft); }
+    .ds-legal-list { padding-left: 18px; display: flex; flex-direction: column; gap: 8px; }
+    .ds-inline-link { color: var(--green); text-decoration: none; }
+    .ds-inline-link:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <div class="ds-legal-page">
+    <header class="ds-legal-top">
+      <a class="ds-back" href="/">&larr; Back to drive.ski</a>
+      <span class="ds-legal-tag">Effective December 2026</span>
+    </header>
+
+    <main>
+      <div>
+        <h1 class="ds-legal-h1">Terms of Service</h1>
+        <p class="ds-legal-lead">
+          Plain-English terms governing use of the drive.ski web app, public JSON API, and hosted read-only Model Context Protocol (MCP) server.
+        </p>
+      </div>
+
+      <section class="ds-legal-sec">
+        <h2>1. Informational Travel Advisory Only</h2>
+        <p>
+          drive.ski provides estimated Colorado mountain corridor travel times, departure windows, and road-condition summaries for trip planning. Winter mountain driving conditions change rapidly due to crashes, avalanches, closures, traction laws, and severe weather.
+        </p>
+        <p>
+          drive.ski is not an emergency alert service or navigation replacement. Always obey posted highway signs, official state transportation closures, chain laws, traction laws, and law enforcement instructions, and never interact with the app while driving.
+        </p>
+      </section>
+
+      <section class="ds-legal-sec">
+        <h2>2. Read-Only Public API &amp; MCP Fair Use</h2>
+        <ul class="ds-legal-list">
+          <li>The web app, JSON feeds under <code>/api/v1/</code>, and remote MCP server at <code>https://drive.ski/mcp</code> are free, read-only, and require no account or authentication.</li>
+          <li>Feeds refresh every 15 minutes and are cached at the edge. Automated clients and AI agents should respect HTTP cache headers and avoid abusive request floods or denial-of-service behavior.</li>
+          <li>We may rate-limit, throttle, or modify endpoints at any time to protect service reliability.</li>
+        </ul>
+      </section>
+
+      <section class="ds-legal-sec">
+        <h2>3. Privacy &amp; Data Minimization</h2>
+        <p>
+          drive.ski sets zero advertising or tracking cookies, requires no login, and stores no street addresses, exact GPS coordinates, or raw IP addresses. Full privacy disclosures and browser opt-out controls are published at <a class="ds-inline-link" href="/about.html">drive.ski/about.html</a>.
+        </p>
+      </section>
+
+      <section class="ds-legal-sec">
+        <h2>4. No Warranty &amp; Limitation of Liability</h2>
+        <p>
+          The service and all forecasts, status indicators, and API responses are provided &ldquo;as is&rdquo; and &ldquo;as available&rdquo; without warranties of any kind, express or implied, including accuracy, completeness, or fitness for a particular purpose. To the maximum extent permitted by law, Drive.Ski is not liable for delays, missed lift openings, road incidents, or indirect damages arising from use of the service.
+        </p>
+      </section>
+
+      <section class="ds-legal-sec">
+        <h2>5. Contact &amp; Support</h2>
+        <p>
+          Questions, bug reports, or support requests: email <!--email_off--><a class="ds-inline-link" href="mailto:dan@drive.ski?subject=drive.ski%20support">dan@drive.ski</a><!--/email_off-->.
+        </p>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

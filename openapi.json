@@ -1,0 +1,215 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Drive.Ski Colorado Mountain Corridor Data API",
+    "version": "2.1.0",
+    "description": "Zero-auth, data-only, CDN-cached Colorado ski corridor live telemetry, compact multi-resort ski-day comparison matrix, precomputed departure curves with forecast travel-time range (low_s to high_s), season pass metadata, county-scoped NWS winter alerts, and self-graded CDOT radar accuracy receipts. Updated every 15 minutes. Hosted MCP v2.1 (protocol 2025-06-18, pure snake_case structuredContent) is available at https://drive.ski/mcp.",
+    "contact": {
+      "name": "Drive.Ski",
+      "url": "https://drive.ski"
+    }
+  },
+  "servers": [
+    {
+      "url": "https://drive.ski",
+      "description": "Static CDN Data Feed"
+    }
+  ],
+  "paths": {
+    "/api/v1/index.json": {
+      "get": {
+        "operationId": "getFeedIndex",
+        "summary": "1-GET master discovery manifest with live corridor statuses, resorts (passes, pass_season, data_quality), hub list, and endpoint URLs",
+        "responses": {
+          "200": {
+            "description": "Master catalog of all Drive.Ski endpoints, resorts, hubs, and live status summaries",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["schema_version", "generated_at_utc", "local_time", "endpoints", "resorts", "hubs"]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/live.json": {
+      "get": {
+        "operationId": "getLiveCorridors",
+        "summary": "Compact 1-GET live snapshot (<= 14 KB) of all 7 mountain corridors, C.R.S. 42-4-106 traction/chain summaries, MEXL status, and active NWS alerts",
+        "responses": {
+          "200": {
+            "description": "Compact live corridor telemetry, operational controls, and active alerts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["schema_version", "generated_at_utc", "local_time", "timezone", "corridors", "active_alerts"]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/compare.json": {
+      "get": {
+        "operationId": "getCompareMatrix",
+        "summary": "Compact 1-GET multi-resort comparison matrix (<= 160 KB) with pass metadata, hoisted gateway routes, and 8-day ski-day tuple grids across all 9 resorts",
+        "responses": {
+          "200": {
+            "description": "Compact tuple-packed 8-day ski-day multi-gateway mountain legs (hoisted resorts[slug].routes + wb/eb tuple arrays) for all 9 resorts, solvable for any Front Range origin via /api/v1/feeders.json",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["schema_version", "generated_at_utc", "local_time", "timezone", "pass_season", "tuple_fields", "valid_dates", "resorts", "days"]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/corridor.json": {
+      "get": {
+        "operationId": "getCorridorTelemetry",
+        "summary": "Live CDOT corridor speeds/incidents, active CO winter NWS alerts, and 8-day hourly corridor outlook",
+        "responses": {
+          "200": {
+            "description": "Live corridor snapshot and 8-day hourly resort corridor curves",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["schema_version", "generated_at_utc", "corridors", "active_alerts", "resorts", "days"]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/resorts/{slug}.json": {
+      "get": {
+        "operationId": "getResortDepartureFeed",
+        "summary": "1-GET self-contained resort report with pass affiliations, live corridor status, county-filtered alerts, 6-hub summaries, and 8-day per-gateway ski-day mountain legs",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "breck",
+                "keystone",
+                "copper",
+                "vail",
+                "bc",
+                "abasin",
+                "loveland",
+                "wp",
+                "eldora"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Structured resort metadata, provenance, passes, live status, alerts, hub summaries, hourly curves, and 8-day outlook",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["schema_version", "generated_at_utc", "resort", "live_corridor", "active_alerts", "summaries", "route_days", "outlook_days"]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/feeders.json": {
+      "get": {
+        "operationId": "getFrontRangeFeeders",
+        "summary": "Offline OSRM 960-node Front Range feeder travel time and distance grid to all 6 mountain canyon mouths",
+        "responses": {
+          "200": {
+            "description": "Static bilinear-interpolable OSRM feeder matrix (48x20 grid x 6 gateways)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["schema_version", "bounds", "gateways", "dur_min", "dist_km"],
+                  "properties": {
+                    "schema_version": { "type": "string" },
+                    "bounds": { "type": "object" },
+                    "gateways": { "type": "array", "items": { "type": "object" } },
+                    "places": { "type": "array", "items": { "type": "object" } },
+                    "dur_min": { "type": "array", "items": { "type": "number" } },
+                    "dist_km": { "type": "array", "items": { "type": "number" } }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/places.json": {
+      "get": {
+        "operationId": "getColoradoPlaces",
+        "summary": "Public-domain US Census 2024 Colorado cities, towns, areas, and ZIP codes mapped to 6-character geohashes",
+        "responses": {
+          "200": {
+            "description": "Compact tuple list [[label, sublabel, geohash6], ...] for local location resolution",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["schema_version", "count", "p"],
+                  "properties": {
+                    "schema_version": { "type": "string" },
+                    "attribution": { "type": "string" },
+                    "count": { "type": "integer" },
+                    "p": {
+                      "type": "array",
+                      "items": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "minItems": 3,
+                        "maxItems": 3
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/receipts.json": {
+      "get": {
+        "operationId": "getAccuracyReceipts",
+        "summary": "Self-graded forecast vs. measured CDOT Wavetronix radar accuracy scorecard",
+        "responses": {
+          "200": {
+            "description": "Rolling MAE, within-15m hit rate, closure scorecard, baseline benchmark, pending forecast locks, and graded receipts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["schema_version", "generated_at_utc", "summary", "pending_calls", "graded_receipts"]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

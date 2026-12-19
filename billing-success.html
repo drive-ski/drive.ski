@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#faf9f6" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Claim Your Commercial API Key | drive.ski</title>
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg?v=44" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=44" />
+  <link rel="stylesheet" href="styles/app.css?v=44" />
+  <style>
+    html, body { height: auto; min-height: 100%; overflow-x: clip; }
+    .ds-claim-page {
+      max-width: 560px;
+      margin: 0 auto;
+      padding: calc(34px + env(safe-area-inset-top, 0px)) 24px calc(52px + env(safe-area-inset-bottom, 0px));
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+    }
+    .ds-claim-top { display: flex; justify-content: space-between; align-items: center; font-size: 14px; }
+    .ds-back { color: var(--ink); font-weight: 600; text-decoration: none; border-bottom: 1.5px solid var(--gold); padding-bottom: 1px; }
+    .ds-claim-card {
+      background: #ffffff;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .ds-claim-h1 { font-size: clamp(26px, 7vw, 34px); font-weight: 700; letter-spacing: -0.03em; color: var(--ink); }
+    .ds-claim-status { font-size: 15px; line-height: 1.55; color: var(--ink-soft); }
+    .ds-key-box {
+      display: none;
+      background: #f4f1ea;
+      border: 1px solid var(--gold);
+      border-radius: 8px;
+      padding: 14px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 13px;
+      word-break: break-all;
+      color: var(--ink);
+    }
+    .ds-copy-btn {
+      display: none;
+      padding: 10px 16px;
+      border: 0;
+      border-radius: 8px;
+      background: var(--ink);
+      color: #faf9f6;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      width: fit-content;
+    }
+    .ds-copy-btn:hover { background: var(--green); }
+    .ds-warn { font-size: 13.5px; color: #b45309; line-height: 1.5; }
+    .ds-inline-link { color: var(--green); text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div class="ds-claim-page">
+    <header class="ds-claim-top">
+      <a class="ds-back" href="/pro.html">&larr; Commercial API</a>
+      <span>Zero-Account Key Claim</span>
+    </header>
+
+    <main class="ds-claim-card">
+      <h1 class="ds-claim-h1">Your drive.ski API Key</h1>
+      <p id="status" class="ds-claim-status">Checking your checkout session...</p>
+      <div id="keyBox" class="ds-key-box" aria-live="polite"></div>
+      <button id="copyBtn" class="ds-copy-btn" type="button">Copy API Key</button>
+      <p id="warnNote" class="ds-warn" style="display:none;">
+        Save this key now. For your security, drive.ski stores only its SHA-256 hash and this one-time claim link cannot be viewed again after leaving this page.
+      </p>
+      <p class="ds-claim-status">
+        Need help or lost your key? Email <!--email_off--><a class="ds-inline-link" href="mailto:dan@drive.ski?subject=drive.ski%20API%20key%20support">dan@drive.ski</a><!--/email_off--> with your Stripe receipt email.
+      </p>
+    </main>
+  </div>
+
+  <script>
+    (async function claimKey() {
+      const statusEl = document.getElementById('status');
+      const keyBox = document.getElementById('keyBox');
+      const copyBtn = document.getElementById('copyBtn');
+      const warnNote = document.getElementById('warnNote');
+      const params = new URLSearchParams(window.location.search);
+      const sessionId = (params.get('session_id') || '').trim();
+      if (!/^cs_[a-zA-Z0-9_]{8,128}$/.test(sessionId)) {
+        statusEl.textContent = 'Missing or invalid Stripe checkout session ID.';
+        return;
+      }
+
+      for (let attempt = 0; attempt < 6; attempt += 1) {
+        try {
+          const res = await fetch(`/_billing/claim?session_id=${encodeURIComponent(sessionId)}`, { cache: 'no-store' });
+          if (res.ok) {
+            const data = await res.json();
+            if (data && data.api_key) {
+              statusEl.textContent = 'Payment confirmed. Pass this key in the X-DriveSki-Api-Key header on /api/v1/* and /mcp:';
+              keyBox.textContent = data.api_key;
+              keyBox.style.display = 'block';
+              copyBtn.style.display = 'inline-block';
+              warnNote.style.display = 'block';
+              copyBtn.addEventListener('click', async () => {
+                try {
+                  await navigator.clipboard.writeText(data.api_key);
+                  copyBtn.textContent = 'Copied';
+                } catch {
+                  copyBtn.textContent = 'Select & Copy Above';
+                }
+              });
+              return;
+            }
+          }
+          if (res.status === 404 && attempt < 5) {
+            statusEl.textContent = 'Waiting for Stripe webhook confirmation...';
+            await new Promise((r) => setTimeout(r, 1500));
+            continue;
+          }
+          statusEl.textContent = 'This claim token was already redeemed or has expired (10-minute window).';
+          return;
+        } catch {
+          statusEl.textContent = 'Network error retrieving your API key. Please reload this page.';
+          return;
+        }
+      }
+    })();
+  </script>
+</body>
+</html>

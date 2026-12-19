@@ -1,0 +1,769 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#faf9f6" />
+  <meta name="description" content="One clear departure time for 9 Colorado ski resorts and going home. Live CDOT radar speeds, OpenTMS closures, and NOAA/NWS forecasts with anonymous neighborhood links." />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="drive.ski" />
+  <title>drive.ski | Colorado Ski Traffic &amp; Departure Timing</title>
+  <link rel="canonical" href="https://drive.ski/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="drive.ski" />
+  <meta property="og:locale" content="en_US" />
+  <meta property="og:url" content="https://drive.ski/" />
+  <meta property="og:title" content="drive.ski | One clear departure time for Colorado ski traffic" />
+  <meta property="og:description" content="One clear departure time for 9 Colorado ski resorts and going home. Live CDOT radar speeds, OpenTMS closures, and NOAA/NWS forecasts with anonymous neighborhood links." />
+  <meta property="og:image" content="https://drive.ski/icons/og-card.png" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="drive.ski corridor departure wave card showing an early morning clear window before the peak rush, powered by CDOT Wavetronix radar and NOAA/NWS forecasts." />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="drive.ski | One clear departure time for Colorado ski traffic" />
+  <meta name="twitter:description" content="One clear departure time for 9 Colorado ski resorts and going home. Live CDOT radar speeds, OpenTMS closures, and NOAA/NWS forecasts." />
+  <meta name="twitter:image" content="https://drive.ski/icons/og-card.png" />
+  <meta name="twitter:image:alt" content="drive.ski corridor departure wave card showing an early morning clear window before the peak rush, powered by CDOT Wavetronix radar and NOAA/NWS forecasts." />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg?v=44" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=44" />
+  <link rel="alternate" type="application/json" title="Drive.Ski Master Catalog" href="api/v1/index.json" />
+  <link rel="alternate" type="application/json" title="Drive.Ski Corridor Feed" href="api/v1/corridor.json" />
+  <link rel="describedby" type="text/plain" title="Agent Handbook (llms.txt)" href="llms.txt" />
+  <link rel="alternate" type="text/plain" title="Expanded Agent Handbook (llms-full.txt)" href="llms-full.txt" />
+  <style id="ds-critical-css">
+:root {
+  --paper: #faf9f6;
+  --sheet: #ffffff;
+  --ink: #111318;
+  --ink-soft: #4b5563;
+  --muted: #626773;
+  --faint: #686e7a;
+  --line: #ece8df;
+  --gold: #c8963e;
+  --green: #0f766e;
+  --emerald: #10b981;
+  --amber: #b45309;
+  --red: #b91c1c;
+  --ice: #5a82a6;
+  --stone: #ddd6c7;
+  --navy: #1e3a5f;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+  height: 100%;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  background: var(--ink);
+  color: #fff;
+  padding: 8px 12px;
+  z-index: 100;
+}
+.skip-link:focus { left: 8px; top: 8px; border-radius: 6px; }
+
+:is(a, button, [tabindex]):focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.ds-page {
+  max-width: 480px;
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding: calc(34px + env(safe-area-inset-top, 0px)) 0 calc(26px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.ds-upper { display: flex; flex-direction: column; }
+
+.ds-top {
+  padding: 0 26px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.ds-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  font-size: 15px;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  text-decoration: none;
+}
+.ds-brand-mark { display: block; flex-shrink: 0; }
+.ds-brand-dot { color: var(--gold); }
+.ds-fresh--stale { color: var(--amber); font-weight: 600; font-size: 12.5px; white-space: nowrap; }
+.ds-fresh--stale[hidden] { display: none; }
+
+.ds-main { display: flex; flex-direction: column; padding-top: 24px; }
+
+.ds-madlib {
+  padding: 0 26px;
+  font-size: 19px;
+  font-weight: 400;
+  color: #6b7280;
+  letter-spacing: -0.015em;
+  line-height: 1.45;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.ds-madlib-body { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ds-tap {
+  position: relative;
+  appearance: none;
+  border: 0;
+  border-bottom: 1.5px solid var(--gold);
+  background: transparent;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: 600;
+  letter-spacing: inherit;
+  padding: 0 1px 1px;
+  cursor: pointer;
+}
+.ds-tap::after {
+  content: '';
+  position: absolute;
+  inset: -10px -4px;
+}
+.ds-tap:hover { border-bottom-color: var(--ink); }
+.ds-arrow, .ds-sep { color: var(--faint); font-weight: 400; }
+.ds-flip {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 18px;
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  margin: -9px -4px -9px 0;
+  cursor: pointer;
+  border-radius: 10px;
+  line-height: 1;
+}
+.ds-flip:hover { color: var(--ink); background: var(--line); }
+
+.ds-hero { padding: 42px 26px 0; display: flex; flex-direction: column; gap: 8px; }
+.ds-time {
+  font-size: clamp(64px, 19vw, 80px);
+  font-weight: 700;
+  letter-spacing: -0.045em;
+  line-height: 0.94;
+  color: var(--ink);
+}
+.ds-time--danger { font-size: clamp(38px, 10.5vw, 50px); color: var(--red); letter-spacing: -0.03em; }
+.ds-time--muted { font-size: clamp(42px, 12vw, 56px); color: var(--muted); letter-spacing: -0.03em; }
+.ds-ampm {
+  font-size: clamp(22px, 6.5vw, 28px);
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: var(--muted);
+  margin-left: 5px;
+}
+
+.ds-stat {
+  font-size: 17px;
+  color: var(--ink-soft);
+  font-weight: 500;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.ds-stat strong { color: var(--ink); font-weight: 700; }
+.ds-bounds {
+  color: var(--muted);
+  font-weight: 500;
+  font-size: 14.5px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+.ds-journey {
+  margin-top: 2px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 5px;
+}
+.ds-journey[hidden] { display: none; }
+.ds-journey strong { color: var(--ink); font-weight: 600; }
+.ds-journey__arr { color: var(--gold); font-weight: 600; }
+.ds-journey__ref { color: var(--faint); font-size: 12px; }
+.ds-journey__ref--warn { color: var(--amber); font-weight: 600; }
+
+.ds-ops-cue {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 4px 0;
+  margin-top: 2px;
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink-soft);
+  letter-spacing: -0.005em;
+  cursor: pointer;
+  text-align: left;
+}
+.ds-ops-cue[hidden] { display: none; }
+.ds-ops-cue:hover { color: var(--ink); }
+.ds-ops-cue__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--gold);
+  flex-shrink: 0;
+}
+.ds-ops-cue--warn .ds-ops-cue__dot { background: var(--amber); }
+.ds-ops-cue--warn { color: var(--amber); }
+.ds-ops-cue--ok .ds-ops-cue__dot { background: var(--green); }
+.ds-ops-cue--ok { color: var(--green); }
+.ds-ops-cue__chev { color: var(--faint); font-size: 13px; line-height: 1; }
+
+.ds-detour {
+  margin-top: 6px;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+}
+.ds-detour[hidden] { display: none; }
+.ds-detour__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--red);
+  flex-shrink: 0;
+}
+.ds-detour__route { color: var(--ink); font-weight: 700; }
+.ds-detour__sep { color: var(--faint); font-weight: 400; }
+.ds-detour__cause { color: var(--red); font-weight: 600; }
+
+.ds-wave-section { margin-top: 24px; width: 100%; user-select: none; -webkit-user-select: none; }
+.ds-wave-host { width: 100%; touch-action: pan-y; cursor: ew-resize; }
+.ds-wave-host svg { width: 100%; height: auto; display: block; }
+.ds-axis {
+  padding: 0 14px;
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--faint);
+}
+.ds-axis-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--faint);
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 2px;
+  cursor: pointer;
+}
+.ds-axis--dense { padding: 0 8px; }
+.ds-axis--dense .ds-axis-btn { font-size: 11px; padding: 4px 0; }
+.ds-axis-btn--on { color: var(--green); font-weight: 700; }
+.ds-axis-btn--past { opacity: 0.45; }
+.ds-axis-btn--past.ds-axis-btn--on { color: #334155; opacity: 1; }
+@media (forced-colors: active) {
+  .ds-golden-band { fill: none; stroke: Highlight; stroke-width: 1; stroke-dasharray: 2 2; }
+  .ds-golden-cap { stroke: Highlight; opacity: 1; }
+}
+.ds-delta { font-weight: 600; }
+.ds-delta--fast { color: var(--green); }
+.ds-delta--slow { color: var(--red); }
+.ds-delta--flat { color: var(--muted); }
+
+.ds-meta-section { padding: 14px 26px 0; display: flex; flex-direction: column; gap: 6px; }
+.ds-meta-section[hidden] { display: none; }
+
+.ds-meta-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 12.5px;
+  color: #6b7280;
+}
+.ds-meta-warn { color: var(--amber); font-weight: 600; text-align: right; }
+.ds-meta-danger { color: var(--red); font-weight: 700; text-align: right; }
+
+.ds-foot {
+  border-top: 1px solid var(--line);
+  padding: 8px 26px 0;
+  margin-top: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ds-foot-actions { display: flex; justify-content: space-between; align-items: center; }
+.ds-foot-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--muted);
+  min-height: 44px;
+  padding: 10px 6px;
+  margin: 0 -6px;
+  cursor: pointer;
+}
+.ds-foot-btn:hover { color: var(--ink); }
+.ds-foot-btn--strong { color: var(--ink); font-weight: 600; }
+
+.ds-zone-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 2px 4px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--faint);
+}
+#ds-short-display { white-space: nowrap; }
+.ds-zone-foot a,
+.ds-foot-link {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  font-size: inherit;
+  color: var(--faint);
+  text-decoration: none;
+  padding: 10px 2px;
+  margin: -10px -2px;
+  cursor: pointer;
+}
+.ds-zone-foot a:hover,
+.ds-foot-link:hover { color: var(--ink); text-decoration: underline; }
+.ds-foot-link[hidden],
+#ds-install-sep[hidden],
+[popover]:not(:popover-open),
+dialog:not([open]),
+.ds-toast[hidden] { display: none; }
+  </style>
+  <link rel="preload" href="styles/app.css?v=44" as="style" onload="this.onload=null;this.rel='stylesheet'" />
+  <noscript><link rel="stylesheet" href="styles/app.css?v=44" /></noscript>
+  <script type="importmap">
+  {
+    "imports": {
+      "./js/analytics.js": "./js/analytics.js?v=44",
+      "./js/core/golden.js": "./js/core/golden.js?v=44",
+      "./js/core/live_refresh.js": "./js/core/live_refresh.js?v=44",
+      "./js/core/observed_actuals.js": "./js/core/observed_actuals.js?v=44",
+      "./js/core/parking_ops.js": "./js/core/parking_ops.js?v=44",
+      "./js/core/region.js": "./js/core/region.js?v=44",
+      "./js/curve.js": "./js/curve.js?v=44",
+      "./js/geohash.js": "./js/geohash.js?v=44",
+      "./js/places_search.js": "./js/places_search.js?v=44",
+      "./js/sheets/corridor_ribbon.js": "./js/sheets/corridor_ribbon.js?v=44",
+      "./js/sheets/feedback.js": "./js/sheets/feedback.js?v=44",
+      "./js/sheets/receipts.js": "./js/sheets/receipts.js?v=44",
+      "./js/sheets/receipts_data.js": "./js/sheets/receipts_data.js?v=44",
+      "./js/sheets/receipts_supplements.js": "./js/sheets/receipts_supplements.js?v=44",
+      "./js/uncertainty.js": "./js/uncertainty.js?v=44",
+      "./js/view_model.js": "./js/view_model.js?v=44",
+      "./js/why_sheet.js": "./js/why_sheet.js?v=44"
+    }
+  }
+  </script>
+  <link rel="modulepreload" href="js/app.js?v=44" />
+  <link rel="modulepreload" href="js/core/region.js?v=44" />
+  <link rel="modulepreload" href="js/geohash.js?v=44" />
+  <link rel="modulepreload" href="js/view_model.js?v=44" />
+  <link rel="modulepreload" href="js/curve.js?v=44" />
+  <link rel="modulepreload" href="js/uncertainty.js?v=44" />
+  <link rel="modulepreload" href="js/core/golden.js?v=44" />
+  <link rel="modulepreload" href="js/core/parking_ops.js?v=44" />
+  <link rel="modulepreload" href="js/core/observed_actuals.js?v=44" />
+  <link rel="modulepreload" href="js/core/live_refresh.js?v=44" />
+  <script>
+  (function () {
+    var bootReg = window.__dsRegion || null;
+    var reg = (bootReg && (bootReg.region || bootReg)) || null;
+    var SLUGS = { breck: 1, keystone: 1, copper: 1, vail: 1, bc: 1, abasin: 1, loveland: 1, wp: 1, eldora: 1 };
+    var ALIAS = {
+      breckenridge: 'breck', 'breckenridge-ski-resort': 'breck', 'keystone-resort': 'keystone',
+      'copper-mountain': 'copper', 'vail-mountain': 'vail', 'vail-resort': 'vail',
+      'beaver-creek': 'bc', beavercreek: 'bc', 'arapahoe-basin': 'abasin',
+      'a-basin': 'abasin', 'a-basin-ski-area': 'abasin', 'loveland-ski-area': 'loveland',
+      'winter-park': 'wp', 'winter-park-resort': 'wp', winterpark: 'wp',
+      'eldora-mountain': 'eldora', 'eldora-mountain-resort': 'eldora'
+    };
+    var regSlugs = (bootReg && Array.isArray(bootReg.resort_slugs) && bootReg.resort_slugs.length > 0)
+      ? bootReg.resort_slugs
+      : (reg && Array.isArray(reg.resort_slugs) && reg.resort_slugs.length > 0 ? reg.resort_slugs : null);
+    var regAliases = (bootReg && bootReg.resort_aliases && typeof bootReg.resort_aliases === 'object')
+      ? bootReg.resort_aliases
+      : (reg && reg.resort_aliases && typeof reg.resort_aliases === 'object' ? reg.resort_aliases : null);
+    if (regSlugs) {
+      SLUGS = {};
+      for (var ri = 0; ri < regSlugs.length; ri += 1) SLUGS[String(regSlugs[ri]).toLowerCase()] = 1;
+      ALIAS = regAliases || {};
+    } else if (bootReg && Array.isArray(bootReg.resorts) && bootReg.resorts.length > 0) {
+      SLUGS = {};
+      for (var rj = 0; rj < bootReg.resorts.length; rj += 1) {
+        var rs = bootReg.resorts[rj] && bootReg.resorts[rj].slug;
+        if (rs) SLUGS[String(rs).toLowerCase()] = 1;
+      }
+      ALIAS = regAliases || {};
+    } else if (reg && reg.default_resort && String(reg.region_id || reg.id || 'co').toLowerCase() !== 'co') {
+      SLUGS = {};
+      SLUGS[String(reg.default_resort).toLowerCase()] = 1;
+      ALIAS = regAliases || {};
+    }
+    var defaultSlug = (reg && reg.default_resort) ? String(reg.default_resort).toLowerCase() : 'breck';
+    function norm(raw) {
+      var k = String(raw || '').trim().toLowerCase().replace(/\s+/g, '-');
+      return SLUGS[k] ? k : (ALIAS[k] || null);
+    }
+    function pickFromParts(str) {
+      var parts = String(str || '').split('/').filter(Boolean);
+      for (var i = 0; i < parts.length; i += 1) {
+        var r = norm(parts[i]);
+        if (r) return r;
+      }
+      return null;
+    }
+    var slug = null;
+    try {
+      var qs = (location.search || '').replace(/^\?/, '').trim();
+      if (qs) {
+        var amp = qs.indexOf('&');
+        var head = amp === -1 ? qs : qs.slice(0, amp).trim();
+        if (head && head.indexOf('=') === -1) slug = pickFromParts(head);
+        if (!slug && qs.indexOf('=') !== -1) {
+          var p = new URLSearchParams(head && head.indexOf('=') === -1 && amp !== -1 ? qs.slice(amp + 1) : qs);
+          slug = norm(p.get('to') || p.get('resort') || p.get('r'));
+        }
+      }
+      if (!slug && location.hash) slug = pickFromParts(location.hash.replace(/^#\/?/, ''));
+      if (!slug) {
+        var clean = (location.pathname || '').replace(/^\/+|\/+$/g, '');
+        if (clean && clean.slice(-5) !== '.html') slug = pickFromParts(clean);
+      }
+      if (!slug) {
+        var saved = JSON.parse(localStorage.getItem('drive_ski_state_v2') || '{}');
+        slug = norm(saved && saved.resort);
+      }
+    } catch { slug = slug || null; }
+    slug = slug || defaultSlug;
+    function getJson(url, opts) {
+      return fetch(url, opts).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });
+    }
+    window.__dsBoot = {
+      slug: slug,
+      resort: getJson('api/v1/resorts/' + slug + '.json', { cache: 'no-cache', priority: 'high' }),
+      feeders: getJson('api/v1/feeders.json', { cache: 'default' }),
+      index: getJson('api/v1/index.json', { cache: 'no-cache', priority: 'low' })
+    };
+  })();
+  </script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "@id": "https://drive.ski/#website",
+        "name": "drive.ski",
+        "url": "https://drive.ski/",
+        "description": "One clear departure time for 9 Colorado ski resorts and going home, backed by CDOT Wavetronix radar speeds, OpenTMS closures, and NOAA/NWS forecasts.",
+        "inLanguage": "en-US"
+      },
+      {
+        "@type": "WebApplication",
+        "@id": "https://drive.ski/#app",
+        "name": "drive.ski",
+        "url": "https://drive.ski/",
+        "applicationCategory": "TravelApplication",
+        "operatingSystem": "Any",
+        "isAccessibleForFree": true,
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "areaServed": {
+          "@type": "State",
+          "name": "Colorado"
+        },
+        "image": "https://drive.ski/icons/og-card.png",
+        "description": "Per-neighborhood Colorado mountain corridor departure timing across 9 ski resorts and 6 highway gateways with zero cookies and anonymous 6-character zone short links.",
+        "isPartOf": {
+          "@id": "https://drive.ski/#website"
+        }
+      },
+      {
+        "@type": "Organization",
+        "@id": "https://drive.ski/#org",
+        "name": "drive.ski",
+        "url": "https://drive.ski/",
+        "sameAs": [
+          "https://github.com/drive-ski/drive.ski",
+          "https://www.npmjs.com/package/drive-ski-mcp"
+        ]
+      },
+      {
+        "@type": "WebAPI",
+        "@id": "https://drive.ski/#api",
+        "name": "Drive.Ski Public MCP Server & Colorado Ski Traffic API",
+        "url": "https://drive.ski/mcp",
+        "documentation": "https://drive.ski/mcp-server/",
+        "provider": {
+          "@id": "https://drive.ski/#org"
+        },
+        "description": "Zero-auth Streamable HTTP MCP server (https://drive.ski/mcp) and 1-GET JSON feeds for 9 Colorado ski resorts and 7 mountain corridors."
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <a href="#ds-main" class="skip-link">Skip to departure time</a>
+
+  <div class="ds-page">
+    <div class="ds-upper">
+      <header class="ds-top">
+        <a href="./" class="ds-brand"><svg class="ds-brand-mark" width="14" height="15" viewBox="100 96 312 326" aria-hidden="true"><path d="M 196 108 L 368 108 L 351 154 L 196 154 A 41 41 0 0 0 196 236 L 214 236 L 197 282 A 87 87 0 0 1 196 108 Z" fill="currentColor"/><polygon points="234,236 294,236 277,282 217,282" fill="#c8963e"/><path d="M 316 236 A 87 87 0 0 1 316 410 L 144 410 L 161 364 L 316 364 A 41 41 0 0 0 316 282 L 298 282 Z" fill="#0f766e"/></svg><span>drive<span class="ds-brand-dot">.</span>ski</span></a>
+        <span id="ds-fresh" hidden></span>
+      </header>
+
+      <main id="ds-main" class="ds-main" tabindex="-1">
+        <div class="ds-madlib" aria-label="Trip selector">
+          <span id="ds-madlib-body" class="ds-madlib-body">
+            <button type="button" class="ds-tap" popovertarget="ds-origin-pop" id="ds-origin-word">Denver</button>
+            <span class="ds-arrow" aria-hidden="true">→</span>
+            <button type="button" class="ds-tap" popovertarget="ds-resort-pop" id="ds-resort-word">Breck</button>
+          </span>
+          <span class="ds-sep" aria-hidden="true">·</span>
+          <button type="button" class="ds-tap" popovertarget="ds-date-pop" id="ds-date-word">Tomorrow</button>
+          <button type="button" class="ds-flip" id="ds-flip-dir" title="Switch Going Up / Going Home" aria-label="Switch travel direction">⇄</button>
+        </div>
+
+        <section class="ds-hero" aria-live="polite">
+          <div class="ds-time" id="ds-time">--:--</div>
+          <div class="ds-stat" id="ds-stat">Loading corridor timing...</div>
+          <div class="ds-journey" id="ds-journey" hidden></div>
+          <button type="button" class="ds-ops-cue" id="ds-ops-cue" popovertarget="ds-why-pop" hidden></button>
+          <div class="ds-detour" id="ds-detour" hidden></div>
+        </section>
+
+        <section class="ds-wave-section" aria-label="Hourly drive time curve">
+          <div class="ds-wave-host" id="ds-wave-host"></div>
+          <div class="ds-axis" id="ds-axis"></div>
+        </section>
+
+        <section class="ds-meta-section" id="ds-meta-section" aria-label="Route alerts" hidden>
+          <div class="ds-meta-row">
+            <span id="ds-obs-text"></span>
+            <span id="ds-alert-text"></span>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <footer class="ds-foot">
+      <div class="ds-foot-actions">
+        <button type="button" class="ds-foot-btn ds-foot-btn--strong" id="ds-share-btn">Share</button>
+        <button type="button" class="ds-foot-btn" popovertarget="ds-why-pop">Why ▾</button>
+        <button type="button" class="ds-foot-btn" popovertarget="ds-receipts-pop">Receipts</button>
+      </div>
+      <div class="ds-zone-foot">
+        <button type="button" class="ds-foot-link" id="ds-install-btn" hidden>Install</button>
+        <span id="ds-install-sep" aria-hidden="true" hidden>·</span>
+        <span id="ds-short-display">drive.ski</span>
+        <span aria-hidden="true">·</span>
+        <a href="about.html">About</a>
+        <span aria-hidden="true">·</span>
+        <a href="agents.html">Agents</a>
+        <span aria-hidden="true">·</span>
+        <button type="button" class="ds-foot-link" id="ds-feedback-btn" popovertarget="ds-feedback-pop">Feedback</button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Origin / Anonymous Address Sheet -->
+  <div id="ds-origin-pop" class="ds-sheet" popover role="dialog" aria-labelledby="ds-origin-sheet-title">
+    <div class="ds-sheet__head">
+      <h2 id="ds-origin-sheet-title">Starting Zone</h2>
+      <button type="button" class="ds-sheet__close" popovertarget="ds-origin-pop" popovertargetaction="hide">Done</button>
+    </div>
+    <div class="ds-sheet__body">
+      <div class="ds-search-row">
+        <input type="search" id="ds-address-input" class="ds-input" placeholder="Colorado ZIP code or city" aria-label="Colorado ZIP code or city" role="combobox" aria-autocomplete="list" aria-controls="ds-suggest" aria-expanded="false" autocomplete="postal-code" inputmode="search" />
+        <button type="button" id="ds-gps-btn" class="ds-pill-btn">GPS</button>
+      </div>
+      <div id="ds-suggest" class="ds-suggest" role="listbox" hidden></div>
+      <p class="ds-hint">Stays on your device. Converts to an anonymous 6-character zone (~0.4 mi) in your link.</p>
+      <div class="ds-grid-pills" id="ds-hub-grid"></div>
+    </div>
+  </div>
+
+  <!-- Resort Picker Sheet -->
+  <div id="ds-resort-pop" class="ds-sheet" popover role="dialog" aria-labelledby="ds-resort-sheet-title">
+    <div class="ds-sheet__head">
+      <h2 id="ds-resort-sheet-title">Destination</h2>
+      <button type="button" class="ds-sheet__close" popovertarget="ds-resort-pop" popovertargetaction="hide">Done</button>
+    </div>
+    <div class="ds-sheet__body">
+      <div class="ds-grid-pills" id="ds-resort-grid"></div>
+    </div>
+  </div>
+
+  <!-- Date Picker Sheet -->
+  <div id="ds-date-pop" class="ds-sheet" popover role="dialog" aria-labelledby="ds-date-sheet-title">
+    <div class="ds-sheet__head">
+      <h2 id="ds-date-sheet-title">When</h2>
+      <button type="button" class="ds-sheet__close" popovertarget="ds-date-pop" popovertargetaction="hide">Done</button>
+    </div>
+    <div class="ds-sheet__body">
+      <div class="ds-grid-pills" id="ds-date-grid"></div>
+    </div>
+  </div>
+
+  <!-- Why / Live Zones / Gateways Sheet -->
+  <div id="ds-why-pop" class="ds-sheet" popover role="dialog" aria-labelledby="ds-why-title">
+    <div class="ds-sheet__head">
+      <div>
+        <h2 id="ds-why-title">Why This Call</h2>
+        <div class="ds-sheet__sub" id="ds-why-sub"></div>
+      </div>
+      <button type="button" class="ds-sheet__close" popovertarget="ds-why-pop" popovertargetaction="hide">Done</button>
+    </div>
+    <div class="ds-sheet__body ds-why-body" id="ds-why-body">Loading details...</div>
+  </div>
+
+  <!-- Accuracy Receipts Sheet -->
+  <div id="ds-receipts-pop" class="ds-sheet" popover role="dialog" aria-labelledby="ds-receipts-sheet-title">
+    <div class="ds-sheet__head">
+      <div>
+        <div class="ds-rc-title-line">
+          <h2 id="ds-receipts-sheet-title">How We Did</h2>
+          <span class="ds-arrow" aria-hidden="true">·</span>
+          <button type="button" class="ds-tap ds-rc-tap" id="ds-receipts-range" aria-expanded="false">Today</button>
+        </div>
+        <div class="ds-sheet__sub" id="ds-receipts-sub">Locked calls vs. I-70 radar &amp; cameras</div>
+      </div>
+      <button type="button" class="ds-sheet__close" popovertarget="ds-receipts-pop" popovertargetaction="hide">Done</button>
+    </div>
+    <div class="ds-sheet__body ds-why-body" id="ds-receipts-body">Loading...</div>
+  </div>
+
+  <!-- Feedback Sheet -->
+  <div id="ds-feedback-pop" class="ds-sheet" popover role="dialog" aria-labelledby="ds-feedback-sheet-title">
+    <div class="ds-sheet__head">
+      <div>
+        <h2 id="ds-feedback-sheet-title">Feedback</h2>
+        <div class="ds-sheet__sub">To <!--email_off--><a href="mailto:dan@drive.ski?subject=drive.ski%20feedback" class="ds-inline-link">dan@drive.ski</a><!--/email_off--></div>
+      </div>
+      <button type="button" class="ds-sheet__close" popovertarget="ds-feedback-pop" popovertargetaction="hide">Done</button>
+    </div>
+    <div class="ds-sheet__body">
+      <form id="ds-feedback-form" class="ds-fb-form" novalidate>
+        <div class="ds-fb-field">
+          <label class="ds-fb-label" for="ds-fb-msg">Message</label>
+          <textarea id="ds-fb-msg" name="message" class="ds-input ds-fb-textarea" rows="4" maxlength="2000" required aria-invalid="false" data-error="ds-fb-msg-err" placeholder="Wrong drive time, missing town, bug, or idea..."></textarea>
+          <div id="ds-fb-msg-err" class="ds-fb-err">Please write a short message before sending.</div>
+        </div>
+        <div class="ds-fb-field">
+          <label class="ds-fb-label" for="ds-fb-email">Your email <span class="ds-fb-opt">(optional)</span></label>
+          <input id="ds-fb-email" name="contact_email" type="email" class="ds-input" maxlength="254" autocomplete="email" inputmode="email" aria-invalid="false" data-error="ds-fb-email-err" placeholder="Leave blank to stay anonymous" />
+          <div id="ds-fb-email-err" class="ds-fb-err">Enter a valid email address or leave this blank.</div>
+        </div>
+        <div class="ds-fb-trap" aria-hidden="true">
+          <label for="ds-fb-website">Website</label>
+          <input id="ds-fb-website" name="website" type="text" tabindex="-1" autocomplete="off" />
+        </div>
+        <div class="ds-fb-actions">
+          <button type="submit" id="ds-fb-submit" class="ds-fb-send">Send</button>
+          <span id="ds-fb-status" class="ds-fb-status" role="status" aria-live="polite"></span>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="ds-toast" class="ds-toast" role="status" aria-live="polite" hidden></div>
+
+  <noscript>
+    <nav aria-label="Colorado ski resorts and mountain corridors" style="max-width:480px;margin:24px auto;padding:16px 20px;border-top:1px solid #ece8df;font-size:14px;line-height:1.7;">
+      <p><strong>Colorado Ski Traffic Guides (live data without JavaScript):</strong></p>
+      <p>
+        <a href="resorts/vail/">Vail</a> ·
+        <a href="resorts/breckenridge/">Breckenridge</a> ·
+        <a href="resorts/keystone/">Keystone</a> ·
+        <a href="resorts/copper/">Copper Mountain</a> ·
+        <a href="resorts/beaver-creek/">Beaver Creek</a> ·
+        <a href="resorts/arapahoe-basin/">Arapahoe Basin</a> ·
+        <a href="resorts/loveland/">Loveland</a> ·
+        <a href="resorts/winter-park/">Winter Park</a> ·
+        <a href="resorts/eldora/">Eldora</a>
+      </p>
+      <p>
+        <a href="corridors/i-70/">I-70 Corridor</a> ·
+        <a href="corridors/us-6/">US-6 Loveland Pass</a> ·
+        <a href="corridors/us-40/">US-40 Berthoud Pass</a> ·
+        <a href="mcp-server/">Public MCP Server &amp; Open API</a> ·
+        <a href="llms-full.txt">llms-full.txt</a>
+      </p>
+    </nav>
+  </noscript>
+
+  <script type="module" src="js/app.js?v=44"></script>
+</body>
+</html>
