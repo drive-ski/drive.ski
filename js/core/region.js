@@ -8,34 +8,13 @@
 const BASE32 = '0123456789bcdefghjkmnpqrstuvwxyz';
 
 const STATE_CODE_NAMES = Object.freeze({
-  co: 'colorado',
-  ca: 'california',
-  nv: 'nevada',
-  ut: 'utah',
-  wa: 'washington',
-  or: 'oregon',
-  id: 'idaho',
-  wy: 'wyoming',
-  mt: 'montana',
-  nm: 'new mexico',
-  az: 'arizona',
-  vt: 'vermont',
-  nh: 'new hampshire',
-  me: 'maine',
-  ny: 'new york',
-  bc: 'british columbia',
-  ab: 'alberta',
-  qc: 'quebec',
+  co: 'colorado', ca: 'california', nv: 'nevada', ut: 'utah', wa: 'washington', or: 'oregon',
+  id: 'idaho', wy: 'wyoming', mt: 'montana', nm: 'new mexico', az: 'arizona', vt: 'vermont',
+  nh: 'new hampshire', me: 'maine', ny: 'new york', bc: 'british columbia', ab: 'alberta', qc: 'quebec',
 });
 
 const REGION_ALIASES = Object.freeze({
-  colorado: 'co',
-  california: 'ca',
-  tahoe: 'ca',
-  utah: 'ut',
-  wasatch: 'ut',
-  pnw: 'pnw',
-  northeast: 'ne',
+  colorado: 'co', california: 'ca', tahoe: 'ca', utah: 'ut', wasatch: 'ut', pnw: 'pnw', northeast: 'ne',
 });
 
 const RESERVED_SUBDOMAINS = new Set([
@@ -56,109 +35,58 @@ export const DEFAULT_CO_RESORT_SLUGS = Object.freeze([
 ]);
 
 export const DEFAULT_CO_RESORT_ALIASES = Object.freeze({
-  breckenridge: 'breck',
-  'breckenridge-ski-resort': 'breck',
-  'keystone-resort': 'keystone',
-  'copper-mountain': 'copper',
-  'vail-mountain': 'vail',
-  'vail-resort': 'vail',
-  'beaver-creek': 'bc',
-  beavercreek: 'bc',
-  'arapahoe-basin': 'abasin',
-  'a-basin': 'abasin',
-  'a-basin-ski-area': 'abasin',
-  'loveland-ski-area': 'loveland',
-  'winter-park': 'wp',
-  'winter-park-resort': 'wp',
-  winterpark: 'wp',
-  'eldora-mountain': 'eldora',
-  'eldora-mountain-resort': 'eldora',
+  breckenridge: 'breck', 'breckenridge-ski-resort': 'breck', 'keystone-resort': 'keystone',
+  'copper-mountain': 'copper', 'vail-mountain': 'vail', 'vail-resort': 'vail',
+  'beaver-creek': 'bc', beavercreek: 'bc', 'arapahoe-basin': 'abasin', 'a-basin': 'abasin',
+  'a-basin-ski-area': 'abasin', 'loveland-ski-area': 'loveland', 'winter-park': 'wp',
+  'winter-park-resort': 'wp', winterpark: 'wp', 'eldora-mountain': 'eldora', 'eldora-mountain-resort': 'eldora',
 });
 
 export const DEFAULT_CO_LANDMARKS = Object.freeze({
   'I-70': Object.freeze([
-    { mp: 167, name: 'Avon' },
-    { mp: 176, name: 'Vail' },
-    { mp: 190, name: 'Vail Pass', preferred_mid: true },
-    { mp: 195, name: 'Copper' },
-    { mp: 205, name: 'Silverthorne', preferred_mid: true },
-    { mp: 214, name: 'Eisenhower', preferred_mid: true },
-    { mp: 228, name: 'Georgetown', preferred_mid: true },
-    { mp: 232, name: 'Empire' },
-    { mp: 240, name: 'Idaho Springs', preferred_mid: true },
-    { mp: 244, name: 'US-6 Jct' },
-    { mp: 247, name: 'Floyd Hill', preferred_mid: true },
-    { mp: 252, name: 'El Rancho' },
-    { mp: 259, name: 'C-470' },
+    { mp: 167, name: 'Avon' }, { mp: 176, name: 'Vail' }, { mp: 190, name: 'Vail Pass', preferred_mid: true },
+    { mp: 195, name: 'Copper' }, { mp: 205, name: 'Silverthorne', preferred_mid: true },
+    { mp: 214, name: 'Eisenhower', preferred_mid: true }, { mp: 228, name: 'Georgetown', preferred_mid: true },
+    { mp: 232, name: 'Empire' }, { mp: 240, name: 'Idaho Springs', preferred_mid: true },
+    { mp: 244, name: 'US-6 Jct' }, { mp: 247, name: 'Floyd Hill', preferred_mid: true },
+    { mp: 252, name: 'El Rancho' }, { mp: 259, name: 'C-470' },
   ]),
   'US-6': Object.freeze([
-    { mp: 205, name: 'Silverthorne' },
-    { mp: 216, name: 'Keystone' },
-    { mp: 223, name: 'A-Basin' },
-    { mp: 229, name: 'Loveland Pass', preferred_mid: true },
-    { mp: 235, name: 'Loveland Ski Area' },
-    { mp: 257, name: 'Floyd Hill (MP 244)' },
-    { mp: 272, name: 'Golden' },
+    { mp: 205, name: 'Silverthorne' }, { mp: 216, name: 'Keystone' }, { mp: 223, name: 'A-Basin' },
+    { mp: 229, name: 'Loveland Pass', preferred_mid: true }, { mp: 235, name: 'Loveland Ski Area' },
+    { mp: 257, name: 'Floyd Hill (MP 244)' }, { mp: 272, name: 'Golden' },
   ]),
   'US-285': Object.freeze([
-    { mp: 160, name: 'Hoosier Pass', preferred_mid: true },
-    { mp: 183, name: 'Fairplay' },
-    { mp: 200, name: 'Kenosha Pass', preferred_mid: true },
-    { mp: 221, name: 'Bailey' },
-    { mp: 235, name: 'Conifer' },
-    { mp: 250, name: 'Morrison' },
+    { mp: 160, name: 'Hoosier Pass', preferred_mid: true }, { mp: 183, name: 'Fairplay' },
+    { mp: 200, name: 'Kenosha Pass', preferred_mid: true }, { mp: 221, name: 'Bailey' },
+    { mp: 235, name: 'Conifer' }, { mp: 250, name: 'Morrison' },
   ]),
   'US-40': Object.freeze([
-    { mp: 232, name: 'Winter Park' },
-    { mp: 243, name: 'Berthoud Pass', preferred_mid: true },
-    { mp: 256, name: 'Empire' },
+    { mp: 232, name: 'Winter Park' }, { mp: 243, name: 'Berthoud Pass', preferred_mid: true }, { mp: 256, name: 'Empire' },
   ]),
   'CO-119': Object.freeze([
-    { mp: 14, name: 'Eldora' },
-    { mp: 26, name: 'Nederland', preferred_mid: true },
-    { mp: 41, name: 'Boulder' },
+    { mp: 14, name: 'Eldora' }, { mp: 26, name: 'Nederland', preferred_mid: true }, { mp: 41, name: 'Boulder' },
   ]),
   'CO-72': Object.freeze([
-    { mp: 0, name: 'Arvada' },
-    { mp: 12, name: 'Coal Creek', preferred_mid: true },
-    { mp: 29, name: 'Nederland' },
+    { mp: 0, name: 'Arvada' }, { mp: 12, name: 'Coal Creek', preferred_mid: true }, { mp: 29, name: 'Nederland' },
   ]),
   'US-24': Object.freeze([
-    { mp: 200, name: 'Hoosier Pass' },
-    { mp: 285, name: 'Woodland Park', preferred_mid: true },
-    { mp: 300, name: 'Manitou' },
+    { mp: 200, name: 'Hoosier Pass' }, { mp: 285, name: 'Woodland Park', preferred_mid: true }, { mp: 300, name: 'Manitou' },
   ]),
 });
 
-export const DEFAULT_CO_COVERAGE_BOUNDS = Object.freeze({
-  lat_min: 36.5,
-  lat_max: 41.5,
-  lon_min: -109.5,
-  lon_max: -102.0,
-});
+export const DEFAULT_CO_COVERAGE_BOUNDS = Object.freeze({ lat_min: 36.5, lat_max: 41.5, lon_min: -109.5, lon_max: -102.0 });
 
 export const DEFAULT_CO_REGION = Object.freeze({
-  region_id: 'co',
-  name: 'Colorado Front Range & I-70 Mountain Corridor',
-  short_name: 'Colorado',
-  subdomain: 'co.drive.ski',
-  aliases: Object.freeze(['co', 'colorado']),
-  state_codes: Object.freeze(['CO']),
-  state_names: Object.freeze(['co', 'colorado']),
-  timezone: 'America/Denver',
-  unit_system: 'imperial',
+  region_id: 'co', name: 'Colorado Front Range & I-70 Mountain Corridor', short_name: 'Colorado',
+  subdomain: 'co.drive.ski', aliases: Object.freeze(['co', 'colorado']), state_codes: Object.freeze(['CO']),
+  state_names: Object.freeze(['co', 'colorado']), timezone: 'America/Denver', unit_system: 'imperial',
   coverage_bounds: DEFAULT_CO_COVERAGE_BOUNDS,
   bounds: Object.freeze({ lat_min: 38.76, lat_max: 40.64, lon_min: -105.36, lon_max: -104.6 }),
-  zip_regex: '\\b(80\\d{3}|81\\d{3})\\b',
-  zip_ranges: Object.freeze([Object.freeze([80000, 81699])]),
-  default_resort: 'breck',
-  default_hub: 'denver',
-  default_hub_label: 'Denver',
-  default_geohash: '9xj64f',
-  primary_corridor: 'I-70',
-  corridors: Object.freeze(['I-70', 'US-6', 'US-285', 'US-40', 'CO-119', 'CO-72', 'US-24']),
-  resort_slugs: DEFAULT_CO_RESORT_SLUGS,
-  resort_aliases: DEFAULT_CO_RESORT_ALIASES,
+  zip_regex: '\\b(80\\d{3}|81\\d{3})\\b', zip_ranges: Object.freeze([Object.freeze([80000, 81699])]),
+  default_resort: 'breck', default_hub: 'denver', default_hub_label: 'Denver', default_geohash: '9xj64f',
+  primary_corridor: 'I-70', corridors: Object.freeze(['I-70', 'US-6', 'US-285', 'US-40', 'CO-119', 'CO-72', 'US-24']),
+  resort_slugs: DEFAULT_CO_RESORT_SLUGS, resort_aliases: DEFAULT_CO_RESORT_ALIASES,
   direction_semantics: Object.freeze({
     canonical_keys: Object.freeze(['to_mountain', 'from_mountain']),
     legacy_keys: Object.freeze({ to_mountain: 'wb', from_mountain: 'eb' }),
@@ -174,39 +102,75 @@ export const DEFAULT_CO_REGION = Object.freeze({
       'US-24': Object.freeze({ to_mountain: 'WB', from_mountain: 'EB', to_mountain_mp_descending: true }),
     }),
   }),
-  corridor_landmarks: DEFAULT_CO_LANDMARKS,
-  hubs: DEFAULT_CO_HUBS,
+  corridor_landmarks: DEFAULT_CO_LANDMARKS, hubs: DEFAULT_CO_HUBS,
+});
+
+const CA_KNOWN_RESORT_SLUGS = Object.freeze([
+  'palisades', 'alpine', 'northstar', 'sugarbowl', 'boreal', 'homewood', 'heavenly', 'sierra', 'mtrose', 'diamondpeak',
+]);
+
+const CA_KNOWN_RESORT_ALIASES = Object.freeze({
+  'palisades-tahoe': 'palisades', 'palisades-tahoe-olympic-valley': 'palisades', 'olympic-valley': 'palisades',
+  squaw: 'palisades', 'squaw-valley': 'palisades', 'alpine-meadows': 'alpine', 'palisades-tahoe-alpine-meadows': 'alpine',
+  'northstar-california': 'northstar', 'northstar-at-tahoe': 'northstar', 'sugar-bowl': 'sugarbowl',
+  'sugar-bowl-resort': 'sugarbowl', 'boreal-mountain': 'boreal', 'boreal-mountain-resort': 'boreal',
+  'homewood-mountain': 'homewood', 'homewood-mountain-resort': 'homewood', 'heavenly-mountain': 'heavenly',
+  'heavenly-mountain-resort': 'heavenly', 'heavenly-tahoe': 'heavenly', 'sierra-at-tahoe': 'sierra',
+  'sierra-at-tahoe-resort': 'sierra', 'mt-rose': 'mtrose', 'mt-rose-ski-tahoe': 'mtrose', 'mount-rose': 'mtrose',
+  'diamond-peak': 'diamondpeak', 'diamond-peak-ski-resort': 'diamondpeak',
+});
+
+export const KNOWN_REGIONS = Object.freeze({
+  co: Object.freeze({
+    region_id: 'co', name: DEFAULT_CO_REGION.name, short_name: DEFAULT_CO_REGION.short_name,
+    host: 'https://drive.ski', subdomain: 'co.drive.ski', timezone: DEFAULT_CO_REGION.timezone,
+    default_resort: DEFAULT_CO_REGION.default_resort, default_hub: DEFAULT_CO_REGION.default_hub,
+    primary_corridor: DEFAULT_CO_REGION.primary_corridor, state_codes: DEFAULT_CO_REGION.state_codes,
+    state_names: DEFAULT_CO_REGION.state_names, corridors: DEFAULT_CO_REGION.corridors,
+    resorts: DEFAULT_CO_RESORT_SLUGS, resort_aliases: DEFAULT_CO_RESORT_ALIASES,
+    hubs: Object.freeze(DEFAULT_CO_HUBS.map((h) => h.id)),
+    origin_hubs: Object.freeze([
+      'denver', 'boulder', 'golden', 'dia', 'den', 'denver airport', 'denver airport (den)',
+      'colorado springs', 'colo springs', 'colo spgs', 'fort collins', 'ft collins',
+    ]),
+    coverage_bounds: DEFAULT_CO_COVERAGE_BOUNDS, zip_ranges: DEFAULT_CO_REGION.zip_ranges,
+  }),
+  ca: Object.freeze({
+    region_id: 'ca', name: 'California: Lake Tahoe & I-80 Donner Corridor', short_name: 'California · Tahoe',
+    host: 'https://ca.drive.ski', subdomain: 'ca.drive.ski', timezone: 'America/Los_Angeles',
+    default_resort: 'palisades', default_hub: 'sacramento', primary_corridor: 'I-80',
+    state_codes: Object.freeze(['CA', 'NV']), state_names: Object.freeze(['ca', 'california', 'nv', 'nevada']),
+    corridors: Object.freeze(['I-80', 'SR-89', 'SR-267', 'US-50', 'SR-28', 'NV-431', 'NV-28', 'NV-50', 'NV-207']),
+    resorts: CA_KNOWN_RESORT_SLUGS, resort_aliases: CA_KNOWN_RESORT_ALIASES,
+    hubs: Object.freeze([
+      'sacramento', 'san-francisco', 'oakland', 'san-jose', 'roseville', 'reno', 'carson-city', 'truckee', 'south-lake-tahoe',
+    ]),
+    origin_hubs: Object.freeze([
+      'sacramento', 'san francisco', 'sf', 'oakland', 'oakland / east bay', 'east bay',
+      'san jose', 'san jose / south bay', 'south bay', 'roseville', 'roseville / rocklin', 'rocklin',
+      'reno', 'reno (rno)', 'rno', 'carson city', 'truckee', 'south lake tahoe', 'south tahoe',
+    ]),
+    coverage_bounds: Object.freeze({ lat_min: 37.1, lat_max: 39.75, lon_min: -122.65, lon_max: -119.45 }),
+    zip_ranges: Object.freeze([Object.freeze([94000, 96199]), Object.freeze([89400, 89799])]),
+  }),
 });
 
 export function encodeGeohashBits(lat, lon, precision = 6) {
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return '';
   const safeLat = Math.max(-90, Math.min(90, lat));
   const safeLon = Math.max(-180, Math.min(180, lon));
-  let latMin = -90;
-  let latMax = 90;
-  let lonMin = -180;
-  let lonMax = 180;
-  let isLon = true;
-  let bit = 0;
-  let ch = 0;
-  let out = '';
+  let latMin = -90, latMax = 90, lonMin = -180, lonMax = 180, isLon = true, bit = 0, ch = 0, out = '';
   while (out.length < precision) {
     if (isLon) {
       const mid = (lonMin + lonMax) / 2;
-      if (safeLon >= mid) { ch = (ch << 1) | 1; lonMin = mid; }
-      else { ch <<= 1; lonMax = mid; }
+      if (safeLon >= mid) { ch = (ch << 1) | 1; lonMin = mid; } else { ch <<= 1; lonMax = mid; }
     } else {
       const mid = (latMin + latMax) / 2;
-      if (safeLat >= mid) { ch = (ch << 1) | 1; latMin = mid; }
-      else { ch <<= 1; latMax = mid; }
+      if (safeLat >= mid) { ch = (ch << 1) | 1; latMin = mid; } else { ch <<= 1; latMax = mid; }
     }
     isLon = !isLon;
     bit += 1;
-    if (bit === 5) {
-      out += BASE32[ch];
-      bit = 0;
-      ch = 0;
-    }
+    if (bit === 5) { out += BASE32[ch]; bit = 0; ch = 0; }
   }
   return out;
 }
@@ -345,6 +309,44 @@ function deriveResorts(raw, resortsList, regionId) {
   return { slugs: [...slugs], aliases };
 }
 
+function normalizeLandmarkList(list) {
+  if (!Array.isArray(list)) return [];
+  return list
+    .map((lm) =>
+      Array.isArray(lm)
+        ? { mp: Number(lm[0]), name: String(lm[1] || '').trim(), preferred_mid: Boolean(lm[2]) }
+        : { mp: Number(lm?.mp), name: String(lm?.name || '').trim(), preferred_mid: Boolean(lm?.preferred_mid) },
+    )
+    .filter((lm) => Number.isFinite(lm.mp) && lm.name);
+}
+
+function normalizeCorridorLandmarks(rawMap) {
+  if (!rawMap || typeof rawMap !== 'object') return {};
+  const out = {};
+  for (const [key, list] of Object.entries(rawMap)) {
+    const cid = String(key || '').trim().toUpperCase();
+    if (!cid) continue;
+    const cleaned = normalizeLandmarkList(list);
+    if (cleaned.length > 0) out[cid] = cleaned;
+  }
+  return out;
+}
+
+function readBootLandmarksForRegion(regionId) {
+  if (typeof globalThis === 'undefined' || !globalThis.__dsRegion || typeof globalThis.__dsRegion !== 'object') {
+    return null;
+  }
+  const boot = globalThis.__dsRegion;
+  const bootId = String(boot.region?.region_id || boot.region?.id || boot.region_id || boot.id || '').trim().toLowerCase();
+  if (!bootId || bootId !== regionId) return null;
+  const topRaw = boot.corridor_landmarks;
+  const nestedRaw = boot.region?.corridor_landmarks;
+  const raw = topRaw && typeof topRaw === 'object' && Object.keys(topRaw).length > 0 ? topRaw : nestedRaw;
+  if (!raw || typeof raw !== 'object' || Object.keys(raw).length === 0) return null;
+  const norm = normalizeCorridorLandmarks(raw);
+  return Object.keys(norm).length > 0 ? norm : null;
+}
+
 export function normalizeRegionConfig(regionObj = null, hubsList = null, resortsList = null) {
   if (!regionObj || typeof regionObj !== 'object') {
     return { ...DEFAULT_CO_REGION, hubs: DEFAULT_CO_HUBS.map((h) => ({ ...h })) };
@@ -386,9 +388,17 @@ export function normalizeRegionConfig(regionObj = null, hubsList = null, resorts
       (isCo ? 'breck' : ''),
   ).trim().toLowerCase();
 
-  const landmarks = regionObj.corridor_landmarks && typeof regionObj.corridor_landmarks === 'object'
-    ? { ...(isCo ? DEFAULT_CO_LANDMARKS : {}), ...regionObj.corridor_landmarks }
-    : (isCo ? { ...DEFAULT_CO_LANDMARKS } : {});
+  const normalizedExplicitLandmarks =
+    regionObj.corridor_landmarks && typeof regionObj.corridor_landmarks === 'object'
+      ? normalizeCorridorLandmarks(regionObj.corridor_landmarks)
+      : {};
+  const hasExplicitLandmarks = Object.keys(normalizedExplicitLandmarks).length > 0;
+  const bootLandmarks = !hasExplicitLandmarks ? readBootLandmarksForRegion(regionId) : null;
+  const landmarks = hasExplicitLandmarks
+    ? { ...(isCo ? DEFAULT_CO_LANDMARKS : {}), ...normalizedExplicitLandmarks }
+    : bootLandmarks
+      ? { ...(isCo ? DEFAULT_CO_LANDMARKS : {}), ...bootLandmarks }
+      : (isCo ? { ...DEFAULT_CO_LANDMARKS } : {});
 
   const primaryCorridor = String(regionObj.primary_corridor || corridors[0] || (isCo ? 'I-70' : '')).trim().toUpperCase();
   const unitSystem = String(regionObj.unit_system || 'imperial').trim().toLowerCase() === 'metric' ? 'metric' : 'imperial';
@@ -442,7 +452,17 @@ export function normalizeRegionConfig(regionObj = null, hubsList = null, resorts
 let activeRegion = normalizeRegionConfig(DEFAULT_CO_REGION, DEFAULT_CO_HUBS, null);
 
 export function setRegionConfig(regionObj, hubsList = null, resortsList = null) {
-  activeRegion = normalizeRegionConfig(regionObj, hubsList, resortsList);
+  const prev = activeRegion;
+  const next = normalizeRegionConfig(regionObj, hubsList, resortsList);
+  if (
+    prev &&
+    prev.region_id === next.region_id &&
+    Object.keys(next.corridor_landmarks || {}).length === 0 &&
+    Object.keys(prev.corridor_landmarks || {}).length > 0
+  ) {
+    next.corridor_landmarks = prev.corridor_landmarks;
+  }
+  activeRegion = next;
   return activeRegion;
 }
 
@@ -458,93 +478,67 @@ export function getRegionConfig(region = null) {
 export function isInRegionBounds(lat, lon, region = null) {
   const cfg = getRegionConfig(region);
   const b = cfg?.coverage_bounds || (cfg?.region_id === 'co' ? DEFAULT_CO_COVERAGE_BOUNDS : null);
-  if (!b) return false;
-  const latMin = Number(b.lat_min ?? b.latMin);
-  const latMax = Number(b.lat_max ?? b.latMax);
-  const lonMin = Number(b.lon_min ?? b.lonMin);
-  const lonMax = Number(b.lon_max ?? b.lonMax);
+  if (!b || !Number.isFinite(lat) || !Number.isFinite(lon)) return false;
   return (
-    Number.isFinite(lat) &&
-    Number.isFinite(lon) &&
-    lat >= latMin &&
-    lat <= latMax &&
-    lon >= lonMin &&
-    lon <= lonMax
+    lat >= Number(b.lat_min ?? b.latMin) && lat <= Number(b.lat_max ?? b.latMax) &&
+    lon >= Number(b.lon_min ?? b.lonMin) && lon <= Number(b.lon_max ?? b.lonMax)
   );
 }
 
-export function getRegionTimezone(region = null) {
+export const getRegionTimezone = (region = null) => {
   const cfg = getRegionConfig(region);
   return cfg?.timezone || (cfg?.region_id === 'co' ? 'America/Denver' : 'UTC');
-}
-
-export function getRegionUnitSystem(region = null) {
-  return getRegionConfig(region)?.unit_system === 'metric' ? 'metric' : 'imperial';
-}
+};
+export const getRegionUnitSystem = (region = null) => (getRegionConfig(region)?.unit_system === 'metric' ? 'metric' : 'imperial');
 
 export function formatSpeed(mph, unitSystem = null) {
   if (!Number.isFinite(mph)) return null;
   const units = unitSystem || getRegionUnitSystem();
-  if (units === 'metric') return `${Math.round(mph * 1.609344)} km/h`;
-  return `${Math.round(mph)} mph`;
+  return units === 'metric' ? `${Math.round(mph * 1.609344)} km/h` : `${Math.round(mph)} mph`;
 }
 
 export function formatSpeedRange(minMph, maxMph, unitSystem = null) {
   if (!Number.isFinite(minMph) || !Number.isFinite(maxMph)) return null;
   const units = unitSystem || getRegionUnitSystem();
-  if (units === 'metric') {
-    return `${Math.round(minMph * 1.609344)}-${Math.round(maxMph * 1.609344)} km/h`;
-  }
-  return `${Math.round(minMph)}-${Math.round(maxMph)} mph`;
+  return units === 'metric'
+    ? `${Math.round(minMph * 1.609344)}-${Math.round(maxMph * 1.609344)} km/h`
+    : `${Math.round(minMph)}-${Math.round(maxMph)} mph`;
 }
 
 export function getRegionDefaultResort(region = null) {
   const cfg = getRegionConfig(region);
   return cfg?.default_resort || (cfg?.region_id === 'co' ? 'breck' : '');
 }
-
 export function getRegionDefaultGeohash(region = null) {
   const cfg = getRegionConfig(region);
   return cfg?.default_geohash || cfg?.hubs?.[0]?.geohash || (cfg?.region_id === 'co' ? '9xj64f' : '');
 }
-
 export function getRegionDefaultHubLabel(region = null) {
   const cfg = getRegionConfig(region);
   return cfg?.default_hub_label || cfg?.hubs?.[0]?.short || (cfg?.region_id === 'co' ? 'Denver' : '');
 }
-
 export function getRegionShortName(region = null) {
   const cfg = getRegionConfig(region);
   return cfg?.short_name || (cfg?.region_id === 'co' ? 'Colorado' : '');
 }
-
 export function getRegionHubs(region = null) {
   const cfg = getRegionConfig(region);
-  const hubs = cfg?.hubs;
-  if (Array.isArray(hubs) && hubs.length > 0) return hubs;
-  return cfg?.region_id === 'co' ? DEFAULT_CO_HUBS : [];
+  return Array.isArray(cfg?.hubs) && cfg.hubs.length > 0 ? cfg.hubs : (cfg?.region_id === 'co' ? DEFAULT_CO_HUBS : []);
 }
-
 export function getRegionResortSlugs(region = null) {
   const cfg = getRegionConfig(region);
   const slugs = cfg?.resort_slugs;
-  if (Array.isArray(slugs) && slugs.length > 0) return new Set(slugs);
-  return new Set(cfg?.region_id === 'co' ? DEFAULT_CO_RESORT_SLUGS : []);
+  return new Set(Array.isArray(slugs) && slugs.length > 0 ? slugs : (cfg?.region_id === 'co' ? DEFAULT_CO_RESORT_SLUGS : []));
 }
-
 export function getRegionResortAliases(region = null) {
   const cfg = getRegionConfig(region);
-  if (cfg?.resort_aliases && typeof cfg.resort_aliases === 'object') return cfg.resort_aliases;
-  return cfg?.region_id === 'co' ? DEFAULT_CO_RESORT_ALIASES : {};
+  return cfg?.resort_aliases && typeof cfg.resort_aliases === 'object' ? cfg.resort_aliases : (cfg?.region_id === 'co' ? DEFAULT_CO_RESORT_ALIASES : {});
 }
-
 export function getRegionCorridors(region = null) {
   const cfg = getRegionConfig(region);
   const corrs = cfg?.corridors;
-  if (Array.isArray(corrs) && corrs.length > 0) return corrs;
-  return cfg?.region_id === 'co' ? DEFAULT_CO_REGION.corridors : [];
+  return Array.isArray(corrs) && corrs.length > 0 ? corrs : (cfg?.region_id === 'co' ? DEFAULT_CO_REGION.corridors : []);
 }
-
 export function getRegionPrimaryCorridor(region = null) {
   const cfg = getRegionConfig(region);
   return cfg?.primary_corridor || (cfg?.region_id === 'co' ? 'I-70' : '');
@@ -598,21 +592,132 @@ export function resolveDirectionSemantics(region = null) {
   };
 }
 
-export function getRegionCorridorMeta(corridorId = null, region = null) {
+const TO_MOUNTAIN_TOKENS = new Set(['to_mountain', 'up', 'going_up', 'inbound', 'to']);
+const FROM_MOUNTAIN_TOKENS = new Set(['from_mountain', 'home', 'going_home', 'return', 'returning', 'outbound', 'from']);
+const COMPASS_TOKEN_MAP = Object.freeze({
+  eb: 'EB', east: 'EB', eastbound: 'EB',
+  wb: 'WB', west: 'WB', westbound: 'WB',
+  nb: 'NB', north: 'NB', northbound: 'NB',
+  sb: 'SB', south: 'SB', southbound: 'SB',
+});
+
+function lookupCorridorCatchment(catchmentsRaw, catchmentId) {
+  if (!catchmentId || !catchmentsRaw) return null;
+  const norm = String(catchmentId).trim().toLowerCase().replace(/[\s-]+/g, '_');
+  if (!norm) return null;
+  if (Array.isArray(catchmentsRaw)) {
+    return catchmentsRaw.find((c) => String(c?.catchment_id || c?.id || '').trim().toLowerCase().replace(/[\s-]+/g, '_') === norm) || null;
+  }
+  if (typeof catchmentsRaw === 'object') {
+    if (catchmentsRaw[norm]) return catchmentsRaw[norm];
+    for (const [k, v] of Object.entries(catchmentsRaw)) {
+      if (String(k).trim().toLowerCase().replace(/[\s-]+/g, '_') === norm) return v;
+    }
+  }
+  return null;
+}
+
+export function decodeGeohashBits(hash) {
+  if (typeof hash !== 'string' || hash.length < 4 || hash.length > 9) return null;
+  let latMin = -90, latMax = 90, lonMin = -180, lonMax = 180, isLon = true;
+  for (const ch of hash.toLowerCase()) {
+    const val = BASE32.indexOf(ch);
+    if (val < 0) return null;
+    for (let mask = 16; mask > 0; mask >>= 1) {
+      if (isLon) {
+        const mid = (lonMin + lonMax) / 2;
+        if (val & mask) lonMin = mid; else lonMax = mid;
+      } else {
+        const mid = (latMin + latMax) / 2;
+        if (val & mask) latMin = mid; else latMax = mid;
+      }
+      isLon = !isLon;
+    }
+  }
+  return { lat: (latMin + latMax) / 2, lon: (lonMin + lonMax) / 2 };
+}
+
+export function inferCatchmentId(geohashOrOrigin = null, region = null, originRaw = null) {
   const cfg = getRegionConfig(region);
-  const cid = String(corridorId || cfg?.primary_corridor || 'I-70').trim().toUpperCase();
+  const sem = resolveDirectionSemantics(cfg);
+  let catchments = Array.isArray(sem.catchments) ? sem.catchments : [];
+  if (catchments.length <= 1 && sem.corridors && typeof sem.corridors === 'object') {
+    const ids = new Set();
+    for (const cMeta of Object.values(sem.corridors)) {
+      const cMap = cMeta?.catchments;
+      if (Array.isArray(cMap)) cMap.forEach((it) => { const cid = String(it?.catchment_id || it?.id || '').trim().toLowerCase(); if (cid) ids.add(cid); });
+      else if (cMap && typeof cMap === 'object') Object.keys(cMap).forEach((k) => ids.add(String(k).trim().toLowerCase()));
+    }
+    if (ids.size > 1) catchments = [...ids].map((id) => ({ id, label: id.replace(/_/g, ' ') }));
+  }
+  if (catchments.length <= 1) return sem.defaultCatchment || null;
+
+  const tokenize = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/).filter((t) => t.length >= 3 && !/^(and|the|city|area)$/.test(t));
+  const matchText = (text) => {
+    const clean = String(text || '').trim().toLowerCase();
+    if (!clean) return null;
+    const normId = clean.replace(/[\s-]+/g, '_');
+    const exact = catchments.find((c) => { const cid = String(c?.id || '').trim().toLowerCase(); return cid && (cid === clean || cid === normId); });
+    if (exact) return String(exact.id).trim().toLowerCase();
+    const tokens = new Set(tokenize(clean));
+    if (tokens.size === 0) return null;
+    for (const c of catchments) {
+      const cid = String(c?.id || '').trim().toLowerCase();
+      if (cid && [...tokenize(cid), ...tokenize(c?.label || '')].some((t) => tokens.has(t))) return cid;
+    }
+    return null;
+  };
+
+  if (typeof originRaw === 'string' && originRaw.trim()) {
+    const hit = matchText(originRaw);
+    if (hit) return hit;
+  }
+  if (typeof geohashOrOrigin === 'string' && geohashOrOrigin.trim()) {
+    const directHit = matchText(geohashOrOrigin);
+    if (directHit) return directHit;
+    const gh = geohashOrOrigin.trim().toLowerCase();
+    const hubs = getRegionHubs(cfg);
+    const exactHub = hubs.find((h) => h.geohash === gh || h.id === gh);
+    if (exactHub) {
+      const hubHit = matchText(`${exactHub.id} ${exactHub.label} ${exactHub.short}`);
+      if (hubHit) return hubHit;
+    }
+    const pt = decodeGeohashBits(gh);
+    if (pt && hubs.length > 0) {
+      let bestHub = null, bestD2 = Infinity;
+      const cosLat = Math.cos((pt.lat * Math.PI) / 180);
+      for (const h of hubs) {
+        if (!Number.isFinite(h.lat) || !Number.isFinite(h.lon)) continue;
+        const d2 = (h.lat - pt.lat) ** 2 + ((h.lon - pt.lon) * cosLat) ** 2;
+        if (d2 < bestD2) { bestD2 = d2; bestHub = h; }
+      }
+      if (bestHub && Math.sqrt(bestD2) * 111.32 <= 20) {
+        const nearHit = matchText(`${bestHub.id} ${bestHub.label} ${bestHub.short}`);
+        if (nearHit) return nearHit;
+      }
+    }
+  }
+  return sem.defaultCatchment || null;
+}
+
+export function getRegionCorridorMeta(corridorId = null, region = null, catchmentId = null) {
+  const cfg = getRegionConfig(region);
+  const fallbackCid =
+    cfg?.primary_corridor ||
+    (cfg?.region_id === 'co' ? 'I-70' : (cfg?.corridors?.[0] || Object.keys(cfg?.direction_semantics?.corridors || {})[0] || ''));
+  const cid = String(corridorId || fallbackCid).trim().toUpperCase();
   const sem = cfg?.direction_semantics?.corridors?.[cid] || {};
   const extra = cfg?.corridor_meta?.[cid] || {};
-  const rawLandmarks = cfg?.corridor_landmarks?.[cid];
-  const landmarks = Array.isArray(rawLandmarks)
-    ? rawLandmarks
-        .map((lm) => (Array.isArray(lm) ? { mp: Number(lm[0]), name: String(lm[1]), preferred_mid: Boolean(lm[2]) } : { mp: Number(lm.mp), name: String(lm.name || ''), preferred_mid: Boolean(lm.preferred_mid) }))
-        .filter((lm) => Number.isFinite(lm.mp) && lm.name)
-    : [];
-  const toCompass = String(sem.to_mountain || extra.to_mountain || 'WB').toUpperCase();
-  const fromCompass = String(sem.from_mountain || extra.from_mountain || 'EB').toUpperCase();
+  const resolvedCatchment = catchmentId ? (inferCatchmentId(catchmentId, cfg) || catchmentId) : null;
+  const catchEntry =
+    lookupCorridorCatchment(sem.catchments, resolvedCatchment) ||
+    lookupCorridorCatchment(extra.catchments, resolvedCatchment);
+  const landmarks = normalizeLandmarkList(cfg?.corridor_landmarks?.[cid]);
+  const toCompass = String(catchEntry?.to_mountain || sem.to_mountain || extra.to_mountain || 'WB').toUpperCase();
+  const fromCompass = String(catchEntry?.from_mountain || sem.from_mountain || extra.from_mountain || 'EB').toUpperCase();
   let toMpDesc = true;
-  if (typeof extra.to_mountain_mp_descending === 'boolean') toMpDesc = extra.to_mountain_mp_descending;
+  if (typeof catchEntry?.to_mountain_mp_descending === 'boolean') toMpDesc = catchEntry.to_mountain_mp_descending;
+  else if (typeof extra.to_mountain_mp_descending === 'boolean') toMpDesc = extra.to_mountain_mp_descending;
   else if (typeof sem.to_mountain_mp_descending === 'boolean') toMpDesc = sem.to_mountain_mp_descending;
   else if (typeof cfg?.to_mountain_mp_descending === 'boolean') toMpDesc = cfg.to_mountain_mp_descending;
   else toMpDesc = toCompass === 'WB' || toCompass === 'SB';
@@ -624,6 +729,46 @@ export function getRegionCorridorMeta(corridorId = null, region = null) {
     from_mountain: fromCompass,
     to_mountain_mp_descending: toMpDesc,
   };
+}
+
+export function resolveTripDirection(rawDir, region = null, corridorId = null, catchmentId = null) {
+  if (typeof rawDir !== 'string') return null;
+  const clean = rawDir.trim().toLowerCase().replace(/[\s-]+/g, '_');
+  if (!clean) return null;
+  const cfg = getRegionConfig(region);
+  const sem = resolveDirectionSemantics(cfg);
+
+  if (TO_MOUNTAIN_TOKENS.has(clean)) return sem.toMountainKey;
+  if (FROM_MOUNTAIN_TOKENS.has(clean)) return sem.fromMountainKey;
+
+  const compass = COMPASS_TOKEN_MAP[clean];
+  if (!compass) return null;
+
+  const matchMeta = (meta) => {
+    if (!meta) return null;
+    if (compass === meta.to_mountain) return sem.toMountainKey;
+    if (compass === meta.from_mountain) return sem.fromMountainKey;
+    return null;
+  };
+
+  const primaryHit = matchMeta(getRegionCorridorMeta(corridorId, cfg, catchmentId));
+  if (primaryHit) return primaryHit;
+
+  if (corridorId && cfg?.primary_corridor && String(corridorId).trim().toUpperCase() !== String(cfg.primary_corridor).trim().toUpperCase()) {
+    const trunkHit = matchMeta(getRegionCorridorMeta(cfg.primary_corridor, cfg, catchmentId));
+    if (trunkHit) return trunkHit;
+  }
+
+  const allCorrIds = Object.keys(sem.corridors || {});
+  if (allCorrIds.length > 0) {
+    const intents = new Set();
+    for (const cid of allCorrIds) {
+      const hit = matchMeta(getRegionCorridorMeta(cid, cfg, catchmentId));
+      if (hit) intents.add(hit);
+    }
+    if (intents.size === 1) return [...intents][0];
+  }
+  return null;
 }
 
 export function isToMountain(dir) {
@@ -640,9 +785,11 @@ export function flipDirection(dir, region = null) {
   const clean = String(dir || '').trim().toLowerCase();
   if (clean === 'to_mountain' || clean === 'to-mountain') return 'from_mountain';
   if (clean === 'from_mountain' || clean === 'from-mountain') return 'to_mountain';
+  const sem = resolveDirectionSemantics(region);
+  const resolved = resolveTripDirection(dir, region);
+  if (resolved) return isToMountain(resolved) ? sem.fromMountainKey : sem.toMountainKey;
   if (clean === 'wb') return 'eb';
   if (clean === 'eb') return 'wb';
-  const sem = resolveDirectionSemantics(region);
   return isToMountain(clean) ? sem.fromMountainKey : sem.toMountainKey;
 }
 
@@ -767,39 +914,24 @@ export function resolveRegionBaseUrl(regionId, defaultBaseUrl = 'https://drive.s
   return `https://${norm}.drive.ski`;
 }
 
+const BOOT_REGION_KEYS = [
+  'hubs', 'coverage_bounds', 'resort_slugs', 'resort_aliases', 'default_geohash', 'corridors',
+  'direction_semantics', 'default_resort', 'default_hub', 'default_hub_label', 'primary_corridor',
+  'zip_ranges', 'zip_regex', 'state_codes', 'state_names', 'corridor_landmarks', 'corridor_meta',
+  'operational_control_scheme',
+];
+
 export function hydrateBootRegion(rawBoot = null) {
   if (!rawBoot || typeof rawBoot !== 'object') return null;
   const nested = rawBoot.region && typeof rawBoot.region === 'object' ? rawBoot.region : null;
   const merged = nested ? { ...rawBoot, ...nested } : { ...rawBoot };
-  for (const key of [
-    'hubs',
-    'coverage_bounds',
-    'resort_slugs',
-    'resort_aliases',
-    'default_geohash',
-    'corridors',
-    'direction_semantics',
-    'default_resort',
-    'default_hub',
-    'default_hub_label',
-    'primary_corridor',
-    'zip_ranges',
-    'zip_regex',
-    'state_codes',
-    'state_names',
-    'corridor_landmarks',
-    'corridor_meta',
-    'operational_control_scheme',
-  ]) {
-    if (merged[key] === undefined && rawBoot[key] !== undefined) {
+  for (const key of BOOT_REGION_KEYS) {
+    if (merged[key] === undefined && rawBoot[key] !== undefined) merged[key] = rawBoot[key];
+    else if (key === 'corridor_landmarks' && rawBoot[key] && typeof rawBoot[key] === 'object' && Object.keys(rawBoot[key]).length > 0 && (!merged[key] || Object.keys(merged[key]).length === 0)) {
       merged[key] = rawBoot[key];
     }
   }
-  return setRegionConfig(
-    merged,
-    rawBoot.hubs || merged.hubs || null,
-    rawBoot.resorts || merged.resorts || null,
-  );
+  return setRegionConfig(merged, rawBoot.hubs || merged.hubs || null, rawBoot.resorts || merged.resorts || null);
 }
 
 if (typeof globalThis !== 'undefined' && globalThis.__dsRegion && typeof globalThis.__dsRegion === 'object') {

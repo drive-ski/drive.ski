@@ -12,6 +12,7 @@ import {
 } from '../js/geohash.js';
 import {
   DEFAULT_CO_REGION,
+  KNOWN_REGIONS,
   getRegionCorridors,
   getRegionDefaultGeohash,
   getRegionDefaultHubLabel,
@@ -23,6 +24,7 @@ import {
   normalizeRegionId,
   resolveDirectionSemantics,
   resolveRegionBaseUrl,
+  resolveTripDirection,
 } from '../js/core/region.js';
 import { searchLocalPlaces } from '../js/places_search.js';
 
@@ -60,11 +62,11 @@ const MCP_RESORT_ALIASES = {
 };
 
 const MCP_TO_MOUNTAIN_ALIASES = new Set([
-  'going-up', 'going_up', 'going up', 'to-resort', 'to_resort', 'outbound', 'morning',
+  'going-up', 'going_up', 'going up', 'to-resort', 'to_resort', 'morning',
 ]);
 
 const MCP_FROM_MOUNTAIN_ALIASES = new Set([
-  'going-home', 'going_home', 'going home', 'return', 'returning', 'inbound', 'afternoon',
+  'going-home', 'going_home', 'going home', 'return', 'returning', 'afternoon',
 ]);
 
 export function isPlainObject(val) {
@@ -129,9 +131,7 @@ export function resolveMcpRegion(raw) {
   return norm;
 }
 
-export function resolveServerBaseUrl(argv = [], env = {}) {
-  const explicitUrl = typeof env?.DRIVE_SKI_BASE_URL === 'string' ? env.DRIVE_SKI_BASE_URL.trim() : '';
-  if (explicitUrl) return explicitUrl;
+export function resolveServerRegion(argv = [], env = {}) {
   let cliRegion = null;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = String(argv[i] || '');
@@ -143,10 +143,14 @@ export function resolveServerBaseUrl(argv = [], env = {}) {
     }
   }
   const regionRaw = cliRegion || (typeof env?.DRIVE_SKI_REGION === 'string' ? env.DRIVE_SKI_REGION.trim() : '');
-  if (regionRaw) {
-    const norm = normalizeRegionId(regionRaw);
-    if (norm) return resolveRegionBaseUrl(norm);
-  }
+  return regionRaw ? normalizeRegionId(regionRaw) : null;
+}
+
+export function resolveServerBaseUrl(argv = [], env = {}) {
+  const explicitUrl = typeof env?.DRIVE_SKI_BASE_URL === 'string' ? env.DRIVE_SKI_BASE_URL.trim() : '';
+  if (explicitUrl) return explicitUrl;
+  const norm = resolveServerRegion(argv, env);
+  if (norm) return resolveRegionBaseUrl(norm);
   return 'https://drive.ski';
 }
 
@@ -201,16 +205,23 @@ function buildStateSuffixRegex(region = null) {
   return new RegExp(`,?\\s*(?:${names.join('|')})\\s*$`, 'i');
 }
 
+function stripAbbrevPeriods(str) {
+  return String(str || '').replace(/\b([a-z]{1,4})\.(?=\s|$)/gi, '$1');
+}
+
 export function resolveMcpResortSlug(raw, region = null) {
   if (typeof raw !== 'string') return null;
+  if (raw.includes('/') || raw.includes('..')) return null;
   const direct = normalizeResortSlug(raw, null, region);
   if (direct) return direct;
   const stateRe = buildStateSuffixRegex(region);
-  const stripped = raw
-    .trim()
-    .replace(stateRe || /,?\s*(?:co|colorado)\s*$/i, '')
-    .replace(/[.!/]+$/g, '')
-    .trim();
+  const stripped = stripAbbrevPeriods(
+    raw
+      .trim()
+      .replace(stateRe || /,?\s*(?:co|colorado)\s*$/i, '')
+      .replace(/[.!/]+$/g, '')
+      .trim(),
+  );
   const afterStrip = normalizeResortSlug(stripped, null, region);
   if (afterStrip) return afterStrip;
   const slugKey = stripped.toLowerCase().replace(/[\s_]+/g, '-').replace(/-+/g, '-');
@@ -223,16 +234,18 @@ export function resolveMcpResortSlug(raw, region = null) {
   return null;
 }
 
-export function resolveMcpDirection(raw, region = null) {
+export function resolveMcpDirection(raw, region = null, opts = null) {
   const sem = resolveDirectionSemantics(region);
   const defaultUp = sem.toMountainKey;
   const defaultDown = sem.fromMountainKey;
+  const corridorId = opts?.corridorId || null;
+  const catchmentId = opts?.catchmentId || null;
   const hint = defaultUp === 'wb' ? 'wb or eb' : 'to_mountain or from_mountain';
   if (raw === undefined || raw === null) return { dir: defaultUp, fallback: false, note: null };
   if (typeof raw === 'string') {
     const trimmed = raw.trim();
     if (!trimmed) return { dir: defaultUp, fallback: false, note: null };
-    const direct = normalizeDirection(trimmed, region);
+    const direct = resolveTripDirection(trimmed, region, corridorId, catchmentId);
     if (direct) return { dir: direct, fallback: false, note: null };
     const low = trimmed.toLowerCase();
     if (MCP_TO_MOUNTAIN_ALIASES.has(low)) return { dir: defaultUp, fallback: false, note: null };
@@ -249,6 +262,270 @@ export function resolveMcpDirection(raw, region = null) {
     fallback: true,
     note: `Unrecognized direction value; defaulted to ${defaultUp} (Going Up). Use ${hint}.`,
   };
+}
+
+function pointInBounds(lat, lon, bounds) {
+  if (!bounds || !Number.isFinite(lat) || !Number.isFinite(lon)) return false;
+  return lat >= bounds.lat_min && lat <= bounds.lat_max && lon >= bounds.lon_min && lon <= bounds.lon_max;
+}
+
+export function inferRegionForResort(raw) {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.includes('/') || trimmed.includes('..')) return null;
+  const matches = new Set();
+  for (const reg of Object.values(KNOWN_REGIONS)) {
+    const stateRe = buildStateSuffixRegex(reg);
+    const cleaned = stripAbbrevPeriods(
+      trimmed
+        .replace(stateRe || /,?\s*(?:co|colorado)\s*$/i, '')
+        .replace(/[.!/]+$/g, '')
+        .trim(),
+    );
+    const slugKey = cleaned.toLowerCase().replace(/[\s_]+/g, '-').replace(/-+/g, '-');
+    if (!slugKey) continue;
+    const slugSet = new Set(reg.resorts);
+    const mapped = reg.resort_aliases?.[slugKey] || (reg.region_id === 'co' ? MCP_RESORT_ALIASES[slugKey] : null) || slugKey;
+    if (slugSet.has(mapped)) matches.add(reg.region_id);
+  }
+  return matches.size === 1 ? [...matches][0] : null;
+}
+
+export function inferRegionForCorridor(raw) {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim().toUpperCase();
+  if (!trimmed) return null;
+  const norm = trimmed.match(CORRIDOR_INPUT_RE);
+  const candidate = norm ? `${norm[1]}-${norm[2]}` : trimmed;
+  const matches = new Set();
+  for (const reg of Object.values(KNOWN_REGIONS)) {
+    if (reg.corridors.includes(candidate)) matches.add(reg.region_id);
+  }
+  return matches.size === 1 ? [...matches][0] : null;
+}
+
+export function inferRegionForOrigin(originRaw) {
+  if (originRaw === undefined || originRaw === null) return null;
+  const matches = new Set();
+
+  if (isPlainObject(originRaw)) {
+    const lat = Number(originRaw.lat ?? originRaw.latitude);
+    const lon = Number(originRaw.lon ?? originRaw.lng ?? originRaw.longitude);
+    if (Number.isFinite(lat) && Number.isFinite(lon)) {
+      for (const reg of Object.values(KNOWN_REGIONS)) {
+        if (pointInBounds(lat, lon, reg.coverage_bounds)) matches.add(reg.region_id);
+      }
+      return matches.size === 1 ? [...matches][0] : null;
+    }
+    return null;
+  }
+
+  if (typeof originRaw !== 'string' && typeof originRaw !== 'number') return null;
+  const q = String(originRaw).trim();
+  if (!q) return null;
+
+  const latLonMatch = q.match(/^(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)$/);
+  if (latLonMatch) {
+    const lat = Number(latLonMatch[1]);
+    const lon = Number(latLonMatch[2]);
+    for (const reg of Object.values(KNOWN_REGIONS)) {
+      if (pointInBounds(lat, lon, reg.coverage_bounds)) matches.add(reg.region_id);
+    }
+    return matches.size === 1 ? [...matches][0] : null;
+  }
+
+  if (isValidGeohash(q) && q.length >= 5 && q.length <= 7 && !/^\d{5}$/.test(q)) {
+    const pt = decodeGeohash(q);
+    if (pt) {
+      for (const reg of Object.values(KNOWN_REGIONS)) {
+        if (pointInBounds(pt.lat, pt.lon, reg.coverage_bounds)) matches.add(reg.region_id);
+      }
+      if (matches.size === 1) return [...matches][0];
+      matches.clear();
+    }
+  }
+
+  const lower = q.toLowerCase();
+  for (const reg of Object.values(KNOWN_REGIONS)) {
+    const stateRe = buildStateSuffixRegex(reg);
+    const stripped = lower.replace(stateRe || /^$/, '').replace(/\s+/g, ' ').trim();
+    const dashed = stripped.replace(/\s+/g, '-');
+    if (
+      reg.origin_hubs.includes(lower) ||
+      reg.origin_hubs.includes(stripped) ||
+      reg.hubs.includes(lower) ||
+      reg.hubs.includes(dashed)
+    ) {
+      matches.add(reg.region_id);
+    }
+  }
+  if (matches.size === 1) return [...matches][0];
+  if (matches.size > 1) return null;
+
+  for (const m of q.matchAll(/\b(\d{5})\b/g)) {
+    const code = Number(m[1]);
+    for (const reg of Object.values(KNOWN_REGIONS)) {
+      if ((reg.zip_ranges || []).some(([lo, hi]) => code >= lo && code <= hi)) {
+        matches.add(reg.region_id);
+      }
+    }
+  }
+  return matches.size === 1 ? [...matches][0] : null;
+}
+
+export function resolvePinnedRegion(baseUrl = 'https://drive.ski', defaultRegion = null) {
+  const hostRegionId = inferHostRegionId(baseUrl);
+  if (hostRegionId) return hostRegionId;
+  const normDefault = normalizeRegionId(defaultRegion || '');
+  return normDefault && normDefault !== 'co' ? normDefault : null;
+}
+
+export function inferMcpRegionFromArgs(args = {}, defaultBaseUrl = 'https://drive.ski', defaultRegion = null) {
+  if (!isPlainObject(args)) return null;
+  if (typeof args.region === 'string' && args.region.trim()) return null;
+  if (resolvePinnedRegion(defaultBaseUrl, defaultRegion)) return null;
+
+  if (typeof args.resort === 'string' && args.resort.trim()) {
+    const byResort = inferRegionForResort(args.resort);
+    if (byResort) return byResort;
+  }
+  if (Array.isArray(args.resorts) && args.resorts.length > 0) {
+    const found = new Set();
+    for (const item of args.resorts) {
+      const r = inferRegionForResort(item);
+      if (r) found.add(r);
+    }
+    if (found.size === 1) return [...found][0];
+    if (found.size > 1) return null;
+  }
+  if (typeof args.corridor === 'string' && args.corridor.trim()) {
+    const byCorr = inferRegionForCorridor(args.corridor);
+    if (byCorr) return byCorr;
+  }
+  if (args.origin !== undefined && args.origin !== null) {
+    const byOrigin = inferRegionForOrigin(args.origin);
+    if (byOrigin) return byOrigin;
+  }
+  return null;
+}
+
+export function buildRegionsRegistryPayload({ baseUrl = 'https://drive.ski', defaultRegion = null, regionCfg = null } = {}) {
+  const activeRegion = inferHostRegionId(baseUrl) || normalizeRegionId(defaultRegion || '') || regionCfg?.region_id || 'co';
+  return {
+    active_region: activeRegion,
+    default_region: 'co',
+    auto_inference: true,
+    regions: Object.values(KNOWN_REGIONS).map((reg) => ({
+      region_id: reg.region_id,
+      name: reg.name,
+      short_name: reg.short_name,
+      host: reg.host,
+      subdomain: reg.subdomain,
+      mcp_endpoint: `${reg.host}/mcp`,
+      timezone: reg.timezone,
+      primary_corridor: reg.primary_corridor,
+      default_resort: reg.default_resort,
+      default_hub: reg.default_hub,
+      corridors: [...reg.corridors],
+      resorts: [...reg.resorts],
+      hubs: [...reg.hubs],
+    })),
+  };
+}
+
+export function rpcInvalidParams(message) {
+  const err = new Error(message);
+  err.rpcCode = -32602;
+  return err;
+}
+
+function optTrimmedStr(args, key) {
+  return typeof args[key] === 'string' ? args[key].trim() : '';
+}
+
+export function buildMcpPrompt(name, rawArgs = {}, regionCfg = null) {
+  const cleanName = typeof name === 'string' ? name.trim() : '';
+  const args = isPlainObject(rawArgs) ? rawArgs : {};
+  if (!cleanName) throw rpcInvalidParams('Invalid params: missing prompt name');
+  const isCo = !regionCfg || regionCfg.region_id === 'co';
+  const regionName = getRegionShortName(regionCfg) || 'Colorado';
+  const defaultOrigin = getRegionDefaultHubLabel(regionCfg) || 'Denver';
+  const returnDir = resolveDirectionSemantics(regionCfg).fromMountainKey;
+  const rawRegionArg = optTrimmedStr(args, 'region');
+  const regionExtra = rawRegionArg ? `, region=${JSON.stringify(rawRegionArg)}` : '';
+
+  if (cleanName === 'plan_ski_departure') {
+    const rawResort = optTrimmedStr(args, 'resort');
+    if (!rawResort) throw rpcInvalidParams('Invalid params: plan_ski_departure requires resort');
+    const resort = resolveMcpResortSlug(rawResort, regionCfg) || rawResort;
+    const origin = optTrimmedStr(args, 'origin') || defaultOrigin;
+    const arriveBy = optTrimmedStr(args, 'arrive_by');
+    const date = optTrimmedStr(args, 'date');
+    const extras = [
+      arriveBy ? `, arrive_by=${JSON.stringify(arriveBy)}` : '',
+      date ? `, date=${JSON.stringify(date)}` : '',
+      regionExtra,
+    ].join('');
+    return {
+      description: isCo
+        ? 'Plan a Colorado ski departure window using Drive.Ski CDOT radar telemetry.'
+        : `Plan a ${regionName} ski departure window using live Drive.Ski corridor telemetry.`,
+      messages: [
+        {
+          role: 'user',
+          content: {
+            type: 'text',
+            text: `Call get_ski_departure(resort=${JSON.stringify(resort)}, origin=${JSON.stringify(origin)}${extras}) and summarize the optimal :15 departure time, travel-time range, clear-road vs delay breakdown, route candidates at optimal departure, active traction/chain laws or closures, and the drive.ski short_url.`,
+          },
+        },
+      ],
+    };
+  }
+  if (cleanName === 'plan_ski_return') {
+    const rawResort = optTrimmedStr(args, 'resort');
+    if (!rawResort) throw rpcInvalidParams('Invalid params: plan_ski_return requires resort');
+    const resort = resolveMcpResortSlug(rawResort, regionCfg) || rawResort;
+    const origin = optTrimmedStr(args, 'origin') || defaultOrigin;
+    const date = optTrimmedStr(args, 'date');
+    const extras = [date ? `, date=${JSON.stringify(date)}` : '', regionExtra].join('');
+    return {
+      description: isCo
+        ? 'Plan the best eastbound return time from a Colorado ski resort after last chair.'
+        : `Plan the best return time from a ${regionName} ski resort after last chair.`,
+      messages: [
+        {
+          role: 'user',
+          content: {
+            type: 'text',
+            text: `Call get_ski_departure(resort=${JSON.stringify(resort)}, origin=${JSON.stringify(origin)}, direction=${JSON.stringify(returnDir)}${extras}) and summarize the best return leave time relative to lift close, whether leaving early or waiting avoids an afternoon rush, route alternatives, road conditions, and the drive.ski short_url.`,
+          },
+        },
+      ],
+    };
+  }
+  if (cleanName === 'pick_fastest_resort') {
+    const origin = optTrimmedStr(args, 'origin') || defaultOrigin;
+    const pass = optTrimmedStr(args, 'pass');
+    const date = optTrimmedStr(args, 'date');
+    const extras = [
+      pass ? `, pass=${JSON.stringify(pass)}` : '',
+      date ? `, date=${JSON.stringify(date)}` : '',
+      regionExtra,
+    ].join('');
+    return {
+      description: `Compare ${regionName} ski resorts by drive time, delay, and pass access.`,
+      messages: [
+        {
+          role: 'user',
+          content: {
+            type: 'text',
+            text: `Call compare_resorts(origin=${JSON.stringify(origin)}${extras}) and rank the top ${regionName} ski resorts by drive time, delay, corridor status, and confidence, including each resort's drive.ski short_url.`,
+          },
+        },
+      ],
+    };
+  }
+  throw rpcInvalidParams(`Unknown prompt: ${cleanName}`);
 }
 
 function extractLocalDateIso(localTime, validDates = []) {

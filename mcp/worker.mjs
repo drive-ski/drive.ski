@@ -5,7 +5,8 @@
  * feeds. Deploy with `wrangler deploy` on Cloudflare Workers free tier.
  */
 
-import { canonicalPublicBaseUrl } from './args.mjs';
+import { KNOWN_REGIONS } from '../js/core/region.js';
+import { canonicalPublicBaseUrl, inferHostRegionId } from './args.mjs';
 import { protocolHeadersForPost, readBoundedText } from './http.mjs';
 import {
   MAX_MCP_BATCH,
@@ -67,6 +68,8 @@ export default {
           protocolVersion: MCP_PROTOCOL_VERSION,
           transport: 'streamable-http',
           endpoint: '/mcp',
+          region: inferHostRegionId(baseUrl) || 'co',
+          regions: Object.keys(KNOWN_REGIONS),
           tools: TOOL_DEFINITIONS.map((t) => t.name),
           resources: RESOURCE_DEFINITIONS.map((r) => r.uri),
           serverCard: `${publicBaseUrl}/.well-known/mcp/server-card.json`,

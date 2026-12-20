@@ -6,13 +6,16 @@
  */
 
 import {
+  decodeGeohashBits,
   encodeGeohashBits,
   getRegionDefaultGeohash,
   getRegionDefaultResort,
   getRegionResortAliases,
   getRegionResortSlugs,
+  inferCatchmentId,
   isInRegionBounds,
   resolveDirectionSemantics,
+  resolveTripDirection,
 } from './core/region.js';
 
 const BASE32 = '0123456789bcdefghjkmnpqrstuvwxyz';
@@ -27,7 +30,7 @@ export const COLORADO_BOUNDS = Object.freeze({
   lonMax: -102.0,
 });
 
-export { isInRegionBounds };
+export { isInRegionBounds, resolveTripDirection };
 
 export function isValidGeohash(hash) {
   if (typeof hash !== 'string' || hash.length < 4 || hash.length > 9) return false;
@@ -56,33 +59,7 @@ export function encodeGeohash(lat, lon, precision = 6) {
 }
 
 export function decodeGeohash(hash) {
-  if (!isValidGeohash(hash)) return null;
-  let latMin = -90.0;
-  let latMax = 90.0;
-  let lonMin = -180.0;
-  let lonMax = 180.0;
-  let isLon = true;
-  const low = hash.toLowerCase();
-
-  for (let i = 0; i < low.length; i += 1) {
-    const val = BASE32_MAP[low[i]];
-    for (let mask = 16; mask > 0; mask >>= 1) {
-      if (isLon) {
-        const mid = (lonMin + lonMax) / 2;
-        if (val & mask) lonMin = mid;
-        else lonMax = mid;
-      } else {
-        const mid = (latMin + latMax) / 2;
-        if (val & mask) latMin = mid;
-        else latMax = mid;
-      }
-      isLon = !isLon;
-    }
-  }
-  return {
-    lat: (latMin + latMax) / 2,
-    lon: (lonMin + lonMax) / 2,
-  };
+  return decodeGeohashBits(hash);
 }
 
 export function haversineKm(lat1, lon1, lat2, lon2) {
@@ -104,17 +81,8 @@ export function normalizeResortSlug(raw, validSlugs = null, region = null) {
   return slugs.has(mapped) ? mapped : null;
 }
 
-export function normalizeDirection(raw, region = null) {
-  if (typeof raw !== 'string') return null;
-  const clean = raw.trim().toLowerCase();
-  if (clean === 'to_mountain' || clean === 'to-mountain') return 'to_mountain';
-  if (clean === 'from_mountain' || clean === 'from-mountain') return 'from_mountain';
-  if (clean === 'wb' || clean === 'west' || clean === 'westbound') return 'wb';
-  if (clean === 'eb' || clean === 'east' || clean === 'eastbound') return 'eb';
-  const sem = resolveDirectionSemantics(region);
-  if (clean === 'up') return sem.legacyKeys?.to_mountain || 'to_mountain';
-  if (clean === 'home') return sem.legacyKeys?.from_mountain || 'from_mountain';
-  return null;
+export function normalizeDirection(raw, region = null, corridorId = null, catchmentId = null) {
+  return resolveTripDirection(raw, region, corridorId, catchmentId);
 }
 
 export function isValidIsoDate(raw) {
@@ -159,12 +127,15 @@ export function parseRouteUrl(search = '', hash = '', pathname = '', region = nu
         : rawSearch;
       const params = new URLSearchParams(paramStr);
       const r = normalizeResortSlug(params.get('to') || params.get('resort') || params.get('r'), null, region);
-      const d = normalizeDirection(params.get('dir') || params.get('d'), region);
       const g = (params.get('at') || params.get('z') || params.get('gh') || params.get('g') || '').toLowerCase();
+      const validGeo = isInRegionGeohash(g, region) ? g.slice(0, 6) : null;
+      const effectiveGeo = validGeo || result.geohash;
+      const catchmentId = effectiveGeo ? inferCatchmentId(effectiveGeo, region) : null;
+      const d = normalizeDirection(params.get('dir') || params.get('d'), region, null, catchmentId);
       const dt = params.get('date') || params.get('day') || '';
       if (r) result.resort = r;
       if (d) result.dir = d;
-      if (isInRegionGeohash(g, region)) result.geohash = g.slice(0, 6);
+      if (validGeo) result.geohash = validGeo;
       if (isValidIsoDate(dt)) result.date = dt;
     }
 
@@ -185,6 +156,7 @@ export function parseRouteUrl(search = '', hash = '', pathname = '', region = nu
 }
 
 function assignPositional(parts, out, region = null) {
+  let rawDir = null;
   for (const part of parts) {
     if (!out.resort) {
       const slug = normalizeResortSlug(part, null, region);
@@ -193,9 +165,10 @@ function assignPositional(parts, out, region = null) {
         continue;
       }
     }
-    if (!out.dir) {
+    if (!out.dir && !rawDir) {
       const dir = normalizeDirection(part, region);
       if (dir) {
+        rawDir = part;
         out.dir = dir;
         continue;
       }
@@ -208,6 +181,11 @@ function assignPositional(parts, out, region = null) {
     if (!out.geohash && isInRegionGeohash(low, region)) {
       out.geohash = low.slice(0, 6);
     }
+  }
+  if (rawDir && out.geohash) {
+    const catchmentId = inferCatchmentId(out.geohash, region);
+    const refined = normalizeDirection(rawDir, region, null, catchmentId);
+    if (refined) out.dir = refined;
   }
 }
 
@@ -249,8 +227,9 @@ export function hasOutOfRangeGeohashParam(search = '', hash = '', pathname = '',
 export function buildShortPath({ resort, dir, geohash, date = null, includeDate = false, region = null }) {
   const slug = normalizeResortSlug(resort, null, region) || getRegionDefaultResort(region);
   const sem = resolveDirectionSemantics(region);
-  const direction = normalizeDirection(dir, region) || sem.legacyKeys?.to_mountain || 'to_mountain';
   const zone = isInRegionGeohash(geohash, region) ? geohash.toLowerCase().slice(0, 6) : getRegionDefaultGeohash(region);
+  const catchmentId = zone ? inferCatchmentId(zone, region) : null;
+  const direction = normalizeDirection(dir, region, null, catchmentId) || sem.toMountainKey;
   const base = `?${slug}/${direction}/${zone}`;
   if (includeDate && isValidIsoDate(date)) {
     return `${base}/${date}`;

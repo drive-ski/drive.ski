@@ -8,12 +8,10 @@
  */
 
 import {
-  getRegionDefaultHubLabel,
   getRegionResortSlugs,
-  getRegionShortName,
+  inferCatchmentId,
   isToMountain,
   normalizeRegionConfig,
-  resolveDirectionSemantics,
 } from '../js/core/region.js';
 import {
   buildDayOptions,
@@ -36,9 +34,14 @@ import {
   VALID_CORRIDORS,
   VALID_DETAIL_MODES,
   bandBounds,
+  buildMcpPrompt,
+  buildRegionsRegistryPayload,
   buildShortUrl,
+  canonicalPublicBaseUrl,
   clipText,
   inferHostRegionId,
+  inferMcpRegionFromArgs,
+  inferRegionForResort,
   isPlainObject,
   resolveMcpArriveBy,
   resolveMcpCorridor,
@@ -48,7 +51,9 @@ import {
   resolveMcpLimit,
   resolveMcpResortSlug,
   resolveOriginToGeohash,
+  resolvePinnedRegion,
   resolveToolBaseUrls,
+  rpcInvalidParams,
   tryResolveOriginWithoutPlaces,
 } from './args.mjs';
 import { executeCompareResorts } from './compare.mjs';
@@ -78,7 +83,17 @@ export const SUPPORTED_PROTOCOL_VERSIONS = new Set(
 export const SERVER_INFO = manifest.serverInfo;
 export const SERVER_INSTRUCTIONS = typeof manifest.instructions === 'string' ? manifest.instructions : '';
 export const TOOL_DEFINITIONS = manifest.tools;
-export const RESOURCE_DEFINITIONS = Array.isArray(manifest.resources) ? manifest.resources : [];
+const REGIONS_RESOURCE_DEF = Object.freeze({
+  uri: 'drive://regions',
+  name: 'regions',
+  title: 'Supported Drive.Ski Regions',
+  description: 'Registry of supported Drive.Ski ski-traffic regions (co, ca) with canonical hosts, resort slugs, corridors, and origin hubs.',
+  mimeType: 'application/json',
+});
+const MANIFEST_RESOURCES = Array.isArray(manifest.resources) ? manifest.resources : [];
+export const RESOURCE_DEFINITIONS = MANIFEST_RESOURCES.some((r) => r?.uri === REGIONS_RESOURCE_DEF.uri)
+  ? MANIFEST_RESOURCES
+  : [...MANIFEST_RESOURCES, REGIONS_RESOURCE_DEF];
 export const RESOURCE_TEMPLATE_DEFINITIONS = Array.isArray(manifest.resourceTemplates) ? manifest.resourceTemplates : [];
 export const PROMPT_DEFINITIONS = Array.isArray(manifest.prompts) ? manifest.prompts : [];
 export const KNOWN_TOOL_NAMES = new Set(TOOL_DEFINITIONS.map((t) => t.name));
@@ -301,7 +316,6 @@ async function executeSkiDeparture(safeArgs, { baseUrl, publicBaseUrl, regionCfg
     const validList = [...getRegionResortSlugs(regionCfg)].join(', ');
     throw new Error(`Unknown resort. Valid slugs: ${validList}.`);
   }
-  const dirResolved = resolveMcpDirection(safeArgs.direction, regionCfg);
   const arriveByHour = resolveMcpArriveBy(safeArgs.arrive_by);
   const confidenceLevel = resolveMcpEnum(safeArgs.confidence_level, 'confidence_level', VALID_CONFIDENCE_LEVELS, 'typical');
 
@@ -326,6 +340,11 @@ async function executeSkiDeparture(safeArgs, { baseUrl, publicBaseUrl, regionCfg
   const originResolved = fastOrigin.resolved
     ? { geohash: fastOrigin.geohash, fallback: fastOrigin.fallback, note: fastOrigin.note }
     : resolveOriginToGeohash(safeArgs.origin, places, regionCfg);
+  const catchmentId = inferCatchmentId(originResolved.geohash, regionCfg, safeArgs.origin);
+  const dirResolved = resolveMcpDirection(safeArgs.direction, regionCfg, {
+    corridorId: resortFeed.resort.corridor_id || null,
+    catchmentId,
+  });
 
   const vm = buildTripViewModel({
     resortFeed,
@@ -655,6 +674,7 @@ export async function executeTool(
   args = {},
   {
     baseUrl = 'https://drive.ski',
+    defaultRegion = null,
     fetchImpl = fetch,
     timeoutMs = DEFAULT_UPSTREAM_TIMEOUT_MS,
     nowMs = Date.now(),
@@ -664,10 +684,17 @@ export async function executeTool(
   } = {},
 ) {
   const safeArgs = isPlainObject(args) ? args : {};
-  const { fetchBaseUrl, publicBaseUrl, regionId } = resolveToolBaseUrls(safeArgs.region, baseUrl);
+  const pinnedRegion = resolvePinnedRegion(baseUrl, defaultRegion);
+  const inferredRegion = safeArgs.region || pinnedRegion ? null : inferMcpRegionFromArgs(safeArgs, baseUrl, defaultRegion);
+  const { fetchBaseUrl, publicBaseUrl, regionId } = resolveToolBaseUrls(
+    safeArgs.region || pinnedRegion || inferredRegion,
+    baseUrl,
+  );
   if (name === 'submit_feedback') {
-    return executeSubmitFeedback(safeArgs, {
-      publicBaseUrl,
+    const tagRegion = safeArgs.region || pinnedRegion || inferredRegion;
+    const fbArgs = tagRegion && !safeArgs.region ? { ...safeArgs, region: tagRegion } : safeArgs;
+    return executeSubmitFeedback(fbArgs, {
+      publicBaseUrl: safeArgs.region || pinnedRegion ? publicBaseUrl : canonicalPublicBaseUrl(baseUrl),
       fetchImpl,
       timeoutMs,
       onSubmitFeedback,
@@ -684,26 +711,46 @@ export async function executeTool(
   if (name === 'get_corridor_status') return executeCorridorStatus(safeArgs, ctx);
   if (name === 'get_accuracy_receipts') return executeAccuracyReceipts(safeArgs, ctx);
   if (name === 'get_ski_departure') return executeSkiDeparture(safeArgs, ctx);
-  if (name === 'compare_resorts') return executeCompareResorts(safeArgs, ctx);
+  if (name === 'compare_resorts') {
+    let cmpArgs = safeArgs;
+    if (typeof safeArgs.direction === 'string' && safeArgs.direction.trim() && regionCfg) {
+      const originFast = tryResolveOriginWithoutPlaces(safeArgs.origin, regionCfg);
+      let originGeohash = originFast.resolved ? originFast.geohash : null;
+      if (!originFast.resolved && safeArgs.origin !== undefined && safeArgs.origin !== null) {
+        const places = await fetchJson(fetchBaseUrl, 'api/v1/places.json', fetchImpl, {
+          timeoutMs,
+          cacheTtlS: 300,
+        }).catch(() => null);
+        if (places) originGeohash = resolveOriginToGeohash(safeArgs.origin, places, regionCfg).geohash;
+      }
+      const catchmentId = inferCatchmentId(originGeohash, regionCfg, safeArgs.origin);
+      const preDir = resolveMcpDirection(safeArgs.direction, regionCfg, { catchmentId });
+      if (!preDir.fallback) cmpArgs = { ...safeArgs, direction: preDir.dir };
+    }
+    return executeCompareResorts(cmpArgs, ctx);
+  }
   throw new Error(`Unknown tool: ${name}`);
-}
-
-function rpcInvalidParams(message) {
-  const err = new Error(message);
-  err.rpcCode = -32602;
-  return err;
-}
-
-function optTrimmedStr(args, key) {
-  return typeof args[key] === 'string' ? args[key].trim() : '';
 }
 
 async function readMcpResource(
   uri,
-  { baseUrl = 'https://drive.ski', regionCfg = null, fetchImpl = fetch, timeoutMs = DEFAULT_UPSTREAM_TIMEOUT_MS } = {},
+  {
+    baseUrl = 'https://drive.ski',
+    defaultRegion = null,
+    regionCfg = null,
+    fetchImpl = fetch,
+    timeoutMs = DEFAULT_UPSTREAM_TIMEOUT_MS,
+  } = {},
 ) {
   const cleanUri = typeof uri === 'string' ? uri.trim() : '';
   if (!cleanUri) throw rpcInvalidParams('Invalid params: missing resource uri');
+  if (cleanUri === 'drive://regions') {
+    const registry = buildRegionsRegistryPayload({ baseUrl, defaultRegion, regionCfg });
+    return {
+      contents: [{ uri: cleanUri, mimeType: 'application/json', text: JSON.stringify(registry) }],
+    };
+  }
+  let targetBaseUrl = baseUrl;
   let relPath = STATIC_RESOURCE_FEED_MAP[cleanUri] || null;
   if (!relPath && cleanUri.startsWith('drive://resorts/')) {
     let rawSlug;
@@ -714,16 +761,25 @@ async function readMcpResource(
     }
     let activeRegion = regionCfg;
     if (!activeRegion) {
-      const hostRegionId = inferHostRegionId(baseUrl);
-      if (hostRegionId && hostRegionId !== 'co') {
-        activeRegion = await loadRegionContextIfNeeded({ baseUrl, regionId: hostRegionId, fetchImpl, timeoutMs });
+      const pinnedRegion = resolvePinnedRegion(baseUrl, defaultRegion);
+      const inferredRegionId = pinnedRegion ? null : inferRegionForResort(rawSlug);
+      const resolvedRegionId = pinnedRegion || inferredRegionId;
+      if (resolvedRegionId && resolvedRegionId !== 'co') {
+        const routed = resolveToolBaseUrls(resolvedRegionId, baseUrl);
+        targetBaseUrl = routed.fetchBaseUrl;
+        activeRegion = await loadRegionContextIfNeeded({
+          baseUrl: targetBaseUrl,
+          regionId: resolvedRegionId,
+          fetchImpl,
+          timeoutMs,
+        });
       }
     }
     const slug = resolveMcpResortSlug(rawSlug, activeRegion);
     if (slug) relPath = `api/v1/resorts/${slug}.json`;
   }
   if (!relPath) throw rpcInvalidParams(`Unknown resource URI: ${cleanUri}`);
-  const data = await fetchJson(baseUrl, relPath, fetchImpl, { timeoutMs, cacheTtlS: 120 });
+  const data = await fetchJson(targetBaseUrl, relPath, fetchImpl, { timeoutMs, cacheTtlS: 120 });
   return {
     contents: [
       {
@@ -733,91 +789,6 @@ async function readMcpResource(
       },
     ],
   };
-}
-
-function getMcpPrompt(name, rawArgs = {}, regionCfg = null) {
-  const cleanName = typeof name === 'string' ? name.trim() : '';
-  const args = isPlainObject(rawArgs) ? rawArgs : {};
-  if (!cleanName) throw rpcInvalidParams('Invalid params: missing prompt name');
-  const isCo = !regionCfg || regionCfg.region_id === 'co';
-  const regionName = getRegionShortName(regionCfg) || 'Colorado';
-  const defaultOrigin = getRegionDefaultHubLabel(regionCfg) || 'Denver';
-  const returnDir = resolveDirectionSemantics(regionCfg).fromMountainKey;
-  const rawRegionArg = optTrimmedStr(args, 'region');
-  const regionExtra = rawRegionArg ? `, region=${JSON.stringify(rawRegionArg)}` : '';
-
-  if (cleanName === 'plan_ski_departure') {
-    const rawResort = optTrimmedStr(args, 'resort');
-    if (!rawResort) throw rpcInvalidParams('Invalid params: plan_ski_departure requires resort');
-    const resort = resolveMcpResortSlug(rawResort, regionCfg) || rawResort;
-    const origin = optTrimmedStr(args, 'origin') || defaultOrigin;
-    const arriveBy = optTrimmedStr(args, 'arrive_by');
-    const date = optTrimmedStr(args, 'date');
-    const extras = [
-      arriveBy ? `, arrive_by=${JSON.stringify(arriveBy)}` : '',
-      date ? `, date=${JSON.stringify(date)}` : '',
-      regionExtra,
-    ].join('');
-    return {
-      description: isCo
-        ? 'Plan a Colorado ski departure window using Drive.Ski CDOT radar telemetry.'
-        : `Plan a ${regionName} ski departure window using live Drive.Ski corridor telemetry.`,
-      messages: [
-        {
-          role: 'user',
-          content: {
-            type: 'text',
-            text: `Call get_ski_departure(resort=${JSON.stringify(resort)}, origin=${JSON.stringify(origin)}${extras}) and summarize the optimal :15 departure time, travel-time range, clear-road vs delay breakdown, route candidates at optimal departure, active traction/chain laws or closures, and the drive.ski short_url.`,
-          },
-        },
-      ],
-    };
-  }
-  if (cleanName === 'plan_ski_return') {
-    const rawResort = optTrimmedStr(args, 'resort');
-    if (!rawResort) throw rpcInvalidParams('Invalid params: plan_ski_return requires resort');
-    const resort = resolveMcpResortSlug(rawResort, regionCfg) || rawResort;
-    const origin = optTrimmedStr(args, 'origin') || defaultOrigin;
-    const date = optTrimmedStr(args, 'date');
-    const extras = [date ? `, date=${JSON.stringify(date)}` : '', regionExtra].join('');
-    return {
-      description: isCo
-        ? 'Plan the best eastbound return time from a Colorado ski resort after last chair.'
-        : `Plan the best return time from a ${regionName} ski resort after last chair.`,
-      messages: [
-        {
-          role: 'user',
-          content: {
-            type: 'text',
-            text: `Call get_ski_departure(resort=${JSON.stringify(resort)}, origin=${JSON.stringify(origin)}, direction=${JSON.stringify(returnDir)}${extras}) and summarize the best return leave time relative to lift close, whether leaving early or waiting avoids an afternoon rush, route alternatives, road conditions, and the drive.ski short_url.`,
-          },
-        },
-      ],
-    };
-  }
-  if (cleanName === 'pick_fastest_resort') {
-    const origin = optTrimmedStr(args, 'origin') || defaultOrigin;
-    const pass = optTrimmedStr(args, 'pass');
-    const date = optTrimmedStr(args, 'date');
-    const extras = [
-      pass ? `, pass=${JSON.stringify(pass)}` : '',
-      date ? `, date=${JSON.stringify(date)}` : '',
-      regionExtra,
-    ].join('');
-    return {
-      description: `Compare ${regionName} ski resorts by drive time, delay, and pass access.`,
-      messages: [
-        {
-          role: 'user',
-          content: {
-            type: 'text',
-            text: `Call compare_resorts(origin=${JSON.stringify(origin)}${extras}) and rank the top ${regionName} ski resorts by drive time, delay, corridor status, and confidence, including each resort's drive.ski short_url.`,
-          },
-        },
-      ],
-    };
-  }
-  throw rpcInvalidParams(`Unknown prompt: ${cleanName}`);
 }
 
 /**
@@ -873,8 +844,16 @@ export async function handleMcpRequest(msg, opts = {}) {
       try {
         const promptArgs = params.arguments || {};
         let promptRegionCfg = opts.regionCfg || null;
+        let effectivePromptArgs = promptArgs;
         if (!promptRegionCfg) {
-          const { fetchBaseUrl, regionId } = resolveToolBaseUrls(promptArgs.region, opts.baseUrl || 'https://drive.ski');
+          const defaultBase = opts.baseUrl || 'https://drive.ski';
+          const pinnedRegion = resolvePinnedRegion(defaultBase, opts.defaultRegion || null);
+          const inferredRegion =
+            promptArgs.region || pinnedRegion ? null : inferMcpRegionFromArgs(promptArgs, defaultBase, opts.defaultRegion || null);
+          const { fetchBaseUrl, regionId } = resolveToolBaseUrls(
+            promptArgs.region || pinnedRegion || inferredRegion,
+            defaultBase,
+          );
           if (regionId && regionId !== 'co') {
             promptRegionCfg = await loadRegionContextIfNeeded({
               baseUrl: fetchBaseUrl,
@@ -882,9 +861,12 @@ export async function handleMcpRequest(msg, opts = {}) {
               fetchImpl: opts.fetchImpl || fetch,
               timeoutMs: opts.timeoutMs || DEFAULT_UPSTREAM_TIMEOUT_MS,
             });
+            if (inferredRegion && !promptArgs.region) {
+              effectivePromptArgs = { ...promptArgs, region: regionId };
+            }
           }
         }
-        return { jsonrpc: '2.0', id, result: getMcpPrompt(params.name, promptArgs, promptRegionCfg) };
+        return { jsonrpc: '2.0', id, result: buildMcpPrompt(params.name, effectivePromptArgs, promptRegionCfg) };
       } catch (err) {
         return { jsonrpc: '2.0', id, error: { code: err?.rpcCode || -32602, message: String(err?.message || err) } };
       }

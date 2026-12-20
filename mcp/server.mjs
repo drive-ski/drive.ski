@@ -11,10 +11,12 @@
  */
 
 import readline from 'node:readline';
-import { resolveServerBaseUrl } from './args.mjs';
+import { resolveServerBaseUrl, resolveServerRegion } from './args.mjs';
 import { handleMcpRequest } from './tools.mjs';
 
-const baseUrl = resolveServerBaseUrl(process.argv.slice(2), process.env);
+const cliArgs = process.argv.slice(2);
+const baseUrl = resolveServerBaseUrl(cliArgs, process.env);
+const defaultRegion = resolveServerRegion(cliArgs, process.env);
 
 const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
 
@@ -28,7 +30,7 @@ rl.on('line', async (line) => {
     process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } })}\n`);
     return;
   }
-  const reply = await handleMcpRequest(msg, { baseUrl });
+  const reply = await handleMcpRequest(msg, { baseUrl, ...(defaultRegion ? { defaultRegion } : {}) });
   if (reply !== null) {
     process.stdout.write(`${JSON.stringify(reply)}\n`);
   }
