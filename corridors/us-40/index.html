@@ -23,11 +23,11 @@
   <meta name="twitter:description" content="Live pass camera, snowplow, and NWS storm tracking for 11,307 ft Berthoud Pass between Empire (I-70 Exit 232) and Winter Park / Mary Jane." />
   <meta name="twitter:image" content="https://drive.ski/icons/og-card.png" />
   <meta name="twitter:image:alt" content="drive.ski Colorado ski corridor departure wave card powered by live CDOT radar speeds and NOAA/NWS forecasts." />
-  <link rel="icon" type="image/svg+xml" href="../../icons/icon.svg?v=45" />
-  <link rel="apple-touch-icon" href="../../icons/apple-touch-icon.png?v=45" />
+  <link rel="icon" type="image/svg+xml" href="../../icons/icon.svg?v=46" />
+  <link rel="apple-touch-icon" href="../../icons/apple-touch-icon.png?v=46" />
   <link rel="alternate" type="application/json" title="Drive.Ski Master Catalog" href="https://drive.ski/api/v1/index.json" />
   <link rel="describedby" type="text/plain" title="Agent Handbook (llms.txt)" href="https://drive.ski/llms.txt" />
-  <link rel="stylesheet" href="../../styles/app.css?v=45" />
+  <link rel="stylesheet" href="../../styles/app.css?v=46" />
   <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -109,11 +109,11 @@
     .ds-doc-page { max-width: 640px; margin: 0 auto; padding: 32px 20px 64px; }
     .ds-doc-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 24px; }
     .ds-back { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--ink); text-decoration: none; }
-    .ds-back:hover { color: var(--green); }
+    .ds-back:hover, .ds-doc-foot a:hover { color: var(--green); }
     .ds-doc-tag { font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
     .ds-crumb { display: flex; flex-wrap: wrap; gap: 6px; font-size: 13px; color: var(--muted); margin-bottom: 14px; list-style: none; padding: 0; }
-    .ds-crumb a { color: var(--green); text-decoration: none; font-weight: 600; }
-    .ds-crumb a:hover { text-decoration: underline; }
+    .ds-crumb a, .ds-link { color: var(--green); text-decoration: none; font-weight: 600; }
+    .ds-crumb a:hover, .ds-link:hover { text-decoration: underline; }
     .ds-doc-main { display: flex; flex-direction: column; gap: 24px; }
     .ds-doc-h1 { font-size: clamp(26px, 6vw, 36px); font-weight: 800; letter-spacing: -0.03em; line-height: 1.1; color: var(--ink); }
     .ds-doc-lead { font-size: 16px; line-height: 1.6; color: var(--ink-soft); margin-top: 10px; }
@@ -132,19 +132,15 @@
     .ds-doc-sec p, .ds-doc-sec li { font-size: 15px; line-height: 1.6; color: var(--ink-soft); }
     .ds-doc-list { padding-left: 18px; display: flex; flex-direction: column; gap: 8px; }
     .ds-dl { display: grid; grid-template-columns: minmax(120px, 165px) 1fr; gap: 8px 16px; font-size: 14.5px; }
-    .ds-dl dt { font-weight: 600; color: var(--ink); }
-    .ds-dl dd { color: var(--ink-soft); margin: 0; line-height: 1.5; }
+    .ds-dl dt { font-weight: 600; color: var(--ink); } .ds-dl dd { color: var(--ink-soft); margin: 0; line-height: 1.5; }
     .ds-code { font-family: var(--font-mono); font-size: 13px; background: var(--line); color: var(--ink); padding: 2px 6px; border-radius: 5px; word-break: break-word; }
     .ds-pre { font-family: var(--font-mono); font-size: 12.5px; line-height: 1.5; background: #141824; color: #f4f3ef; padding: 14px 16px; border-radius: 12px; overflow-x: auto; }
-    .ds-link { color: var(--green); text-decoration: none; font-weight: 600; }
-    .ds-link:hover { text-decoration: underline; }
     .ds-callout { border-left: 2px solid var(--gold); padding: 4px 0 4px 14px; font-size: 14.5px; line-height: 1.55; color: var(--ink); }
     .ds-pill-nav { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; padding: 0; }
     .ds-pill-nav a { display: inline-block; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--sheet); color: var(--ink); font-size: 13.5px; font-weight: 600; text-decoration: none; }
     .ds-pill-nav a:hover { border-color: var(--green); color: var(--green); }
     .ds-doc-foot { margin-top: 32px; border-top: 1px solid var(--line); padding-top: 18px; font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 8px 14px; }
     .ds-doc-foot a { color: var(--muted); text-decoration: none; font-weight: 600; }
-    .ds-doc-foot a:hover { color: var(--green); }
     @media (max-width: 520px) { .ds-dl { grid-template-columns: 1fr; gap: 4px; } }
   </style>
 </head>
@@ -185,18 +181,14 @@
 
       <section class="ds-doc-sec">
         <h2>Key Mountain Pinch Points &amp; Detour Reality</h2>
-        <ul class="ds-doc-list">
-          <li><strong>I-70 Empire Junction (Exit 232):</strong> All Front Range trips to Winter Park share I-70 through Floyd Hill and Idaho Springs before turning north onto US-40.</li>
+        <ul class="ds-doc-list"><li><strong>I-70 Empire Junction (Exit 232):</strong> All Front Range trips to Winter Park share I-70 through Floyd Hill and Idaho Springs before turning north onto US-40.</li>
           <li><strong>Berthoud Pass (MP 234 to 256):</strong> Single 2-lane mountain pass with frequent winter Traction Law Code 15 and Chain Law Code 18 controls and no short parallel detour.</li>
-          <li><strong>Coverage Caveat:</strong> US-40 has no mainline CDOT speed radar; Drive.Ski monitors live pass cameras, incidents, operational controls, and NWS storm timing honestly.</li>
-        </ul>
+          <li><strong>Coverage Caveat:</strong> US-40 has no mainline CDOT speed radar; Drive.Ski monitors live pass cameras, incidents, operational controls, and NWS storm timing honestly.</li></ul>
       </section>
 
       <section class="ds-doc-sec">
         <h2>Ski Resorts on US-40</h2>
-        <ul class="ds-pill-nav">
-          <li><a href="../../resorts/winter-park/">Winter Park</a></li>
-        </ul>
+        <ul class="ds-pill-nav"><li><a href="../../resorts/winter-park/">Winter Park</a></li></ul>
       </section>
 
       <section class="ds-doc-sec">
@@ -218,7 +210,7 @@
     </footer>
   </div>
   <script type="module">
-    import { analytics } from '../../js/analytics.js?v=45';
+    import { analytics } from '../../js/analytics.js?v=46';
 
     analytics.track('page_viewed', { page_kind: 'corridor_us-40' });
   </script>

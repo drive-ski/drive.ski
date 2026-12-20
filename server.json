@@ -3,7 +3,7 @@
   "name": "ski.drive/drive-ski",
   "title": "Drive.Ski - Colorado Ski Departure Timing",
   "description": "Colorado ski departure timing, I-70/US-6/US-40/US-285 CDOT radar & chain laws for 9 resorts.",
-  "version": "2.2.1",
+  "version": "2.2.2",
   "websiteUrl": "https://drive.ski",
   "repository": {
     "url": "https://github.com/drive-ski/drive.ski",
@@ -32,7 +32,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "drive-ski-mcp",
-      "version": "2.2.1",
+      "version": "2.2.2",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"

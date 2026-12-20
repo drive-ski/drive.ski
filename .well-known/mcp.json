@@ -3,7 +3,7 @@
   "protocolVersion": "2025-11-25",
   "name": "ski.drive/drive-ski",
   "title": "Drive.Ski - Colorado Ski Departure Timing",
-  "version": "2.2.1",
+  "version": "2.2.2",
   "description": "Zero-auth MCP server for Colorado ski departure timing, live I-70/US-6/US-40/US-285 CDOT radar speeds, traction/chain laws, NWS alerts, radar-graded accuracy receipts, and free structured feedback across 9 resorts.",
   "endpoint": "https://drive.ski/mcp",
   "transport": "streamable-http",

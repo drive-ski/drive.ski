@@ -486,7 +486,7 @@ test('stdio MCP server handles 2025-06-18 negotiation, tools/list, and all 5 too
     const byId = Object.fromEntries(lines.map((r) => [r.id, r]));
 
     assert.equal(byId[1].result.serverInfo.name, 'drive-ski');
-    assert.equal(byId[1].result.serverInfo.version, '2.2.1');
+    assert.equal(byId[1].result.serverInfo.version, '2.2.2');
     assert.equal(byId[1].result.protocolVersion, '2025-06-18');
     assert.equal(typeof byId[1].result.instructions, 'string');
     assert.ok(byId[1].result.instructions.length > 50);
@@ -714,7 +714,7 @@ test('Official MCP Registry server.json, root npm package, discovery manifests, 
   assert.equal(pkgJson.mcpName, serverJson.name);
   assert.equal(serverJson.version, manifest.serverInfo.version);
   assert.equal(pkgJson.version, manifest.serverInfo.version);
-  assert.equal(serverJson.version, '2.2.1');
+  assert.equal(serverJson.version, '2.2.2');
   assert.ok(serverJson.title.length > 0 && serverJson.title.length <= 100);
   assert.ok(serverJson.description.length > 0 && serverJson.description.length <= 100);
   assert.equal(serverJson.websiteUrl, 'https://drive.ski');
@@ -728,7 +728,7 @@ test('Official MCP Registry server.json, root npm package, discovery manifests, 
       registryType: 'npm',
       registryBaseUrl: 'https://registry.npmjs.org',
       identifier: 'drive-ski-mcp',
-      version: '2.2.1',
+      version: '2.2.2',
       runtimeHint: 'npx',
       transport: { type: 'stdio' },
     },
@@ -737,16 +737,16 @@ test('Official MCP Registry server.json, root npm package, discovery manifests, 
   assert.match(authProof, /^v=MCPv1; k=ed25519; p=[A-Za-z0-9+/=]{43,44}$/);
   assert.equal(fs.existsSync(path.join(ROOT, 'glama.json')), false);
   assert.equal(fs.existsSync(path.join(ROOT, '.well-known', 'glama.json')), false);
-  assert.equal(serverCard.version, '2.2.1');
-  assert.equal(serverCard.serverInfo.version, '2.2.1');
+  assert.equal(serverCard.version, '2.2.2');
+  assert.equal(serverCard.serverInfo.version, '2.2.2');
   assert.equal(serverCard.protocolVersion, '2025-11-25');
   assert.equal(serverCard.transport.url, 'https://drive.ski/mcp');
   assert.equal(serverCard.tools.length, 6);
   assert.ok(serverCard.tools.some((t) => t.name === 'submit_feedback'));
   assert.ok(mcpWk.tools.includes('submit_feedback'));
-  assert.equal(mcpWk.version, '2.2.1');
+  assert.equal(mcpWk.version, '2.2.2');
   assert.equal(mcpWk.endpoint, 'https://drive.ski/mcp');
-  assert.equal(agentCard.version, '2.2.1');
+  assert.equal(agentCard.version, '2.2.2');
   assert.ok(Array.isArray(aiCatalog.entries) && aiCatalog.entries.length >= 4);
   assert.ok(Array.isArray(apiCatalog.linkset) && apiCatalog.linkset.length >= 2);
   assert.match(securityTxt, /Contact: https:\/\/github\.com\/drive-ski\/drive\.ski\/security\/advisories\/new/);

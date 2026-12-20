@@ -1,6 +1,6 @@
 {
   "name": "drive-ski-mcp",
-  "version": "2.2.1",
+  "version": "2.2.2",
   "mcpName": "ski.drive/drive-ski",
   "description": "Zero-auth MCP server for Drive.Ski: Colorado ski departure timing, live I-70/US-6/US-40/US-285 CDOT radar, and chain laws.",
   "type": "module",

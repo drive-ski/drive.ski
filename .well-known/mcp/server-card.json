@@ -5,7 +5,7 @@
   "supportedProtocolVersions": ["2025-11-25", "2025-06-18", "2025-03-26"],
   "name": "ski.drive/drive-ski",
   "title": "Drive.Ski - Colorado Ski Departure Timing",
-  "version": "2.2.1",
+  "version": "2.2.2",
   "description": "Zero-auth Colorado ski departure timing, live I-70/US-6/US-40/US-285 CDOT Wavetronix radar speeds, traction/chain laws, NWS winter alerts, Epic/Ikon pass comparisons, radar-graded accuracy receipts, and unmetered agent feedback for 9 Colorado resorts.",
   "websiteUrl": "https://drive.ski",
   "documentationUrl": "https://drive.ski/agents.html",
@@ -43,7 +43,7 @@
   "serverInfo": {
     "name": "drive-ski",
     "title": "Drive.Ski - Colorado Ski Departure Timing",
-    "version": "2.2.1"
+    "version": "2.2.2"
   },
   "transport": {
     "type": "streamable-http",

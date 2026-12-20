@@ -23,11 +23,11 @@
   <meta name="twitter:description" content="Live Winter Park (US-40) ski traffic, best Denver and Boulder departure times, traction and chain laws, lift schedule (09:00 open), and zero-auth JSON/MCP telemetry updated every 15 minutes." />
   <meta name="twitter:image" content="https://drive.ski/icons/og-card.png" />
   <meta name="twitter:image:alt" content="drive.ski Colorado ski corridor departure wave card powered by live CDOT radar speeds and NOAA/NWS forecasts." />
-  <link rel="icon" type="image/svg+xml" href="../../icons/icon.svg?v=45" />
-  <link rel="apple-touch-icon" href="../../icons/apple-touch-icon.png?v=45" />
+  <link rel="icon" type="image/svg+xml" href="../../icons/icon.svg?v=46" />
+  <link rel="apple-touch-icon" href="../../icons/apple-touch-icon.png?v=46" />
   <link rel="alternate" type="application/json" title="Drive.Ski Master Catalog" href="https://drive.ski/api/v1/index.json" />
   <link rel="describedby" type="text/plain" title="Agent Handbook (llms.txt)" href="https://drive.ski/llms.txt" />
-  <link rel="stylesheet" href="../../styles/app.css?v=45" />
+  <link rel="stylesheet" href="../../styles/app.css?v=46" />
   <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -131,11 +131,11 @@
     .ds-doc-page { max-width: 640px; margin: 0 auto; padding: 32px 20px 64px; }
     .ds-doc-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 24px; }
     .ds-back { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--ink); text-decoration: none; }
-    .ds-back:hover { color: var(--green); }
+    .ds-back:hover, .ds-doc-foot a:hover { color: var(--green); }
     .ds-doc-tag { font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
     .ds-crumb { display: flex; flex-wrap: wrap; gap: 6px; font-size: 13px; color: var(--muted); margin-bottom: 14px; list-style: none; padding: 0; }
-    .ds-crumb a { color: var(--green); text-decoration: none; font-weight: 600; }
-    .ds-crumb a:hover { text-decoration: underline; }
+    .ds-crumb a, .ds-link { color: var(--green); text-decoration: none; font-weight: 600; }
+    .ds-crumb a:hover, .ds-link:hover { text-decoration: underline; }
     .ds-doc-main { display: flex; flex-direction: column; gap: 24px; }
     .ds-doc-h1 { font-size: clamp(26px, 6vw, 36px); font-weight: 800; letter-spacing: -0.03em; line-height: 1.1; color: var(--ink); }
     .ds-doc-lead { font-size: 16px; line-height: 1.6; color: var(--ink-soft); margin-top: 10px; }
@@ -154,19 +154,15 @@
     .ds-doc-sec p, .ds-doc-sec li { font-size: 15px; line-height: 1.6; color: var(--ink-soft); }
     .ds-doc-list { padding-left: 18px; display: flex; flex-direction: column; gap: 8px; }
     .ds-dl { display: grid; grid-template-columns: minmax(120px, 165px) 1fr; gap: 8px 16px; font-size: 14.5px; }
-    .ds-dl dt { font-weight: 600; color: var(--ink); }
-    .ds-dl dd { color: var(--ink-soft); margin: 0; line-height: 1.5; }
+    .ds-dl dt { font-weight: 600; color: var(--ink); } .ds-dl dd { color: var(--ink-soft); margin: 0; line-height: 1.5; }
     .ds-code { font-family: var(--font-mono); font-size: 13px; background: var(--line); color: var(--ink); padding: 2px 6px; border-radius: 5px; word-break: break-word; }
     .ds-pre { font-family: var(--font-mono); font-size: 12.5px; line-height: 1.5; background: #141824; color: #f4f3ef; padding: 14px 16px; border-radius: 12px; overflow-x: auto; }
-    .ds-link { color: var(--green); text-decoration: none; font-weight: 600; }
-    .ds-link:hover { text-decoration: underline; }
     .ds-callout { border-left: 2px solid var(--gold); padding: 4px 0 4px 14px; font-size: 14.5px; line-height: 1.55; color: var(--ink); }
     .ds-pill-nav { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; padding: 0; }
     .ds-pill-nav a { display: inline-block; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--sheet); color: var(--ink); font-size: 13.5px; font-weight: 600; text-decoration: none; }
     .ds-pill-nav a:hover { border-color: var(--green); color: var(--green); }
     .ds-doc-foot { margin-top: 32px; border-top: 1px solid var(--line); padding-top: 18px; font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 8px 14px; }
     .ds-doc-foot a { color: var(--muted); text-decoration: none; font-weight: 600; }
-    .ds-doc-foot a:hover { color: var(--green); }
     @media (max-width: 520px) { .ds-dl { grid-template-columns: 1fr; gap: 4px; } }
   </style>
 </head>
@@ -215,18 +211,12 @@
         <dl class="ds-dl">
           <dt>Primary Corridor</dt>
           <dd><a href="../../corridors/us-40/" class="ds-link">US-40</a> (Exit MP 232)</dd>
-          <dt>Season Pass</dt>
-          <dd>Ikon Pass</dd>
-          <dt>Lift Hours</dt>
-          <dd>09:00 weekdays / 08:00 weekends to 16:00</dd>
-          <dt>Park to Lift</dt>
-          <dd>~20 min weekdays, ~30 min weekends (Mary Jane lot or Cabriolet)</dd>
-          <dt>Resort Character</dt>
-          <dd>Destination ski town with evening dining; waiting past the 3:00 PM to 5:00 PM eastbound rush is viable.</dd>
-          <dt>Detour &amp; Escape</dt>
-          <dd>Berthoud Pass (US-40) is a single mountain pass; avalanche or crash holds stop traffic cleanly.</dd>
-          <dt>Telemetry Coverage</dt>
-          <dd>Live public pass cameras, OpenTMS incidents/closures, and NOAA/NWS mountain forecasts on US-40 (no mainline highway radar on secondary pass).</dd>
+          <dt>Season Pass</dt><dd>Ikon Pass</dd>
+          <dt>Lift Hours</dt><dd>09:00 weekdays / 08:00 weekends to 16:00</dd>
+          <dt>Park to Lift</dt><dd>~20 min weekdays, ~30 min weekends (Mary Jane lot or Cabriolet)</dd>
+          <dt>Resort Character</dt><dd>Destination ski town with evening dining; waiting past the 3:00 PM to 5:00 PM eastbound rush is viable.</dd>
+          <dt>Detour &amp; Escape</dt><dd>Berthoud Pass (US-40) is a single mountain pass; avalanche or crash holds stop traffic cleanly.</dd>
+          <dt>Telemetry Coverage</dt><dd>Live public pass cameras, OpenTMS incidents/closures, and NOAA/NWS mountain forecasts on US-40 (no mainline highway radar on secondary pass).</dd>
         </dl>
       </section>
 
@@ -274,7 +264,7 @@
     </footer>
   </div>
   <script type="module">
-    import { analytics } from '../../js/analytics.js?v=45';
+    import { analytics } from '../../js/analytics.js?v=46';
 
     analytics.track('page_viewed', { page_kind: 'resort_wp' });
   </script>

@@ -2,7 +2,7 @@
   "name": "Drive.Ski Colorado Mountain Corridor Data Feed",
   "description": "Zero-auth, structured Colorado ski corridor telemetry, ski-day departure windows, arrive-by timing, multi-resort pass comparisons, county-filtered NWS winter alerts, and self-graded CDOT radar accuracy receipts.",
   "url": "https://drive.ski",
-  "version": "2.2.1",
+  "version": "2.2.2",
   "documentationUrl": "https://drive.ski/llms.txt",
   "capabilities": {
     "streaming": false,
