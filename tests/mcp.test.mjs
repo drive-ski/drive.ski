@@ -2359,7 +2359,7 @@ test('MCP read-only profile (/mcp/readonly & ?mode=readonly), canonical top-leve
         resorts: Object.fromEntries(
           caResorts.map((slug) => [
             slug,
-            { to_mountain: { i80: [[6, 7200, 6800, 7900, 12, 0, 82, 0], [7, 7800, 7200, 8600, 22, 0, 78, 0]] } },
+            { to_mountain: { i80: { compass: 'eb', h: [[6, 7200, 6800, 7900, 12, 0, 82, 0], [7, 7800, 7200, 8600, 22, 0, 78, 0]] } } },
           ]),
         ),
       },
@@ -2379,10 +2379,11 @@ test('MCP read-only profile (/mcp/readonly & ?mode=readonly), canonical top-leve
   };
   const caFeeders = {
     schema_version: '2.1',
-    bounds: { lat_min: 37.0, lat_max: 40.5, lon_min: -123.0, lon_max: -119.0, rows: 2, cols: 2 },
-    gateways: ['i80'],
-    dur_min: [[10, 10, 10, 10]],
-    dist_km: [[10, 10, 10, 10]],
+    bounds: { lat_min: 37.0, lat_max: 40.5, lon_min: -123.0, lon_max: -119.0, step_deg: 3.5, rows: 2, cols: 2 },
+    gateways: [{ id: 'i80', short: 'I-80 Donner' }],
+    places: caIdx.hubs,
+    dur_min: [10, 10, 10, 10],
+    dist_km: [15, 15, 15, 15],
   };
   const caFetch = async (u) => {
     const s = String(u);
@@ -2429,7 +2430,113 @@ test('MCP read-only profile (/mcp/readonly & ?mode=readonly), canonical top-leve
   const advDepSc = assertToolResultContract('get_ski_departure', advDepReply);
   assert.equal(advDepSc.resort_ops.advisories.length, 3);
   assert.equal(advDepSc.resort_ops.advisories[0].category, 'limited_operations');
+  assert.match(advDepSc.summary, /Resort ops: Limited ops · power & wind\./, 'get_ski_departure summary must surface active disruption');
   assert.ok(Buffer.byteLength(JSON.stringify(advDepSc), 'utf8') <= 8192, `worst-case advisory get_ski_departure bytes=${Buffer.byteLength(JSON.stringify(advDepSc), 'utf8')} exceeds 8192`);
+
+  // Full resort closure (no_operations) triggers DONT_GO in get_ski_departure for wb, stays open for eb
+  const closedEldora = structuredClone(eldoraFeed);
+  closedEldora.resort.ops_context.operational_advisories = [
+    { category: 'no_operations', severity: 'closed', scopes: ['all_operations'], start_date: targetDate, end_date: targetDate },
+  ];
+  const closedFetch = async (u) => {
+    const rel = new URL(String(u)).pathname.replace(/^\/+/, '');
+    if (rel === 'api/v1/resorts/eldora.json') {
+      return new Response(JSON.stringify(closedEldora), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    return new Response(fs.readFileSync(path.join(ROOT, rel), 'utf8'), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  const closedUpSc = assertToolResultContract(
+    'get_ski_departure',
+    await handleMcpRequest(
+      { jsonrpc: '2.0', id: 161, method: 'tools/call', params: { name: 'get_ski_departure', arguments: { resort: 'eldora', origin: 'Boulder', date: targetDate, direction: 'wb', arrive_by: '09:00' } } },
+      { fetchImpl: closedFetch },
+    ),
+  );
+  assert.equal(closedUpSc.verdict, 'DONT_GO');
+  assert.equal(closedUpSc.estimated_at_lift_local, null);
+  assert.equal(closedUpSc.golden_window_status, 'none');
+  assert.match(closedUpSc.golden_window_summary, /is closed \(no alpine operations\)/);
+  assert.equal(closedUpSc.alert_tone, 'danger');
+  assert.match(closedUpSc.alert_headline, /Closed · No Operations/);
+  assert.equal(closedUpSc.arrive_by_recommendation.feasible, false);
+  assert.match(closedUpSc.arrive_by_recommendation.note, /is closed/);
+  assert.match(closedUpSc.summary, /^Do not go: Eldora.*closed/);
+
+  const closedHomeSc = assertToolResultContract(
+    'get_ski_departure',
+    await handleMcpRequest(
+      { jsonrpc: '2.0', id: 162, method: 'tools/call', params: { name: 'get_ski_departure', arguments: { resort: 'eldora', origin: 'Boulder', date: targetDate, direction: 'eb' } } },
+      { fetchImpl: closedFetch },
+    ),
+  );
+  assert.notEqual(closedHomeSc.verdict, 'DONT_GO');
+  assert.equal(closedHomeSc.golden_window_status, 'none');
+  assert.equal(closedHomeSc.golden_windows.length, 0);
+  assert.doesNotMatch(closedHomeSc.summary, /last chair/i);
+
+  // Worst-case storm + 6 alerts + 4 live stretches/incidents + 10 past observed actuals + miss_explanation + 3 events + 3 advisories + arrive_by stays <= 8192 B
+  const stormFeed = structuredClone(eldoraFeed);
+  stormFeed.resort.data_provenance = {
+    ...(stormFeed.resort.data_provenance || {}),
+    caveat: 'Long storm coverage caveat explaining mixed sensor availability across mountain canyon zones during winter advisories and high-wind weather events.',
+  };
+  stormFeed.resort.escape_note = 'Check US-6 Clear Creek and CO-72 Coal Creek alternates before committing into upper canyon climbs during heavy winter storms.';
+  stormFeed.resort.ops_context = {
+    ...(eldoraFeed.resort.ops_context || {}),
+    vms_parking_alert: 'FULL: ELDORA BASE LOTS FULL - TURN AROUND AT SHELF ROAD INTERSECTION',
+  };
+  stormFeed.active_alerts = Array.from({ length: 6 }, (_, i) => ({
+    event: `Winter Storm Warning #${i + 1}`,
+    severity: 'Severe',
+    headline: `Heavy snow and 70 mph ridge winds expected across Front Range mountain corridors and passes through Tuesday morning (#${i + 1})`,
+    onset: `${targetDate}T04:00:00-07:00`,
+    ends: `${targetDate}T22:00:00-07:00`,
+  }));
+  stormFeed.live_corridor = {
+    wb: {
+      status: 'CONGESTED',
+      mean_mph: 18,
+      coverage_pct: 85,
+      has_closure: false,
+      freshness_s: 60,
+      traction_law_summary: 'Passenger Vehicle Traction Law Active MP 210-259',
+      chain_law_summary: 'Commercial Chain Law Active MP 210-259',
+      road_condition: 'snow_packed',
+      worst_stretches: Array.from({ length: 4 }, (_, i) => ({ label: `Stretch ${i} Heavy Congestion Segment`, mp_range: `MP ${210 + i * 5}-${214 + i * 5}`, mean_mph: 14 + i, status: 'CONGESTED' })),
+      blocked_stretches: Array.from({ length: 4 }, (_, i) => ({ label: `Blocked Zone ${i} Snowslide`, mp_range: `MP ${220 + i * 2}-${221 + i * 2}`, mean_mph: 0, status: 'CLOSED' })),
+      incidents: Array.from({ length: 4 }, (_, i) => ({ type: `Multi-vehicle spinout blocking right lane (#${i})`, severity: 'MAJOR', mp: 215 + i, is_closure: false })),
+    },
+  };
+  const targetDayObj = stormFeed.route_days.find((d) => d.date === targetDate) || stormFeed.route_days[0];
+  for (const gw of Object.values(targetDayObj.wb || {})) {
+    for (const h of (gw.hours || [])) {
+      h.r = 'Heavy snowpacked climb with severe blowing snow and slow commercial vehicles along canyon grades';
+      h.attr = { t: 22, w: 18, l: 12 };
+      h.sn = 6.5;
+      h.tc = -9;
+      h.past = true;
+      h.act_s = (h.m_s || 3600) + 1800;
+      h.act_st = 'settled';
+      h.act_scope = 'trunk';
+      h.act_mph = 21;
+      h.act_r = 'Active blizzard slowdown and spinouts';
+    }
+  }
+  const stormFetch = async (u) => {
+    const rel = new URL(String(u)).pathname.replace(/^\/+/, '');
+    if (rel === 'api/v1/resorts/eldora.json') {
+      return new Response(JSON.stringify(stormFeed), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    return new Response(fs.readFileSync(path.join(ROOT, rel), 'utf8'), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  const stormDepSc = assertToolResultContract(
+    'get_ski_departure',
+    await handleMcpRequest(
+      { jsonrpc: '2.0', id: 163, method: 'tools/call', params: { name: 'get_ski_departure', arguments: { resort: 'eldora', origin: 'Boulder', date: targetDate, arrive_by: '09:00' } } },
+      { fetchImpl: stormFetch },
+    ),
+  );
+  assert.ok(Buffer.byteLength(JSON.stringify(stormDepSc), 'utf8') <= 8192, `worst-case storm get_ski_departure bytes=${Buffer.byteLength(JSON.stringify(stormDepSc), 'utf8')} exceeds 8192`);
 
   // Verify compare_resorts sorts/validates unsorted + malformed advisories via resolveOpsCueForDate
   const caFeedWithAdvs = structuredClone(caFeed);
@@ -2454,15 +2561,51 @@ test('MCP read-only profile (/mcp/readonly & ?mode=readonly), canonical top-leve
     { baseUrl: 'https://ca.drive.ski', defaultRegion: 'ca', fetchImpl: caAdvFetch },
   );
   const caAdvCmpSc = assertToolResultContract('compare_resorts', caAdvCmpReply);
+  assert.equal(caAdvCmpSc.resorts[0].verdict, 'DONT_GO');
+  assert.equal(caAdvCmpSc.resorts[0].golden_window_clock, null);
   assert.deepEqual(caAdvCmpSc.resorts[0].advisories, [
     { category: 'no_operations', severity: 'closed' },
     { category: 'power_outage', severity: 'disrupted' },
   ]);
   assert.ok(Buffer.byteLength(JSON.stringify(caAdvCmpSc), 'utf8') <= 7168, `compare_resorts CA advisories bytes=${Buffer.byteLength(JSON.stringify(caAdvCmpSc), 'utf8')} exceeds 7168`);
 
-  // Pathological storm-wide budget test: all 10 resorts carrying 4 advisories + events + wind holds stay <= 7168 B
+  // compare_resorts demotes closed resort below open resorts and tags disrupted open resorts in summary
+  const caRankFeed = structuredClone(caFeed);
+  caRankFeed.days[0].resorts[caResorts[0]].to_mountain.i80 = { compass: 'eb', h: [[6, 3600, 3400, 3900, 0, 0, 90, 0]] }; // fastest drive but closed
+  caRankFeed.resorts[caResorts[0]].ops_summary = {
+    operational_advisories: [{ category: 'no_operations', severity: 'closed', scopes: ['all_operations'], start_date: '2026-12-20', end_date: '2026-12-20' }],
+  };
+  caRankFeed.days[0].resorts[caResorts[1]].to_mountain.i80 = { compass: 'eb', h: [[6, 4800, 4500, 5200, 5, 0, 88, 0]] }; // fastest open, disrupted
+  caRankFeed.resorts[caResorts[1]].ops_summary = {
+    operational_advisories: [
+      { category: 'limited_operations', severity: 'disrupted', scopes: ['lifts'], start_date: '2026-12-20', end_date: '2026-12-20' },
+      { category: 'power_outage', severity: 'disrupted', scopes: ['all_operations'], start_date: '2026-12-20', end_date: '2026-12-20' },
+    ],
+  };
+  const caRankReply = await handleMcpRequest(
+    { jsonrpc: '2.0', id: 171, method: 'tools/call', params: { name: 'compare_resorts', arguments: { origin: 'Sacramento', region: 'ca' } } },
+    {
+      baseUrl: 'https://ca.drive.ski',
+      defaultRegion: 'ca',
+      fetchImpl: async (u) => {
+        const s = String(u);
+        const payload = s.includes('compare.json') ? caRankFeed : s.includes('feeders.json') ? caFeeders : caIdx;
+        return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) };
+      },
+    },
+  );
+  const caRankSc = assertToolResultContract('compare_resorts', caRankReply);
+  assert.equal(caRankSc.resorts[0].slug, caResorts[1], 'Fastest open resort must rank #1 ahead of closed resort');
+  const closedRow = caRankSc.resorts[caRankSc.resorts.length - 1];
+  assert.equal(closedRow.slug, caResorts[0], 'Closed resort must be demoted to bottom');
+  assert.equal(closedRow.optimal_depart_hour, closedRow.best_hour, 'Closed resort optimal_depart_hour must match best_hour (not wiped golden window)');
+  assert.match(caRankSc.summary, /Limited ops · power outage/, 'compare_resorts summary must flag top-3 disruption');
+
+  // Pathological storm-wide budget test: all 10 resorts with 185-char caveats + 4 advisories + events + wind holds stay <= 7168 B and shed caveats before advisories
   const caStormFeed = structuredClone(caFeed);
+  const longCaveat = 'Telemetry coverage along canyon approaches is partial during winter weather events; mountain segments rely on historical probe blends and NWS forecasts with elevated uncertainty bounds.';
   for (const slug of caResorts) {
+    caStormFeed.resorts[slug].caveat = longCaveat;
     caStormFeed.resorts[slug].ops_summary = structuredClone(caFeedWithAdvs.resorts[caResorts[0]].ops_summary);
   }
   const caStormFetch = async (u) => {
@@ -2477,4 +2620,34 @@ test('MCP read-only profile (/mcp/readonly & ?mode=readonly), canonical top-leve
   const caStormSc = assertToolResultContract('compare_resorts', caStormReply);
   assert.equal(caStormSc.resorts[0].advisories[0].category, 'no_operations');
   assert.ok(Buffer.byteLength(JSON.stringify(caStormSc), 'utf8') <= 7168, `compare_resorts CA storm bytes=${Buffer.byteLength(JSON.stringify(caStormSc), 'utf8')} exceeds 7168`);
+
+  // All-open 10-resort disrupted storm (full golden windows + top-3 tags + 185-char caveats) stays <= 7168 B
+  const caOpenStormFeed = structuredClone(caFeed);
+  for (const slug of caResorts) {
+    caOpenStormFeed.resorts[slug].caveat = longCaveat;
+    caOpenStormFeed.resorts[slug].ops_summary = {
+      daily_events: [{ title: 'Storm Demo Event', start_date: '2026-12-20', end_date: '2026-12-20' }],
+      operational_advisories: [
+        { category: 'limited_operations', severity: 'disrupted', scopes: ['lifts'], start_date: '2026-12-20', end_date: '2026-12-20' },
+        { category: 'power_outage', severity: 'disrupted', scopes: ['all_operations'], start_date: '2026-12-20', end_date: '2026-12-20' },
+      ],
+      wind_hold_risk: 'HIGH',
+    };
+  }
+  const caOpenStormReply = await handleMcpRequest(
+    { jsonrpc: '2.0', id: 19, method: 'tools/call', params: { name: 'compare_resorts', arguments: { origin: 'Sacramento', region: 'ca' } } },
+    {
+      baseUrl: 'https://ca.drive.ski',
+      defaultRegion: 'ca',
+      fetchImpl: async (u) => {
+        const s = String(u);
+        const payload = s.includes('compare.json') ? caOpenStormFeed : s.includes('feeders.json') ? caFeeders : caIdx;
+        return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) };
+      },
+    },
+  );
+  const caOpenStormSc = assertToolResultContract('compare_resorts', caOpenStormReply);
+  assert.equal(caOpenStormSc.resorts[0].verdict, 'LEAVE_NOW');
+  assert.equal(caOpenStormSc.resorts[0].advisories?.[0]?.category, 'limited_operations');
+  assert.ok(Buffer.byteLength(JSON.stringify(caOpenStormSc), 'utf8') <= 7168, `compare_resorts CA open-storm bytes=${Buffer.byteLength(JSON.stringify(caOpenStormSc), 'utf8')} exceeds 7168`);
 });

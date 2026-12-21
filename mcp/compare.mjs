@@ -6,8 +6,10 @@
  * door-to-door multi-gateway rankings using `/api/v1/feeders.json`.
  */
 
+import { isFullResortClosure } from '../js/core/parking_ops.js';
 import {
   getRegionResortSlugs,
+  isToMountain,
   resolveLiveCompass,
 } from '../js/core/region.js';
 import {
@@ -150,7 +152,10 @@ export function solveCompareResortOnDay(
   });
   const isTodayCmp = (dayObj.horizon_days ?? 0) === 0;
   const isWkndCmp = String(dayObj.day_kind || '').trim().toLowerCase() === 'weekend' || Boolean(dayObj.is_holiday);
-  const goldenWindows = solved.pastWindow
+  const opsInfo = opsCtx ? resolveOpsCueForDate(opsCtx, dayObj.date, { isToday: isTodayCmp }) : null;
+  const opsClosed = Boolean(opsInfo && opsInfo.advisories.some(isFullResortClosure));
+  const resortClosed = Boolean(isToMountain(dir) && opsClosed);
+  const goldenWindows = solved.pastWindow || opsClosed
     ? []
     : computeGoldenWindows(hourly, {
         dir,
@@ -171,6 +176,8 @@ export function solveCompareResortOnDay(
     dir,
     hourly,
     pastWindow: Boolean(solved.pastWindow),
+    resortClosed,
+    resortOpsClosed: opsClosed,
     minDepartHr,
     goldenWindows,
     date: {
@@ -202,7 +209,9 @@ export function solveCompareResortOnDay(
   });
   const optPt = Number.isFinite(optHour) ? resolvePointAtHour(hourly, optHour) : null;
   const bestPt = solved.bestHour !== null ? hourly.find((h) => h.hour === solved.bestHour) || null : null;
-  const arriveByRec = arriveByHour !== null ? solveArriveBy(hourly, { arriveByHour, confidenceLevel }) : null;
+  const arriveByRec = arriveByHour !== null
+    ? solveArriveBy(hourly, { arriveByHour, confidenceLevel, resortClosed, resortName: meta.name || slug })
+    : null;
   return {
     slug,
     meta,
@@ -215,6 +224,9 @@ export function solveCompareResortOnDay(
     goldenWindows,
     goldenWindowStatus,
     arriveByRec,
+    opsInfo,
+    opsClosed,
+    resortClosed,
     pastWindow: Boolean(solved.pastWindow),
   };
 }
@@ -222,32 +234,76 @@ export function solveCompareResortOnDay(
 const UTF8_ENC = new TextEncoder();
 const COMPARE_MAX_BYTES = 7168;
 
+function byteLen(val) {
+  return UTF8_ENC.encode(JSON.stringify(val)).length;
+}
+
+function compactShortUrl(urlStr) {
+  const m = /^([^?]+)\?to=([^&]+)&dir=([^&]+)&at=([^&]+)(?:&date=([^&]+))?(?:&.*)?$/.exec(String(urlStr || ''));
+  return m ? `${m[1]}?${m[2]}/${m[3]}/${m[4]}${m[5] ? `/${m[5]}` : ''}` : String(urlStr || '').replace('&utm_source=mcp', '');
+}
+
 function fitComparePayloadBudget(payload, maxBytes = COMPARE_MAX_BYTES) {
-  const sizeOf = () => UTF8_ENC.encode(JSON.stringify(payload)).length;
-  if (sizeOf() <= maxBytes) return payload;
+  let bytes = byteLen(payload);
+  if (bytes <= maxBytes) return payload;
   const rows = Array.isArray(payload.resorts) ? payload.resorts : [];
-  for (let i = rows.length - 1; i >= 0 && sizeOf() > maxBytes; i--) {
-    if (rows[i].events) delete rows[i].events;
-  }
-  for (let i = rows.length - 1; i >= 1 && sizeOf() > maxBytes; i--) {
-    if (Array.isArray(rows[i].advisories) && rows[i].advisories.length > 1) {
-      rows[i].advisories = rows[i].advisories.slice(0, 1);
-    }
-  }
-  for (let i = rows.length - 1; i >= 0 && sizeOf() > maxBytes; i--) {
+  const dropKey = (row, key) => {
+    if (!(key in row)) return;
+    bytes -= UTF8_ENC.encode(`,"${key}":`).length + byteLen(row[key]);
+    delete row[key];
+  };
+  const setVal = (row, key, next) => {
+    const prev = byteLen(row[key]);
+    row[key] = next;
+    bytes += byteLen(next) - prev;
+  };
+  for (let i = rows.length - 1; i >= 0 && bytes > maxBytes; i--) {
     if (typeof rows[i].caveat === 'string' && rows[i].caveat.length > 72) {
-      rows[i].caveat = `${rows[i].caveat.slice(0, 71).trimEnd()}…`;
+      setVal(rows[i], 'caveat', `${rows[i].caveat.slice(0, 71).trimEnd()}…`);
     }
   }
-  for (let i = rows.length - 1; i >= 1 && sizeOf() > maxBytes; i--) {
-    if (rows[i].advisories) delete rows[i].advisories;
+  for (let i = rows.length - 1; i >= 0 && bytes > maxBytes; i--) {
+    dropKey(rows[i], 'events');
   }
-  for (let i = rows.length - 1; i >= 0 && sizeOf() > maxBytes; i--) {
-    if (rows[i].wind_hold_risk) delete rows[i].wind_hold_risk;
+  for (let i = rows.length - 1; i >= 0 && bytes > maxBytes; i--) {
+    if (Array.isArray(rows[i].advisories)) {
+      const kept = rows[i].advisories.filter((a) => a && a.severity !== 'info');
+      if (kept.length === 0) dropKey(rows[i], 'advisories');
+      else if (kept.length < rows[i].advisories.length) setVal(rows[i], 'advisories', kept);
+    }
   }
-  if (rows[0] && Array.isArray(rows[0].advisories) && rows[0].advisories.length > 1 && sizeOf() > maxBytes) {
-    rows[0].advisories = rows[0].advisories.slice(0, 1);
+  for (let i = rows.length - 1; i >= 0 && bytes > maxBytes; i--) {
+    if (typeof rows[i].caveat === 'string' && rows[i].caveat.length > 0) setVal(rows[i], 'caveat', '');
   }
+  for (let i = rows.length - 1; i >= 0 && bytes > maxBytes; i--) {
+    if (Array.isArray(rows[i].advisories) && rows[i].advisories.length > 1) {
+      setVal(rows[i], 'advisories', rows[i].advisories.slice(0, 1));
+    }
+  }
+  for (let i = rows.length - 1; i >= 0 && bytes > maxBytes; i--) {
+    dropKey(rows[i], 'wind_hold_risk');
+  }
+  for (let i = rows.length - 1; i >= 3 && bytes > maxBytes; i--) {
+    if (rows[i].golden_window_clock) setVal(rows[i], 'golden_window_clock', null);
+  }
+  for (let i = rows.length - 1; i >= 1 && bytes > maxBytes; i--) {
+    if (typeof rows[i].short_url === 'string') {
+      const nextUrl = compactShortUrl(rows[i].short_url);
+      if (nextUrl.length < rows[i].short_url.length) setVal(rows[i], 'short_url', nextUrl);
+    }
+  }
+  for (let i = rows.length - 1; i >= 1 && bytes > maxBytes; i--) {
+    dropKey(rows[i], 'advisories');
+  }
+  for (let i = Math.min(2, rows.length - 1); i >= 0 && bytes > maxBytes; i--) {
+    if (rows[i].golden_window_clock) setVal(rows[i], 'golden_window_clock', null);
+  }
+  for (let i = rows.length - 1; i >= 3 && bytes > maxBytes; i--) {
+    if (typeof rows[i].recommended_route === 'string' && rows[i].recommended_route.length > 0) {
+      setVal(rows[i], 'recommended_route', '');
+    }
+  }
+  if (rows[0] && bytes > maxBytes) dropKey(rows[0], 'advisories');
   return payload;
 }
 
@@ -375,9 +431,9 @@ export async function executeCompareResorts(
           { ...baseSolveOpts, activeAlerts: resolveCompareAlerts(slug) },
         );
     const {
-      solved, hourly, bestPt, optHour, optPt, liftTiming, goldenWindows, goldenWindowStatus, arriveByRec,
+      solved, hourly, bestPt, optHour, optPt, liftTiming, goldenWindows, goldenWindowStatus, arriveByRec, opsInfo, resortClosed,
     } = res;
-    const useArriveBy = Boolean(arriveByRec?.feasible);
+    const useArriveBy = Boolean(!resortClosed && arriveByRec?.feasible);
     let refPt = optPt || bestPt;
     if (useArriveBy && Number.isFinite(arriveByRec.leave_by_hour) && hourly.length > 0) {
       refPt = resolvePointAtHour(hourly, arriveByRec.leave_by_hour) || refPt;
@@ -415,15 +471,20 @@ export async function executeCompareResorts(
               meta.trip_directions || null,
             ) ?? null
           : null;
-    const isOpen = Boolean(solved && !solved.pastWindow && !bestPt?.closed);
-    const tier = arriveByHour !== null ? (useArriveBy ? 0 : isOpen ? 1 : 2) : isOpen ? 0 : bestPt?.closed ? 1 : 2;
+    const dayEvents = opsInfo ? opsInfo.events.map((e) => String(e.title)).slice(0, 2) : [];
+    const dayAdvs = opsInfo ? opsInfo.advisories.slice(0, 2).map((a) => ({ category: a.category, severity: a.severity })) : [];
+    const effVerdict = resortClosed && !solved?.pastWindow ? 'DONT_GO' : (solved?.verdict || 'WINDOW_PASSED');
+    const isOpen = Boolean(solved && !solved.pastWindow && !bestPt?.closed && !resortClosed);
+    const tier = arriveByHour !== null
+      ? (useArriveBy && !resortClosed ? 0 : isOpen ? 1 : 2)
+      : isOpen ? 0 : (bestPt?.closed || resortClosed) ? 1 : 2;
 
     return {
       _tier: tier,
       slug,
       name: String(meta.name || slug),
       passes: Array.isArray(meta.passes) ? meta.passes : [],
-      verdict: solved?.verdict || 'WINDOW_PASSED',
+      verdict: effVerdict,
       lift_open: liftTiming?.liftOpen || String(meta.lift_open || ''),
       lift_close: String(meta.lift_close || ''),
       best_hour: Number.isFinite(solved?.bestHour) ? Math.round(solved.bestHour) : null,
@@ -441,24 +502,15 @@ export async function executeCompareResorts(
       data_quality: String(meta.data_quality || 'high'),
       caveat: String(meta.caveat || ''),
       confidence_pct: Math.round(solved?.confidencePct ?? 50),
-      golden_window_status: goldenWindowStatus || 'none',
+      golden_window_status: resortClosed ? 'none' : (goldenWindowStatus || 'none'),
       golden_window_clock:
-        Array.isArray(goldenWindows) && goldenWindows.length > 0
+        !resortClosed && Array.isArray(goldenWindows) && goldenWindows.length > 0
           ? goldenWindows.map((w) => w.windowLabel || formatWindowRangeLabel(w.startHr, w.endHr, { closing: w.status === 'closing' })).join(' / ')
           : null,
-      arrive_by_leave_clock: arriveByRec?.feasible ? arriveByRec.leave_by_clock : null,
-      ...(() => {
-        const opsMeta = meta.ops_summary || meta.ops_context || null;
-        if (!opsMeta) return {};
-        const opsInfo = resolveOpsCueForDate(opsMeta, dayObj.date, { isToday: dayObj.horizon_days === 0 });
-        const dayEvents = opsInfo.events.map((e) => String(e.title)).slice(0, 2);
-        const dayAdvs = opsInfo.advisories.slice(0, 2).map((a) => ({ category: a.category, severity: a.severity }));
-        return {
-          ...(dayEvents.length > 0 ? { events: dayEvents } : {}),
-          ...(dayAdvs.length > 0 ? { advisories: dayAdvs } : {}),
-          ...(opsInfo.windRisk !== 'NONE' ? { wind_hold_risk: opsInfo.windRisk } : {}),
-        };
-      })(),
+      arrive_by_leave_clock: !resortClosed && arriveByRec?.feasible ? arriveByRec.leave_by_clock : null,
+      ...(dayEvents.length > 0 ? { events: dayEvents } : {}),
+      ...(dayAdvs.length > 0 ? { advisories: dayAdvs } : {}),
+      ...(opsInfo && opsInfo.windRisk !== 'NONE' ? { wind_hold_risk: opsInfo.windRisk } : {}),
       short_url: buildShortUrl(slug, dirResolved.dir, originZone.geohash, dayObj.date, (dayObj.horizon_days ?? 0) >= 2, canonicalBase),
     };
   });

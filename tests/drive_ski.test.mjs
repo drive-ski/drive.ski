@@ -4019,3 +4019,124 @@ test('operational_advisories date-scope cleanly for tomorrow, enforce 10-step cu
   const emptyInfo = resolveOpsCueForDate(null, '2026-12-21', { isToday: false });
   assert.deepEqual(emptyInfo.advisories, []);
 });
+
+test('Goldfish optimizations: full resort closure DONT_GO (to_mountain only), dedup, single-cause copy, tomorrow wind_hold.by_date, and Why hoisting', async () => {
+  const { buildTripViewModel, resolveHourAlert } = await import('../js/view_model.js');
+  const { buildShareMessage } = await import('../js/core/live_refresh.js');
+  const { formatAdvisoryRowDetail, isFullResortClosure, resolveOpsCueForDate } = await import('../js/core/parking_ops.js');
+  const { renderWhySheetContent } = await import('../js/why_sheet.js');
+
+  // 1. Deduplication by category, single-date end_date default, single-cause wording, and tomorrow wind_hold.by_date
+  const dedupOps = {
+    daily_events: [{ title: 'Demo Fest', start_date: '2026-12-20' }],
+    operational_advisories: [
+      { category: 'limited_operations', severity: 'disrupted', scopes: ['lifts'], start_date: '2026-12-21' },
+      { category: 'limited_operations', severity: 'advisory', scopes: ['lifts'], start_date: '2026-12-21' },
+      { category: 'power_outage', severity: 'disrupted', scopes: ['all_operations'], start_date: '2026-12-21' },
+      { category: 'major_event', severity: 'info', scopes: ['base_services'], start_date: '2026-12-20', end_date: '2026-12-20' },
+    ],
+    wind_hold: {
+      expected_risk: 'NONE',
+      max_gust_ms: 8.0,
+      by_date: { '2026-12-21': { expected_risk: 'HIGH', max_gust_ms: 28.0 } },
+    },
+  };
+  const dec21 = resolveOpsCueForDate(dedupOps, '2026-12-21', { isToday: false });
+  assert.deepEqual(dec21.advisories.map((a) => a.category), ['limited_operations', 'power_outage']);
+  assert.equal(dec21.cue?.text, 'Limited ops · power outage');
+  assert.equal(dec21.windRisk, 'HIGH');
+  assert.ok(dec21.maxGustMph >= 60);
+  // Future wind_hold.by_date entry with null max_gust_ms must NEVER inherit today's gust speed
+  const nullFutureWind = resolveOpsCueForDate(
+    { wind_hold: { expected_risk: 'HIGH', max_gust_ms: 28.0, by_date: { '2026-12-22': { expected_risk: 'NONE', max_gust_ms: null } } } },
+    '2026-12-22',
+    { isToday: false },
+  );
+  assert.equal(nullFutureWind.windRisk, 'NONE');
+  assert.equal(nullFutureWind.maxGustMph, null);
+  // Single-date event without end_date does not leak to next day
+  const dec20 = resolveOpsCueForDate(dedupOps, '2026-12-20', { isToday: true });
+  assert.equal(dec20.events.length, 1);
+  assert.equal(dec21.events.length, 0);
+  assert.equal(formatAdvisoryRowDetail(dec20.advisories, { hasEvents: true }), null);
+
+  // 2. Full resort closure triggers DONT_GO on to_mountain ONLY (keeps from_mountain open for driving home)
+  const eldoraFeed = JSON.parse(fs.readFileSync(path.join(ROOT, 'api/v1/resorts/eldora.json'), 'utf8'));
+  const targetDate = eldoraFeed.route_days?.[1]?.date || '2026-12-21';
+  eldoraFeed.resort.ops_context = {
+    ...(eldoraFeed.resort.ops_context || {}),
+    operational_advisories: [
+      { category: 'no_operations', severity: 'closed', scopes: ['all_operations'], start_date: targetDate, end_date: targetDate },
+    ],
+  };
+  const feeders = JSON.parse(fs.readFileSync(path.join(ROOT, 'api/v1/feeders.json'), 'utf8'));
+  const vmUp = buildTripViewModel({ resortFeed: eldoraFeed, feeders, dir: 'wb', dateIso: targetDate });
+  assert.equal(vmUp.resortClosed, true);
+  assert.equal(vmUp.verdict, 'DONT_GO');
+  assert.deepEqual(vmUp.goldenWindows, []);
+  assert.equal(vmUp.goldenWindowStatus, 'none');
+  assert.equal(vmUp.alertTone, 'danger');
+  assert.match(vmUp.alertHeadline, /Eldora Closed · No Operations/);
+  assert.equal(isFullResortClosure(eldoraFeed.resort.ops_context.operational_advisories[0]), true);
+  assert.match(resolveHourAlert(vmUp, vmUp.hourly[0]).headline, /Eldora Closed · No Operations/);
+  assert.match(buildShareMessage(vmUp, vmUp.hourly[0]), /resort closed \(no operations\)/);
+  const { buildHeroJourney, buildGoldenWindowSummary } = await import('../js/view_model.js');
+  assert.equal(buildHeroJourney(vmUp, vmUp.hourly[0]), null, 'Scrubbing a closed-resort curve must suppress Lot->Lift hero journey');
+  assert.match(buildGoldenWindowSummary(vmUp, vmUp.hourly[0]), /is closed \(no alpine operations\)/);
+
+  // Today with finite minDepartHr must also return goldenWindowStatus === 'none' (never 'passed')
+  const todayDate = eldoraFeed.route_days?.[0]?.date || '2026-12-20';
+  const eldoraTodayClosed = structuredClone(eldoraFeed);
+  eldoraTodayClosed.local_time = `${todayDate} 06:00 MST`;
+  eldoraTodayClosed.resort.ops_context.operational_advisories = [
+    { category: 'no_operations', severity: 'closed', scopes: ['all_operations'], start_date: todayDate, end_date: todayDate },
+  ];
+  const vmTodayClosed = buildTripViewModel({ resortFeed: eldoraTodayClosed, feeders, dir: 'wb', dateIso: todayDate });
+  assert.equal(vmTodayClosed.resortClosed, true);
+  assert.equal(vmTodayClosed.goldenWindowStatus, 'none');
+
+  // Why sheet on a closed resort omits the Best-time Jump CTA
+  const closedBody = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] };
+  renderWhySheetContent({
+    titleEl: { textContent: '' }, subEl: { textContent: '' }, bodyEl: closedBody,
+    vm: vmUp, activePt: vmUp.hourly[0], onJumpHour: () => {},
+  });
+  assert.equal(closedBody.innerHTML.includes('data-jump-hour'), false);
+
+  const vmHome = buildTripViewModel({ resortFeed: eldoraFeed, feeders, dir: 'eb', dateIso: targetDate });
+  assert.equal(vmHome.resortClosed, false);
+  assert.equal(vmHome.resortOpsClosed, true);
+  assert.notEqual(vmHome.verdict, 'DONT_GO');
+  assert.deepEqual(vmHome.goldenWindows, []);
+  assert.equal(vmHome.goldenWindowStatus, 'none');
+  assert.equal(buildHeroJourney(vmHome, vmHome.hourly[0]), null, 'Closed resort return trip must not render Last-chair journey');
+  assert.match(buildGoldenWindowSummary(vmHome, vmHome.hourly[0]), /is closed \(no alpine operations\)/);
+  const homeWhyBody = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] };
+  renderWhySheetContent({
+    titleEl: { textContent: '' }, subEl: { textContent: '' }, bodyEl: homeWhyBody,
+    vm: vmHome, activePt: vmHome.hourly[0], onJumpHour: () => {},
+  });
+  assert.equal(homeWhyBody.innerHTML.includes('Last chair'), false, 'Closed resort return Why sheet must not show Last chair box');
+
+  // 3. Why sheet hoists disrupted Mountain & Parking above Drive Breakdown & Routes
+  const titleEl = { textContent: '' };
+  const subEl = { textContent: '' };
+  const bodyEl = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] };
+  const activePt = {
+    hour: 8, durationS: 3600, delayMin: 15, route: 'CO-119', status: 'OPEN', past: false,
+    snowMmH: 0, tempC: 0, attr: { t: 15, w: 0, l: 0 },
+    candidates: [{ route: 'CO-119', totalS: 3600, durationHuman: '1h', deltaMin: 0, closed: false }],
+  };
+  renderWhySheetContent({
+    titleEl, subEl, bodyEl,
+    vm: {
+      resort: { slug: 'eldora', name: 'Eldora', short: 'Eldora', liftOpen: '09:00', liftClose: '16:00', opsContext: dedupOps, parkToLiftMin: 20, dataQuality: 'medium' },
+      date: { key: 'tomorrow', date: '2026-12-21', label: 'Mon Dec 21', shortLabel: 'Mon', dayKind: 'weekday', isHoliday: false },
+      dir: 'wb', origin: { label: 'Boulder', displayLabel: 'Boulder' }, hourly: [activePt], freeFlowS: 2700,
+    },
+    activePt, onJumpHour: () => {},
+  });
+  const opsIdx = bodyEl.innerHTML.indexOf('Mountain &amp; Parking');
+  const bdIdx = bodyEl.innerHTML.indexOf('Drive Breakdown');
+  assert.ok(opsIdx > 0 && bdIdx > 0 && opsIdx < bdIdx, 'Disrupted Mountain & Parking must hoist above Drive Breakdown');
+});

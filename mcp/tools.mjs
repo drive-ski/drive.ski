@@ -7,7 +7,6 @@
  * receive identical adaptive multi-gateway answers.
  */
 
-import { buildMcpResortOpsPayload } from '../js/core/parking_ops.js';
 import {
   getRegionResortSlugs,
   inferCatchmentId,
@@ -66,7 +65,9 @@ import { DEFAULT_UPSTREAM_TIMEOUT_MS, fetchJson } from './http.mjs';
 import {
   buildDepartureSummaryMcp,
   buildDriveBreakdownMcp,
+  buildMcpResortOpsPayload,
   buildPastMissExplanationMcp,
+  fitDeparturePayloadBudget,
 } from './summary.mjs';
 import manifest from './manifest.json' with { type: 'json' };
 
@@ -380,7 +381,14 @@ async function executeSkiDeparture(safeArgs, { baseUrl, publicBaseUrl, regionCfg
   const bestPt = vm.bestHour !== null ? hourlyList.find((h) => h.hour === vm.bestHour) || null : null;
   const freshness = resolveFeedFreshness({ generatedAtUtc: vm.generatedAtUtc, localTime: vm.localTime, nowMs });
   const arriveByRecommendation =
-    arriveByHour !== null ? solveArriveBy(hourlyList, { arriveByHour, confidenceLevel }) : null;
+    arriveByHour !== null
+      ? solveArriveBy(hourlyList, {
+          arriveByHour,
+          confidenceLevel,
+          resortClosed: Boolean(vm.resortClosed),
+          resortName: vm.resort.name || vm.resort.short,
+        })
+      : null;
 
   const formatCandidates = (pt) =>
     (pt?.candidates || []).map((c) => ({
@@ -414,7 +422,7 @@ async function executeSkiDeparture(safeArgs, { baseUrl, publicBaseUrl, regionCfg
     ? activeLot.effectiveAccessMin
     : (Number.isFinite(vm.resort.parkToLiftMin) ? Math.round(vm.resort.parkToLiftMin) : null);
   const estAtLiftLocal =
-    estArrHr !== null && isToMountain(dirResolved.dir) && effAccessMin !== null
+    !vm.resortClosed && estArrHr !== null && isToMountain(dirResolved.dir) && effAccessMin !== null
       ? formatDecimalClock(estArrHr + effAccessMin / 60)
       : null;
 
@@ -431,6 +439,10 @@ async function executeSkiDeparture(safeArgs, { baseUrl, publicBaseUrl, regionCfg
     vm.date?.key === 'outlook',
     publicBaseUrl,
   );
+  const opsInfo = resolveOpsCueForDate(vm.resort.opsContext, vm.date?.date || null, {
+    isToday: vm.date?.key === 'today',
+    activeLot,
+  });
   const summary = buildDepartureSummaryMcp({
     vm,
     optHour,
@@ -440,15 +452,12 @@ async function executeSkiDeparture(safeArgs, { baseUrl, publicBaseUrl, regionCfg
     estAtLift: estAtLiftLocal,
     detour: detourNotice,
     candidatesAtOpt,
+    opsInfo,
     shortUrl,
   });
 
   const goldenWindowStatus = vm.goldenWindowStatus || resolveGoldenWindowStatus(vm);
   const goldenWindowSummary = buildGoldenWindowSummary(vm, optPt);
-  const opsInfo = resolveOpsCueForDate(vm.resort.opsContext, vm.date?.date || null, {
-    isToday: vm.date?.key === 'today',
-    activeLot,
-  });
   const parkingContext = {
     demand_tier: vm.resort.demandTier || 'quiet_weekday',
     access_min: effAccessMin,
@@ -463,7 +472,7 @@ async function executeSkiDeparture(safeArgs, { baseUrl, publicBaseUrl, regionCfg
   };
   const resortOps = buildMcpResortOpsPayload(vm.resort.opsContext, opsInfo, clipText);
 
-  return {
+  return fitDeparturePayloadBudget({
     summary,
     generated_at_utc: vm.generatedAtUtc || null,
     local_time: vm.localTime || null,
@@ -593,7 +602,7 @@ async function executeSkiDeparture(safeArgs, { baseUrl, publicBaseUrl, regionCfg
     }),
     url: shortUrl,
     short_url: shortUrl,
-  };
+  });
 }
 
 async function executeSubmitFeedback(

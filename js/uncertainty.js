@@ -522,7 +522,7 @@ export function selectSkiDayWindow(
   return { best, pastWindow: false, options };
 }
 
-export function solveArriveBy(hourly, { arriveByHour, confidenceLevel = 'typical' } = {}) {
+export function solveArriveBy(hourly, { arriveByHour, confidenceLevel = 'typical', resortClosed = false, resortName = '' } = {}) {
   const mode = confidenceLevel === 'conservative' ? 'conservative' : 'typical';
   const targetClock = Number.isFinite(arriveByHour) ? formatDecimalClock(arriveByHour) : null;
   const emptyRes = (note) => ({
@@ -539,6 +539,9 @@ export function solveArriveBy(hourly, { arriveByHour, confidenceLevel = 'typical
     buffer_min: null,
     note,
   });
+  if (resortClosed) {
+    return emptyRes(`${resortName || 'Resort'} is closed (no alpine operations).`);
+  }
   if (!Array.isArray(hourly) || hourly.length === 0 || !Number.isFinite(arriveByHour)) {
     return emptyRes('No departure curve available to compute an arrive-by time.');
   }

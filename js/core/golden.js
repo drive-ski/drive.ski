@@ -685,6 +685,7 @@ export function computeGoldenWindows(
 }
 
 export function resolveGoldenWindowStatus(vm) {
+  if (vm?.resortClosed || vm?.resortOpsClosed) return 'none';
   const wins = Array.isArray(vm?.goldenWindows) ? vm.goldenWindows : [];
   if (wins.length > 0) {
     return wins.some((w) => w.status === 'closing') ? 'closing' : 'active';
@@ -722,6 +723,10 @@ export function resolveGoldenWindowStatus(vm) {
 }
 
 export function buildGoldenWindowSummary(vm, optPt = null) {
+  if (vm?.resortClosed || vm?.resortOpsClosed) {
+    const name = vm.resort?.name || vm.resort?.short || 'Resort';
+    return `No golden window: ${name} is closed (no alpine operations).`;
+  }
   const wins = Array.isArray(vm?.goldenWindows) ? vm.goldenWindows : [];
   const status = vm?.goldenWindowStatus || resolveGoldenWindowStatus(vm);
   const goingUp = isToMountain(vm?.dir);

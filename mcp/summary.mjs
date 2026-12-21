@@ -7,6 +7,7 @@
  */
 
 import { getActualScopeMeta } from '../js/core/observed_actuals.js';
+import { formatAdvisoryCue } from '../js/core/parking_ops.js';
 import { isFromMountain, isToMountain } from '../js/core/region.js';
 import {
   formatDecimalClock,
@@ -153,6 +154,29 @@ function formatBreakdownClause(bd) {
   return parts.join('; ');
 }
 
+export function buildMcpResortOpsPayload(opsContext, opsInfo, clipFn) {
+  if (!opsContext) return null;
+  const clip = typeof clipFn === 'function' ? clipFn : (s, n) => String(s || '').slice(0, n);
+  return {
+    events: (opsInfo.events || []).slice(0, 3).map((e) => ({
+      title: clip(e.title, 60),
+      category: e.category ? String(e.category) : null,
+      impact: e.impact ? String(e.impact) : null,
+      note: clip(e.note || '', 80),
+    })),
+    advisories: (opsInfo.advisories || []).slice(0, 3).map((a) => ({
+      category: a.category,
+      severity: a.severity,
+      scopes: Array.isArray(a.scopes) ? a.scopes.slice(0, 4) : [],
+    })),
+    wind_hold_risk: opsInfo.windRisk,
+    max_gust_mph: opsInfo.maxGustMph,
+    snow_check_status: opsInfo.snowCheck?.status || 'UNCONFIRMED',
+    vms_parking_alert: opsInfo.vmsAlert ? clip(opsInfo.vmsAlert, 96) : null,
+    calibration_status: String(opsContext?.calibration?.status || 'INSUFFICIENT_DATA'),
+  };
+}
+
 /**
  * Build a crisp 1-2 sentence executive takeaway for downstream LLM agents.
  */
@@ -165,6 +189,7 @@ export function buildDepartureSummaryMcp({
   estAtLift,
   detour,
   candidatesAtOpt,
+  opsInfo = null,
   shortUrl = null,
 }) {
   const goingUp = isToMountain(vm.dir);
@@ -177,6 +202,9 @@ export function buildDepartureSummaryMcp({
   if (vm.pastWindow || !optPt || !Number.isFinite(optHour)) {
     return `Ski-day departure window has passed for ${fromLbl} to ${toLbl} (${dayLbl}).${linkTail}`;
   }
+  if (vm.resortClosed && !optPt.closed) {
+    return `Do not go: ${vm.resort.name || vm.resort.short} is closed (${dayLbl}, no alpine operations).${linkTail}`;
+  }
   if (optPt.closed || vm.verdict === 'DONT_GO') {
     return `Do not go: ${vm.resort.corridorId} closure blocks ${fromLbl} to ${toLbl} (${dayLbl}).${linkTail}`;
   }
@@ -187,9 +215,9 @@ export function buildDepartureSummaryMcp({
   const routeName = optPt.route || vm.recommendedRoute || vm.resort.corridorId;
   const bdClause = formatBreakdownClause(breakdown);
   const timingTail =
-    goingUp && estAtLift && vm.resort.liftOpen
+    goingUp && !vm.resortOpsClosed && estAtLift && vm.resort.liftOpen
       ? ` to reach the lift around ${estAtLift} (first chair ${vm.resort.liftOpen})`
-      : goingHome && estArrival && vm.resort.liftClose
+      : goingHome && !vm.resortOpsClosed && estArrival && vm.resort.liftClose
         ? ` after ${vm.resort.liftClose} last chair (home around ${estArrival})`
         : estArrival
           ? ` (arriving around ${estArrival})`
@@ -200,6 +228,11 @@ export function buildDepartureSummaryMcp({
   ];
 
   const notes = [];
+  const activeAdvs = Array.isArray(opsInfo?.advisories) ? opsInfo.advisories : [];
+  if (activeAdvs.length > 0 && activeAdvs[0].severity !== 'info') {
+    const advCue = formatAdvisoryCue(activeAdvs);
+    if (advCue?.text) notes.push(`Resort ops: ${advCue.text}`);
+  }
   const gWins = Array.isArray(vm.goldenWindows) ? vm.goldenWindows : [];
   if (gWins.length > 1) {
     notes.push(`Golden windows: ${gWins.map((w) => w.windowLabel).filter(Boolean).join(' or ')}`);
@@ -233,7 +266,99 @@ export function buildCompareSummaryMcp({ originLabel, dayLabel, dir, passFilter,
   }
   const top = open.slice(0, 3).map((r) => {
     const leaveTxt = r.arrive_by_leave_clock || r.optimal_depart_local;
-    return `${r.name} (${leaveTxt ? `leave ${leaveTxt}, ` : ''}${r.optimal_duration_human})`;
+    const sigAdvs = Array.isArray(r.advisories) ? r.advisories.filter((a) => a && a.severity !== 'info') : [];
+    const advTag = sigAdvs.length > 0 ? formatAdvisoryCue(sigAdvs)?.text : null;
+    const opsTail = advTag ? `; ${advTag}` : '';
+    return `${r.name} (${leaveTxt ? `leave ${leaveTxt}, ` : ''}${r.optimal_duration_human}${opsTail})`;
   });
   return `Top ${scope}options ${dirPhrase} (${dayLabel || 'today'}): ${top.join('; ')}.${linkTail}`;
+}
+
+const DEP_UTF8 = new TextEncoder();
+const DEPARTURE_MAX_BYTES = 8192;
+
+function depByteLen(val) {
+  return DEP_UTF8.encode(JSON.stringify(val)).length;
+}
+
+/**
+ * Enforce strict `<= 8192 B` MCP response budget on `get_ski_departure` by
+ * shedding verbose/optional fields in priority order while preserving every
+ * required `manifest.json` `outputSchema` property and active disruption cues.
+ */
+export function fitDeparturePayloadBudget(payload, maxBytes = DEPARTURE_MAX_BYTES) {
+  let bytes = depByteLen(payload);
+  if (bytes <= maxBytes) return payload;
+  const dropProp = (obj, key) => {
+    if (!obj || typeof obj !== 'object' || !(key in obj)) return;
+    bytes -= DEP_UTF8.encode(`,"${key}":`).length + depByteLen(obj[key]);
+    delete obj[key];
+  };
+  const setProp = (obj, key, next) => {
+    if (!obj || typeof obj !== 'object' || !(key in obj)) return;
+    const prev = depByteLen(obj[key]);
+    obj[key] = next;
+    bytes += depByteLen(next) - prev;
+  };
+  const hourly = Array.isArray(payload.hourly) ? payload.hourly : [];
+
+  for (const h of hourly) { if (bytes <= maxBytes) return payload; dropProp(h, 'miss_explanation'); }
+  for (const h of hourly) { if (bytes <= maxBytes) return payload; dropProp(h, 'reason'); }
+  if (bytes > maxBytes && Array.isArray(payload.active_alerts)) {
+    const trimmed = payload.active_alerts.slice(0, 2).map((a) => ({
+      ...a,
+      headline: typeof a.headline === 'string' && a.headline.length > 96 ? `${a.headline.slice(0, 95).trimEnd()}…` : a.headline,
+    }));
+    setProp(payload, 'active_alerts', trimmed);
+  }
+  const lc = payload.live_corridor;
+  if (lc && typeof lc === 'object') {
+    for (const k of ['worst_stretches', 'blocked_stretches', 'incidents']) {
+      if (bytes > maxBytes && Array.isArray(lc[k]) && lc[k].length > 2) setProp(lc, k, lc[k].slice(0, 2));
+    }
+  }
+  if (bytes > maxBytes && Array.isArray(payload.resort_ops?.events)) {
+    setProp(payload.resort_ops, 'events', payload.resort_ops.events.map((e) => ({ ...e, note: '' })));
+  }
+  if (bytes > maxBytes && payload.resort) {
+    for (const k of ['caveat', 'escape_note']) {
+      if (bytes > maxBytes && typeof payload.resort[k] === 'string' && payload.resort[k].length > 72) {
+        setProp(payload.resort, k, `${payload.resort[k].slice(0, 71).trimEnd()}…`);
+      }
+    }
+  }
+  for (const key of ['delay_attribution', 'actual_scope', 'route']) {
+    for (const h of hourly) { if (bytes <= maxBytes) return payload; dropProp(h, key); }
+  }
+  for (const [k, cap] of [['candidates_at_best_hour', 2], ['candidates_at_optimal_depart', 2], ['strategy_options', 2]]) {
+    if (bytes > maxBytes && Array.isArray(payload[k]) && payload[k].length > cap) setProp(payload, k, payload[k].slice(0, cap));
+  }
+  if (lc && typeof lc === 'object') {
+    for (const k of ['worst_stretches', 'blocked_stretches', 'incidents']) {
+      if (bytes > maxBytes && Array.isArray(lc[k]) && lc[k].length > 1) setProp(lc, k, lc[k].slice(0, 1));
+    }
+  }
+  if (bytes > maxBytes && Array.isArray(payload.resort_ops?.events) && payload.resort_ops.events.length > 0) {
+    setProp(payload.resort_ops, 'events', []);
+  }
+  if (bytes > maxBytes && payload.resort) {
+    for (const k of ['caveat', 'escape_note']) {
+      if (bytes > maxBytes && payload.resort[k]) setProp(payload.resort, k, '');
+    }
+  }
+  if (bytes > maxBytes && Array.isArray(payload.candidates_at_best_hour) && payload.candidates_at_best_hour.length > 0) {
+    setProp(payload, 'candidates_at_best_hour', []);
+  }
+  if (lc && typeof lc === 'object') {
+    for (const k of ['worst_stretches', 'blocked_stretches', 'incidents']) {
+      if (bytes > maxBytes && Array.isArray(lc[k]) && lc[k].length > 0) setProp(lc, k, []);
+    }
+  }
+  if (bytes > maxBytes && Array.isArray(payload.active_alerts) && payload.active_alerts.length > 0) {
+    setProp(payload, 'active_alerts', []);
+  }
+  for (const key of ['actual_human', 'actual_delta_min', 'actual_state', 'actual_s', 'snow_mm_h', 'temp_c']) {
+    for (const h of hourly) { if (bytes <= maxBytes) return payload; dropProp(h, key); }
+  }
+  return payload;
 }

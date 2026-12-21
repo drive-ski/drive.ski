@@ -19,6 +19,7 @@ import {
   formatTemp,
   hasPrimaryClosureAtHour,
   isAlertActiveAtHour,
+  parseLiftClockHour,
   resolveDefaultActiveHour,
   resolveDetourNotice,
   resolveLotForArrival,
@@ -129,28 +130,14 @@ function formatShortTransitMode(mode) {
   return m.replace(/_/g, '/');
 }
 
-function buildResortOpsWhySection(vm, activePt) {
+function buildResortOpsWhySection(vm, activePt, activeLot = null) {
   const ops = vm?.resort?.opsContext;
-  if (!ops || typeof ops !== 'object') return '';
+  if (!ops || typeof ops !== 'object') return { html: '', hoist: false };
   const isToday = vm?.date?.key === 'today';
-  const goingUp = isToMountain(vm?.dir);
-  const lotHr = goingUp && activePt && !activePt.past && Number.isFinite(activePt.durationS)
-    ? activePt.hour + activePt.durationS / 3600
-    : null;
-  const activeLot = lotHr !== null
-    ? resolveLotForArrival(ops, lotHr, {
-        demandTier: vm.resort?.demandTier || 'quiet_weekday',
-        fallbackAccessMin: vm.resort?.parkToLiftMin,
-        accessProfile: vm.resort?.accessProfile || null,
-        isWeekend: vm.date?.dayKind === 'weekend' || Boolean(vm.date?.isHoliday),
-        vmsParkingAlert: isToday ? (ops?.vms_parking_alert || null) : null,
-        lotCutoffLocal: vm.resort?.lotCutoffLocal || null,
-      })
-    : null;
   const info = resolveOpsCueForDate(ops, vm?.date?.date || null, { isToday, activeLot });
   const rows = [];
 
-  const advRow = formatAdvisoryRowDetail(info.advisories);
+  const advRow = formatAdvisoryRowDetail(info.advisories, { hasEvents: info.events.length > 0 });
   if (advRow) {
     const cls = advRow.warn ? 'ds-ops-row__v ds-ops-row__v--warn' : 'ds-ops-row__v';
     rows.push(
@@ -201,13 +188,15 @@ function buildResortOpsWhySection(vm, activePt) {
     }
   }
 
-  if (rows.length === 0) return '';
-  return (
-    `<div>` +
-    `<div class="ds-sec-lbl"><span>Mountain &amp; Parking</span></div>` +
-    `<div class="ds-ops-card">${rows.join('')}</div>` +
-    `</div>`
-  );
+  if (rows.length === 0) return { html: '', hoist: false };
+  return {
+    html:
+      `<div>` +
+      `<div class="ds-sec-lbl"><span>Mountain &amp; Parking</span></div>` +
+      `<div class="ds-ops-card">${rows.join('')}</div>` +
+      `</div>`,
+    hoist: Boolean(advRow?.warn || info.vmsAlert),
+  };
 }
 
 function resolveLiveSurfaceCond(vm, activePt) {
@@ -516,7 +505,7 @@ export function extractRoadPills(vm, activePt) {
 }
 
 function pickBetterJumpOption(vm, activePt) {
-  if (!activePt) return null;
+  if (!activePt || vm?.resortClosed) return null;
   const curS = activePt.durationS;
   if (!Number.isFinite(curS)) return null;
 
@@ -581,6 +570,8 @@ export function renderWhySheetContent({ titleEl, subEl, bodyEl, vm, activePt, on
       subEl.textContent = `Detour: ${detour.detourName} · ${detour.closedLabel}`;
     } else if (activePt?.closed) {
       subEl.textContent = `${dayPrefix}Closed on ${vm.resort.corridorId}`;
+    } else if (vm.resortClosed) {
+      subEl.textContent = `${dayPrefix}${vm.resort.short} closed (no operations)`;
     } else if (activePt && activePt.delayMin >= 5) {
       subEl.textContent = `${dayPrefix}${activePt.durationHuman} (${activePt.delayMin}m slower than ${adverseSurface ? 'normal traffic' : 'clear roads'})`;
     } else if (activePt) {
@@ -591,31 +582,33 @@ export function renderWhySheetContent({ titleEl, subEl, bodyEl, vm, activePt, on
   }
 
   const sections = [];
+  const isToday = vm.date?.key === 'today';
+  const isWknd = vm.date?.dayKind === 'weekend' || Boolean(vm.date?.isHoliday);
+  const lotHr = goingUp && activePt && !activePt.past && !activePt.closed && Number.isFinite(activePt.durationS)
+    ? activePt.hour + activePt.durationS / 3600
+    : null;
+  const activeLot = lotHr !== null && vm.resort?.opsContext
+    ? resolveLotForArrival(vm.resort.opsContext, lotHr, {
+        demandTier: vm.resort?.demandTier || 'quiet_weekday',
+        fallbackAccessMin: vm.resort?.parkToLiftMin,
+        accessProfile: vm.resort?.accessProfile || null,
+        isWeekend: isWknd,
+        vmsParkingAlert: isToday ? (vm.resort.opsContext?.vms_parking_alert || null) : null,
+        lotCutoffLocal: vm.resort?.lotCutoffLocal || null,
+      })
+    : null;
+  const opsSection = buildResortOpsWhySection(vm, activePt, activeLot);
 
   const missNote = buildPastMissExplanation(vm, activePt);
   if (missNote) {
     sections.push(`<div class="ds-note-box ds-miss-note">${esc(missNote)}</div>`);
-  } else if (activePt && !activePt.past && !activePt.closed) {
+  } else if (activePt && !activePt.past && !activePt.closed && !vm.resortClosed && !vm.resortOpsClosed) {
     const p2l = Number(vm.resort?.parkToLiftMin) || 0;
     const rawNote = String(vm.resort?.parkToLiftNote || '').trim();
-    const parseClock = (s) => {
-      const parts = String(s || '').split(':').map(Number);
-      return Number.isFinite(parts[0]) ? parts[0] + (Number(parts[1]) || 0) / 60 : null;
-    };
     if (goingUp && vm.resort?.liftOpen && p2l > 0) {
-      const openHr = parseClock(vm.resort.liftOpen);
-      const closeHr = vm.resort?.liftClose ? parseClock(vm.resort.liftClose) : null;
+      const openHr = parseLiftClockHour(vm.resort.liftOpen, null);
+      const closeHr = vm.resort?.liftClose ? parseLiftClockHour(vm.resort.liftClose, null) : null;
       if (openHr !== null) {
-        const lotHr = activePt.hour + activePt.durationS / 3600;
-        const isWknd = vm.date?.dayKind === 'weekend' || Boolean(vm.date?.isHoliday);
-        const activeLot = resolveLotForArrival(vm.resort?.opsContext, lotHr, {
-          demandTier: vm.resort?.demandTier || 'quiet_weekday',
-          fallbackAccessMin: vm.resort?.parkToLiftMin,
-          accessProfile: vm.resort?.accessProfile || null,
-          isWeekend: isWknd,
-          vmsParkingAlert: vm.date?.key === 'today' ? (vm.resort?.opsContext?.vms_parking_alert || null) : null,
-          lotCutoffLocal: vm.resort?.lotCutoffLocal || null,
-        });
         const effP2l = activeLot ? activeLot.effectiveAccessMin : p2l;
         const liftHr = lotHr + effP2l / 60;
         const openFmt = formatHourParts(openHr);
@@ -639,7 +632,7 @@ export function renderWhySheetContent({ titleEl, subEl, bodyEl, vm, activePt, on
             `<div class="ds-note-box">Afternoon laps · ${esc(accessTxt)} · at lift ~${esc(onLiftFmt.main)} ${esc(onLiftFmt.ampm)} (~${esc(remTxt)} before ${esc(closeFmt.main)} ${esc(closeFmt.ampm)} close)${esc(turnoverNote)}${rezTxt}</div>`,
           );
         } else {
-          const cutoffHr = vm.resort?.lotCutoffLocal ? parseClock(vm.resort.lotCutoffLocal) : null;
+          const cutoffHr = vm.resort?.lotCutoffLocal ? parseLiftClockHour(vm.resort.lotCutoffLocal, null) : null;
           const cutoffFmt = cutoffHr !== null ? formatHourParts(cutoffHr) : null;
           const cutoffTxt = cutoffFmt ? ` · target lot by ${cutoffFmt.main} ${cutoffFmt.ampm}` : '';
           const rezTxt = vm.resort?.reservationNote ? `<div class="ds-note-sub">${esc(vm.resort.reservationNote)}</div>` : '';
@@ -650,7 +643,7 @@ export function renderWhySheetContent({ titleEl, subEl, bodyEl, vm, activePt, on
       }
     } else if (isFromMountain(vm.dir) && vm.resort?.liftClose) {
       const l2c = Number(vm.resort?.liftToCarMin) || p2l;
-      const closeHr = parseClock(vm.resort.liftClose);
+      const closeHr = parseLiftClockHour(vm.resort.liftClose, null);
       if (closeHr !== null && l2c > 0) {
         const closeFmt = formatHourParts(closeHr);
         const homeFmt = formatHourParts(activePt.hour + activePt.durationS / 3600);
@@ -660,6 +653,9 @@ export function renderWhySheetContent({ titleEl, subEl, bodyEl, vm, activePt, on
         );
       }
     }
+  }
+  if (opsSection.html && opsSection.hoist) {
+    sections.push(opsSection.html);
   }
 
   const allPills = extractRoadPills(vm, activePt);
@@ -843,9 +839,8 @@ export function renderWhySheetContent({ titleEl, subEl, bodyEl, vm, activePt, on
     );
   }
 
-  const opsSectionHtml = buildResortOpsWhySection(vm, activePt);
-  if (opsSectionHtml) {
-    sections.push(opsSectionHtml);
+  if (opsSection.html && !opsSection.hoist) {
+    sections.push(opsSection.html);
   }
 
   if (vm.resort.caveat) {

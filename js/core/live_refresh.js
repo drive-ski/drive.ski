@@ -163,6 +163,7 @@ export function buildShareMessage(vm, activePt = null, fallbackHost = 'drive.ski
     : `${resort} -> ${origin} (${day})`;
   if (vm.pastWindow) return `${routeLabel}: departure window passed`;
   if (activePt?.closed || vm.verdict === 'DONT_GO') {
+    if (vm.resortClosed && !activePt?.closed) return `${routeLabel}: resort closed (no operations)`;
     const cor = vm.resort?.corridorId || 'corridor';
     return `${routeLabel}: ${cor} closure active`;
   }

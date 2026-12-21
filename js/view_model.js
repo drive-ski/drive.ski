@@ -8,10 +8,12 @@
  */
 
 import { formatActualScopeNote, formatActualScopeSuffix, parseFeedNowMin, resolveObservedActual } from './core/observed_actuals.js';
+import { isFullResortClosure, resolveOpsCueForDate } from './core/parking_ops.js';
 import { decodeGeohash, encodeGeohash, haversineKm, isInRegionGeohash } from './geohash.js';
 import {
   DEFAULT_CO_HUBS, formatSpeed, getRegionConfig, getRegionDefaultGeohash, getRegionDefaultHubLabel,
-  getRegionHubs, getRegionPrimaryCorridor, getRegionShortName, getRegionUnitSystem, resolveDirKey, resolveLiveCompass,
+  getRegionHubs, getRegionPrimaryCorridor, getRegionShortName, getRegionUnitSystem, isToMountain,
+  resolveDirKey, resolveLiveCompass,
 } from './core/region.js';
 import {
   computeAsymmetricUncertaintyBands, computeGoldenWindows, formatDurationHuman, formatHeroBounds, formatHourParts,
@@ -744,10 +746,19 @@ export function isAlertActiveAtHour(alert, dateIso, hour) {
   return true;
 }
 
+function formatResortClosedHeadline(resort) {
+  return `${resort?.short || resort?.name || 'Resort'} Closed · No Operations`;
+}
+
 export function resolveHourAlert(vm, activePt) {
   if (!vm) return { headline: '', tone: 'none' };
-  const isClosed = activePt ? Boolean(activePt.closed) : vm.verdict === 'DONT_GO';
-  if (isClosed) {
+  if (activePt?.closed) {
+    return { headline: formatClosureLabel(vm), tone: 'danger' };
+  }
+  if (vm.resortClosed) {
+    return { headline: formatResortClosedHeadline(vm.resort), tone: 'danger' };
+  }
+  if (!activePt && vm.verdict === 'DONT_GO') {
     return { headline: formatClosureLabel(vm), tone: 'danger' };
   }
   const alerts = (vm.activeAlerts || []).filter((a) =>
@@ -763,9 +774,12 @@ export function resolveHourAlert(vm, activePt) {
   return { headline: '', tone: 'none' };
 }
 
-function pickAlertSummary(resortFeed, liveCorridor, isToday) {
+function pickAlertSummary(resortFeed, liveCorridor, isToday, resortClosed = false) {
   if (isToday && liveCorridor?.has_closure) {
     return { headline: `${resortFeed.resort.corridor_id} Closure Active`, tone: 'danger' };
+  }
+  if (resortClosed) {
+    return { headline: formatResortClosedHeadline(resortFeed.resort), tone: 'danger' };
   }
   const alerts = resortFeed?.active_alerts || [];
   if (alerts.length > 0) {
@@ -826,7 +840,10 @@ export function buildTripViewModel({ resortFeed, feeders = null, geohash = null,
   const isToday = dayMeta.key === 'today';
   const confPct = solved.confidencePct;
   const confTier = confPct >= 70 ? 'high' : confPct >= 45 ? 'mid' : 'low';
-  const alert = pickAlertSummary(resortFeed, liveCorridor, isToday);
+  const dayOpsInfo = resolveOpsCueForDate(resortFeed.resort.ops_context || null, dayMeta?.date || null, { isToday });
+  const resortOpsClosed = dayOpsInfo.advisories.some(isFullResortClosure);
+  const resortClosed = Boolean(isToMountain(dir) && resortOpsClosed);
+  const alert = pickAlertSummary(resortFeed, liveCorridor, isToday, resortClosed);
   const prov = resortFeed.resort.data_provenance || {};
   const hourly = computeAsymmetricUncertaintyBands(solved.hourly || [], {
     confidencePct: confPct,
@@ -848,7 +865,8 @@ export function buildTripViewModel({ resortFeed, feeders = null, geohash = null,
   });
   const minDepartHr = resolveMinDepartHour(resortFeed.local_time || '', dayMeta);
   const isWkndMeta = String(dayMeta?.dayKind || '').trim().toLowerCase() === 'weekend' || Boolean(dayMeta?.isHoliday);
-  const goldenWindows = solved.pastWindow
+  const effVerdict = resortClosed && !solved.pastWindow ? 'DONT_GO' : solved.verdict;
+  const goldenWindows = solved.pastWindow || resortOpsClosed
     ? []
     : computeGoldenWindows(hourly, {
         dir,
@@ -903,6 +921,9 @@ export function buildTripViewModel({ resortFeed, feeders = null, geohash = null,
     localTime: resortFeed.local_time || '',
     minDepartHr,
     ...solved,
+    verdict: effVerdict,
+    resortClosed,
+    resortOpsClosed,
     hourly,
     goldenWindows,
     confidenceTier: confTier,

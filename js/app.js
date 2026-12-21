@@ -203,9 +203,11 @@ function renderHero(vm, activePt) {
   if (detourEl) detourEl.hidden = true;
 
   if (!isScrubbed && vm.verdict === 'DONT_GO') {
-    timeEl.textContent = 'Stay in Bed';
+    timeEl.textContent = vm.resortClosed ? 'Resort Closed' : 'Stay in Bed';
     timeEl.classList.add('ds-time--danger');
-    statEl.innerHTML = `<strong>Closure active</strong><span>· ${esc(vm.resort.corridorId)}</span>`;
+    statEl.innerHTML = vm.resortClosed
+      ? `<strong>No alpine operations</strong><span>· ${esc(vm.resort.short)}</span>`
+      : `<strong>Closure active</strong><span>· ${esc(vm.resort.corridorId)}</span>`;
     return;
   }
 
