@@ -2326,8 +2326,20 @@ test('MCP read-only profile (/mcp/readonly & ?mode=readonly), canonical top-leve
   const recSc = assertToolResultContract('get_accuracy_receipts', recReply);
   assert.equal(recSc.url, 'https://drive.ski/?utm_source=mcp');
 
+  // Verify manifest resort list matches region registry slugs (no drifted slugs like kirkwood)
+  const depTool = MANIFEST.tools.find((t) => t.name === 'get_ski_departure');
+  const resortDesc = String(depTool?.inputSchema?.properties?.resort?.description || '');
+  assert.equal(/\bkirkwood\b/i.test(resortDesc), false, 'manifest must not list non-catalog slug kirkwood');
+  const caMatch = resortDesc.match(/CA:\s*([^)]+)\)/);
+  assert.ok(caMatch, 'manifest resort description must list CA slugs');
+  const caManifestSlugs = caMatch[1].split(',').map((s) => s.trim()).filter(Boolean);
+  assert.equal(caManifestSlugs.length, 10, 'manifest must list all 10 CA resorts');
+  for (const slug of caManifestSlugs) {
+    assert.equal(inferRegionForResort(slug), 'ca', `manifest CA slug ${slug} must resolve to ca`);
+  }
+
   // Verify real 10-resort CA Tahoe compare_resorts payload stays <= 7168 B
-  const caResorts = ['palisades', 'northstar', 'heavenly', 'kirkwood', 'sugarbowl', 'boreal', 'sierra', 'mtrose', 'diamondpeak', 'homewood'];
+  const caResorts = ['palisades', 'alpine', 'northstar', 'heavenly', 'sugarbowl', 'boreal', 'sierra', 'mtrose', 'diamondpeak', 'homewood'];
   const caFeed = {
     schema_version: '2.1',
     generated_at_utc: '2026-12-20T14:00:00Z',

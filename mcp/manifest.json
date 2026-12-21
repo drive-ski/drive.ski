@@ -149,7 +149,7 @@
         "properties": {
           "resort": {
             "type": "string",
-            "description": "Resort slug or full name (CO: breck, keystone, copper, vail, bc, abasin, loveland, wp, eldora; CA: palisades, northstar, heavenly, kirkwood, sugarbowl, boreal, sierra, mtrose, diamondpeak, homewood)."
+            "description": "Resort slug or full name (CO: breck, keystone, copper, vail, bc, abasin, loveland, wp, eldora; CA: palisades, alpine, northstar, heavenly, sugarbowl, boreal, sierra, mtrose, diamondpeak, homewood)."
           },
           "origin": {
             "type": "string",
