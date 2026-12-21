@@ -8,7 +8,7 @@
  */
 
 import { formatActualScopeSuffix } from './core/observed_actuals.js';
-import { computeAsymmetricUncertaintyBands, formatWindowRangeLabel } from './uncertainty.js';
+import { computeAsymmetricUncertaintyBands, formatWindowRangeLabel, resolvePeakWeatherCause } from './uncertainty.js';
 
 const MIN_FREE_FLOW_S = 1800;
 const Y_MIN_FREE_FLOW_RATIO = 0.72;
@@ -434,10 +434,14 @@ export function buildWaveCurveSvg({ vm, activePt, isScrubbed }) {
     const futurePts = pts.filter((p) => !p.past);
     const minPeakY = hasObserved ? 35 : 15;
     const makePeakCandidate = (pt, xNudge = 0, yLift = 0) => {
-      const px = Math.max(44, Math.min(W - 44, pt.x + xNudge));
+      const baseLabel = pt.plotForecastS === pt.durationS ? pt.durationHuman : formatRefHuman(pt.plotForecastS);
+      const causeTag = resolvePeakWeatherCause(pt);
+      const label = causeTag ? `${baseLabel} · ${causeTag}` : baseLabel;
+      const measure = estimateTextBox(label, 0, 0, 11.5, 'middle', 5, 3);
+      const minPad = Math.max(44, Math.ceil((measure.right - measure.left) / 2) + 4);
+      const px = Math.max(minPad, Math.min(W - minPad, pt.x + xNudge));
       const anchorY = pt.s1HiY !== null ? Math.max(pt.y - 24, Math.min(pt.y, pt.s1HiY)) : pt.y;
       const py = Math.max(minPeakY, anchorY - 8 - yLift);
-      const label = pt.plotForecastS === pt.durationS ? pt.durationHuman : formatRefHuman(pt.plotForecastS);
       return { pt, px, py, label, box: estimateTextBox(label, px, py, 11.5, 'middle', 5, 3) };
     };
     const peakCollides = (cand) => {

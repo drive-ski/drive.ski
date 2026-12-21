@@ -3577,7 +3577,7 @@ test('midday zero-past-time invariant, Eldora 2pm closing laps, inverted-U parki
     null,
   );
 
-  // 2. Extended 5..14 WB: Boulder -> Eldora (35m drive) at 1:15 PM stays LIVE (~2h closing laps), 1:45 PM rolls to pastWindow
+  // 2. Extended 5..14 WB: midday/afternoon departures stay LIVE (never judgmentally marked pastWindow)
   const eldoraWbToday = [5, 6, 7, 8, 9, 10, 11, 12, 13, 14].map((h) => mkSlot(h, 35, 0, { past: h < 13 }));
   const eld115 = selectSkiDayWindow(eldoraWbToday, {
     dir: 'wb', liftOpen: '09:00', liftClose: '16:00', hasEveningTown: false, isToday: true,
@@ -3597,7 +3597,31 @@ test('midday zero-past-time invariant, Eldora 2pm closing laps, inverted-U parki
     dir: 'wb', liftOpen: '09:00', liftClose: '16:00', hasEveningTown: false, isToday: true,
     parkToLiftMin: 17, accessProfile: eldoraAccessProfile, opsContext: eldoraOps, isWeekend: false, minDepartHr: 13.75,
   });
-  assert.equal(eld145.pastWindow, true);
+  assert.equal(eld145.pastWindow, false, '1:45 PM Boulder->Eldora stays live without judging remaining slope time');
+  assert.ok(eld145.best);
+
+  // Noon Denver->Beaver Creek (1h54m drive) stays live at 12:15 PM for afternoon skiing
+  const bcWbNoon = [5, 6, 7, 8, 9, 10, 11, 12, 13, 14].map((h) => mkSlot(h, 114, 0, { past: h < 12 }));
+  const bcNoon = selectSkiDayWindow(bcWbNoon, {
+    dir: 'wb', liftOpen: '09:00', liftClose: '16:00', hasEveningTown: true, isToday: true,
+    parkToLiftMin: 34, minDepartHr: 12.25,
+  });
+  assert.equal(bcNoon.pastWindow, false, 'Noon Denver->Beaver Creek must stay live');
+  assert.equal(bcNoon.best.hour, 12);
+
+  // Late WB arrival after lift close renders neutral Depart->Arrive without amber "after 9:00" warning
+  const lateArrivalJourney = buildHeroJourney(
+    {
+      dir: 'wb',
+      date: { date: '2026-12-21', key: 'today', dayKind: 'weekday', isHoliday: false },
+      resort: { liftOpen: '09:00', liftClose: '16:00', parkToLiftMin: 34 },
+    },
+    mkSlot(14, 119, 5),
+  );
+  assert.equal(lateArrivalJourney.tone, 'ok');
+  assert.equal(lateArrivalJourney.step1Label, 'Depart');
+  assert.equal(lateArrivalJourney.step2Label, 'Arrive');
+  assert.doesNotMatch(lateArrivalJourney.refText, /after 9:00/i);
 
   // 3. Final-hour zero-past-time checks: 2:30 PM WB, 5:30 PM EB day-area, 7:30 PM EB town
   const wb230 = [5, 6, 7, 8, 9, 10, 11, 12, 13, 14].map((h) => mkSlot(h, 35, 0, { past: h < 14 }));

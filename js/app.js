@@ -16,8 +16,8 @@ import {
 } from './core/region.js';
 import {
   buildHeroJourney, buildReliabilityMeter, buildTripViewModel, formatHeroBounds, formatHourParts,
-  resolveDefaultActiveHour, resolveDetourNotice, resolveFeedFreshness, resolveHourAlert, resolveOpsCueForDate,
-  resolvePointAtHour,
+  resolveDefaultActiveHour, resolveDetourNotice, resolveFeedFreshness, resolveOpsCueForDate,
+  resolvePointAtHour, resolveWindowAlertCue,
 } from './view_model.js';
 import { buildObservedActualStatParts } from './core/observed_actuals.js';
 import { attachCurveScrub, renderWaveCurve } from './curve.js';
@@ -212,9 +212,16 @@ function renderHero(vm, activePt) {
   }
 
   if (!isScrubbed && vm.pastWindow) {
-    timeEl.textContent = 'Passed';
-    timeEl.classList.add('ds-time--muted');
-    statEl.innerHTML = `<span>${vm.date?.key === 'today' ? "Today's ski window passed" : 'No viable ski window'}</span>`;
+    const lastPt = vm.hourly[vm.hourly.length - 1] || null;
+    if (vm.liveCorridor?.has_closure || lastPt?.closed) {
+      timeEl.textContent = 'Stay in Bed';
+      timeEl.classList.add('ds-time--danger');
+      statEl.innerHTML = `<strong>Closure active</strong><span>· ${esc(vm.resort.corridorId)}</span>`;
+    } else {
+      const routeTxt = lastPt?.routeShort || vm.recommendedRouteShort || vm.resort.corridorId;
+      timeEl.textContent = 'Now';
+      statEl.innerHTML = lastPt?.durationHuman ? `<strong>${esc(lastPt.durationHuman)}</strong><span>· ${esc(routeTxt)}</span>` : `<span>${esc(routeTxt)}</span>`;
+    }
     return;
   }
 
@@ -298,7 +305,7 @@ function renderConfidence(vm, activePt) {
   const obsText = isPastView ? buildReliabilityMeter(vm, activePt).text : '';
   obsEl.textContent = obsText;
 
-  const hourAlert = resolveHourAlert(vm, activePt);
+  const hourAlert = resolveWindowAlertCue(vm, activePt);
   alertEl.className = '';
   if (hourAlert.headline) {
     alertEl.textContent = hourAlert.headline;

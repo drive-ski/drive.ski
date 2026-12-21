@@ -161,7 +161,11 @@ export function buildShareMessage(vm, activePt = null, fallbackHost = 'drive.ski
   const routeLabel = isToMountain(vm.dir)
     ? `${resort} ${day} from ${origin}`
     : `${resort} -> ${origin} (${day})`;
-  if (vm.pastWindow) return `${routeLabel}: departure window passed`;
+  if (vm.pastWindow) {
+    const lastPt = Array.isArray(vm.hourly) && vm.hourly.length > 0 ? vm.hourly[vm.hourly.length - 1] : null;
+    const lastDur = String(lastPt?.durationHuman || '').trim();
+    return lastDur ? `${routeLabel}: leave now (~${lastDur})` : `${routeLabel}: check live conditions`;
+  }
   if (activePt?.closed || vm.verdict === 'DONT_GO') {
     if (vm.resortClosed && !activePt?.closed) return `${routeLabel}: resort closed (no operations)`;
     const cor = vm.resort?.corridorId || 'corridor';

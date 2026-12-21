@@ -783,9 +783,9 @@ export function buildGoldenWindowSummary(vm, optPt = null) {
       const effMin = optLot ? optLot.effectiveAccessMin : accessMin;
       const lotTxt = formatDecimalClock(lotHr);
       const liftTxt = formatDecimalClock(lotHr + effMin / 60);
-      return `Morning golden window has passed${openClock ? ` for ${openClock} first chair` : ''}; leaving ${optPt.label} reaches lot ~${lotTxt} (lift ~${liftTxt}).`;
+      return `Morning first-chair window ended${openClock ? ` (${openClock} open)` : ''}; leaving ${optPt.label} reaches lot ~${lotTxt} (lift ~${liftTxt}).`;
     }
-    return `Today's golden window has passed.`;
+    return 'Published curve hours ended for today; check live corridor status or tomorrow.';
   }
   return 'No golden window today due to heavy corridor delays or volatility.';
 }

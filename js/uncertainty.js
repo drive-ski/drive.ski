@@ -431,18 +431,14 @@ export function selectSkiDayWindow(
 
   if (isToMountain(dir)) {
     const viable = upcoming.filter((e) => {
-      let depHr = e.hour;
       if (isToday && Number.isFinite(minDepartHr)) {
-        if (depHr < minDepartHr - 1.0 + 1e-6) return false;
-        if (depHr < minDepartHr - 1e-6) {
+        if (e.hour < minDepartHr - 1.0 + 1e-6) return false;
+        if (e.hour < minDepartHr - 1e-6) {
           const hasNext = upcoming.some((o) => o.hour === e.hour + 1);
           if (!hasNext) return false;
-          depHr = minDepartHr;
         }
       }
-      const effP2lMin = p2lHFor(e, depHr) * 60;
-      const remainingSlopeH = computeWbRemainingSlopeH(depHr, e.durationS, closeHr, effP2lMin);
-      return remainingSlopeH >= minWbClosingLapsSlopeH(e.durationS) - 1e-6;
+      return true;
     });
     if (viable.length === 0) return { best: null, pastWindow: Boolean(isToday), options: [] };
     const openPool = viable.filter((e) => !e.closed);
@@ -631,5 +627,81 @@ export function solveArriveBy(hourly, { arriveByHour, confidenceLevel = 'typical
     route: best.route || null,
     buffer_min: bufferMin,
     note,
+  };
+}
+
+export function isAlertActiveAtHour(alert, dateIso, hour) {
+  if (!dateIso || !Number.isFinite(hour)) return true;
+  const parseLocal = (iso) => {
+    const m = String(iso || '').match(/^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})/);
+    return m ? `${m[1]}T${m[2]}:${m[3]}` : null;
+  };
+  const hh = String(Math.floor(hour)).padStart(2, '0');
+  const slotStart = `${dateIso}T${hh}:00`;
+  const slotEnd = `${dateIso}T${hh}:59`;
+  const onset = parseLocal(alert?.onset);
+  const ends = parseLocal(alert?.ends || alert?.expires);
+  if (onset && slotEnd < onset) return false;
+  if (ends && ends <= slotStart) return false;
+  return true;
+}
+
+export function resolveUpcomingWindowAlert(vm, activePt) {
+  if (!vm || !activePt || activePt.past || !vm.date?.date || !Array.isArray(vm.activeAlerts) || vm.activeAlerts.length === 0) {
+    return { headline: '', tone: 'none' };
+  }
+  const futureHrs = (vm.hourly || [])
+    .filter((h) => h && !h.past && Number.isFinite(h.hour) && h.hour > Math.floor(activePt.hour))
+    .map((h) => h.hour);
+  if (futureHrs.length === 0) return { headline: '', tone: 'none' };
+  const upcoming = [];
+  for (const a of vm.activeAlerts) {
+    const firstHr = futureHrs.find((hr) => isAlertActiveAtHour(a, vm.date.date, hr));
+    if (firstHr !== undefined) upcoming.push({ alert: a, firstHr });
+  }
+  if (upcoming.length === 0) return { headline: '', tone: 'none' };
+  upcoming.sort((x, y) => {
+    const wDiff = (/warning/i.test(y.alert?.event || '') ? 1 : 0) - (/warning/i.test(x.alert?.event || '') ? 1 : 0);
+    return wDiff !== 0 ? wDiff : x.firstHr - y.firstHr;
+  });
+  const pick = upcoming[0];
+  return {
+    headline: `${pick.alert.event || 'Winter Weather Alert'} from ${formatHourParts(pick.firstHr).short}`,
+    tone: 'warn',
+  };
+}
+
+export function resolvePeakWeatherCause(pt) {
+  if (!pt || pt.closed) return '';
+  const attrW = Number(pt.attr?.w ?? 0);
+  const attrT = Number(pt.attr?.t ?? 0);
+  const snowMmH = Number(pt.snowMmH ?? 0);
+  const weatherDriven = (attrW >= 10 && attrW > attrT) || (snowMmH >= 2.0 && attrW >= attrT && attrW >= 5);
+  if (!weatherDriven) return '';
+  const reason = String(pt.reason || '');
+  if (snowMmH >= 1.0 || /\bsnow|blizzard\b/i.test(reason)) return 'snow';
+  if (/\bice|icy\b/i.test(reason)) return 'ice';
+  if (/\bwind|gust/i.test(reason)) return 'wind';
+  return 'weather';
+}
+
+export function summarizeCurvePeakDriver(vm, activePt) {
+  if (!vm || !activePt || !Array.isArray(vm.hourly) || vm.hourly.length === 0) return null;
+  const futureOpen = vm.hourly.filter((h) => h && !h.past && !h.closed && Number.isFinite(h.durationS));
+  if (futureOpen.length === 0) return null;
+  const peak = futureOpen.reduce((best, cur) => (cur.durationS > best.durationS ? cur : best), futureOpen[0]);
+  const deltaMin = Math.round((peak.durationS - (activePt.durationS || 0)) / 60);
+  const peakDelay = Math.round(peak.delayMin || 0);
+  if (peak.hour === activePt.hour || deltaMin < 10 || peakDelay < 15) return null;
+  const weatherCause = resolvePeakWeatherCause(peak);
+  return {
+    hour: peak.hour,
+    label: peak.label || formatDecimalClock(peak.hour),
+    durationHuman: peak.durationHuman || formatDurationHuman(peak.durationS),
+    delayMin: peakDelay,
+    deltaMin,
+    cause: weatherCause || 'traffic',
+    weatherMin: Math.round(Number(peak.attr?.w ?? 0)),
+    trafficMin: Math.round(Number(peak.attr?.t ?? 0)),
   };
 }

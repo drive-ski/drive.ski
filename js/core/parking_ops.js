@@ -484,6 +484,19 @@ export function buildHeroJourney(vm, pt) {
     const lotCutoffHr = vm.resort?.lotCutoffLocal ? parseLiftClockHour(vm.resort.lotCutoffLocal, null) : null;
     const lateMin = Number.isFinite(openHr) ? Math.round((liftHr - openHr) * 60) : 0;
     const isAfternoonLaps = Boolean(Number.isFinite(openHr) && liftHr > openHr + 1.5 && Number.isFinite(closeHr) && closeHr > liftHr);
+    const arrivesAfterClose = Boolean(Number.isFinite(closeHr) && liftHr >= closeHr - 1e-6);
+    if (arrivesAfterClose) {
+      return {
+        step1Label: 'Depart',
+        step1Time: formatClockCompactNoAmPm(pt.hour),
+        midText: `${formatCompactDurationMin(Math.round(pt.durationS / 60))} drive`,
+        step2Label: 'Arrive',
+        step2Time: formatClockCompactNoAmPm(lotHr),
+        refText: '',
+        tone: 'ok',
+        activeLot,
+      };
+    }
     const pastCutoff = Boolean(!activeLot?.turnoverActive && Number.isFinite(lotCutoffHr) && lotHr > lotCutoffHr + 1e-6);
 
     let tone = 'ok';

@@ -17,19 +17,20 @@ import {
 } from './core/region.js';
 import {
   computeAsymmetricUncertaintyBands, computeGoldenWindows, formatDurationHuman, formatHeroBounds, formatHourParts,
-  resolveEffectiveLiftTiming, resolveGoldenWindowStatus, resolveMinDepartHour, resolveReliabilityTier,
-  selectSkiDayWindow, strategyLabel,
+  isAlertActiveAtHour, resolveEffectiveLiftTiming, resolveGoldenWindowStatus, resolveMinDepartHour,
+  resolveReliabilityTier, resolveUpcomingWindowAlert, selectSkiDayWindow, strategyLabel,
 } from './uncertainty.js';
 
 export {
   formatSpeed, computeAsymmetricUncertaintyBands, computeGoldenWindows, formatDurationHuman, formatHeroBounds,
-  formatHourParts, resolveEffectiveLiftTiming, resolveGoldenWindowStatus, resolveMinDepartHour, resolveReliabilityTier,
+  formatHourParts, isAlertActiveAtHour, resolveEffectiveLiftTiming, resolveGoldenWindowStatus, resolveMinDepartHour,
+  resolveReliabilityTier,
 };
 export {
   STORM_SPREAD_THRESHOLD_S, buildGoldenWindowSummary, buildHeroJourney, computeWbRemainingSlopeH, ebCost,
   formatDecimalClock, formatWindowRangeLabel, interpTurnoverRelOcc, isVolatileRange, minWbClosingLapsSlopeH,
   normalizeWindHoldRisk, parseLiftClockHour, resolveDefaultActiveHour, resolveDemandTier, resolveLotForArrival,
-  resolveOpsCueForDate, resolvePointAtHour, solveArriveBy, wbCost,
+  resolveOpsCueForDate, resolvePeakWeatherCause, resolvePointAtHour, solveArriveBy, summarizeCurvePeakDriver, wbCost,
 } from './uncertainty.js';
 
 export const CANONICAL_HUBS = DEFAULT_CO_HUBS.map((h) => ({ ...h }));
@@ -730,22 +731,6 @@ export function resolveDetourNotice(vm, activePt) {
   return { detourName, closedLabel: formatClosureLabel(vm, closedPrimary.route) };
 }
 
-export function isAlertActiveAtHour(alert, dateIso, hour) {
-  if (!dateIso || !Number.isFinite(hour)) return true;
-  const parseLocal = (iso) => {
-    const m = String(iso || '').match(/^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})/);
-    return m ? `${m[1]}T${m[2]}:${m[3]}` : null;
-  };
-  const hh = String(Math.floor(hour)).padStart(2, '0');
-  const slotStart = `${dateIso}T${hh}:00`;
-  const slotEnd = `${dateIso}T${hh}:59`;
-  const onset = parseLocal(alert?.onset);
-  const ends = parseLocal(alert?.ends || alert?.expires);
-  if (onset && slotEnd < onset) return false;
-  if (ends && ends <= slotStart) return false;
-  return true;
-}
-
 function formatResortClosedHeadline(resort) {
   return `${resort?.short || resort?.name || 'Resort'} Closed · No Operations`;
 }
@@ -772,6 +757,11 @@ export function resolveHourAlert(vm, activePt) {
     return { headline: 'Unmeasured canyon', tone: 'warn' };
   }
   return { headline: '', tone: 'none' };
+}
+
+export function resolveWindowAlertCue(vm, activePt) {
+  const direct = resolveHourAlert(vm, activePt);
+  return direct.headline ? direct : resolveUpcomingWindowAlert(vm, activePt);
 }
 
 function pickAlertSummary(resortFeed, liveCorridor, isToday, resortClosed = false) {

@@ -242,3 +242,43 @@ test('dry-cold weather breakdown surfaces structured liveCorridor controls/surfa
   assert.match(snowSeg.name, /snow/i);
   assert.match(snowSeg.name, /13°F/);
 });
+
+test('weather-driven evening peak appends plain-English cause tag without clipping and surfaces upcoming alert onset', async () => {
+  const { resolveWindowAlertCue } = await import('../js/view_model.js');
+  const hourly = [
+    makeHour({ hour: 12, durationS: 6857, delayMin: 0 }),
+    makeHour({ hour: 13, durationS: 7011, delayMin: 3 }),
+    makeHour({ hour: 14, durationS: 7172, delayMin: 5 }),
+    makeHour({ hour: 15, durationS: 7278, delayMin: 7 }),
+    makeHour({ hour: 16, durationS: 7382, delayMin: 9 }),
+    { ...makeHour({ hour: 17, durationS: 8436, delayMin: 26 }), snowMmH: 8.5, attr: { t: 5, w: 25, l: 0 }, reason: 'snow showers, high winds' },
+    { ...makeHour({ hour: 18, durationS: 8634, delayMin: 30 }), snowMmH: 8.5, attr: { t: 5, w: 25, l: 0 }, reason: 'snow showers, high winds' },
+    { ...makeHour({ hour: 19, durationS: 8712, delayMin: 31 }), snowMmH: 8.5, attr: { t: 5, w: 25, l: 0 }, reason: 'snow showers, high winds' },
+  ];
+  const vm = {
+    hourly,
+    confidencePct: 72,
+    resort: { dataQuality: 'high', corridorId: 'I-70' },
+    date: { key: 'today', date: '2026-12-21', horizonDays: 0 },
+    activeAlerts: [
+      { event: 'Winter Weather Advisory', onset: '2026-12-21T17:00:00-07:00', ends: '2026-12-22T17:00:00-07:00' },
+    ],
+  };
+  const { svg } = buildWaveCurveSvg({ vm, activePt: hourly[4], isScrubbed: false });
+  assert.match(svg, />2h25m · snow</);
+  assert.deepEqual(findOverlappingPairs(svg), []);
+  for (const b of parseSvgTextBoxes(svg)) {
+    assert.ok(b.right <= 412, `Peak label clipped right edge: ${b.text} right=${b.right}`);
+  }
+
+  // At 4:00 PM (1h before onset), upcoming alert inside plotted window surfaces "from 5p"
+  assert.deepEqual(resolveWindowAlertCue(vm, hourly[4]), {
+    headline: 'Winter Weather Advisory from 5p',
+    tone: 'warn',
+  });
+  // At 5:00 PM (active hour), surfaces direct alert headline
+  assert.deepEqual(resolveWindowAlertCue(vm, hourly[5]), {
+    headline: 'Winter Weather Advisory',
+    tone: 'warn',
+  });
+});

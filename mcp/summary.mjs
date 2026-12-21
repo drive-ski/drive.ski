@@ -7,14 +7,18 @@
  */
 
 import { getActualScopeMeta } from '../js/core/observed_actuals.js';
-import { formatAdvisoryCue } from '../js/core/parking_ops.js';
+import { formatAdvisoryCue, formatCompactDurationMin } from '../js/core/parking_ops.js';
 import { isFromMountain, isToMountain } from '../js/core/region.js';
 import {
   formatDecimalClock,
   formatDurationHuman,
   formatHeroBounds,
   formatSnowLabel,
+  formatSpeed,
   formatTemp,
+  parseLiftClockHour,
+  resolveWindowAlertCue,
+  summarizeCurvePeakDriver,
 } from '../js/view_model.js';
 
 const ROAD_CONDITION_LABELS = Object.freeze({
@@ -190,6 +194,7 @@ export function buildDepartureSummaryMcp({
   detour,
   candidatesAtOpt,
   opsInfo = null,
+  effAccessMin = null,
   shortUrl = null,
 }) {
   const goingUp = isToMountain(vm.dir);
@@ -200,7 +205,15 @@ export function buildDepartureSummaryMcp({
   const linkTail = shortUrl ? ` Live curve: ${shortUrl}` : '';
 
   if (vm.pastWindow || !optPt || !Number.isFinite(optHour)) {
-    return `Ski-day departure window has passed for ${fromLbl} to ${toLbl} (${dayLbl}).${linkTail}`;
+    const lastPt = Array.isArray(vm.hourly) && vm.hourly.length > 0 ? vm.hourly[vm.hourly.length - 1] : null;
+    if (vm.liveCorridor?.has_closure || lastPt?.closed) {
+      return `Do not go: ${vm.resort.corridorId} closure blocks ${fromLbl} to ${toLbl} (${dayLbl}).${linkTail}`;
+    }
+    if (lastPt?.durationHuman) {
+      const routeName = lastPt.route || vm.recommendedRoute || vm.resort.corridorId;
+      return `Live right now for ${fromLbl} to ${toLbl} (${dayLbl}): ~${lastPt.durationHuman} via ${routeName} (published curve ended at ${lastPt.label}; check tomorrow for full-day curves).${linkTail}`;
+    }
+    return `Published curve hours ended for ${fromLbl} to ${toLbl} (${dayLbl}); check live corridor status or tomorrow.${linkTail}`;
   }
   if (vm.resortClosed && !optPt.closed) {
     return `Do not go: ${vm.resort.name || vm.resort.short} is closed (${dayLbl}, no alpine operations).${linkTail}`;
@@ -214,14 +227,26 @@ export function buildDepartureSummaryMcp({
   const durStr = bounds ? `${optPt.durationHuman} (${bounds})` : optPt.durationHuman;
   const routeName = optPt.route || vm.recommendedRoute || vm.resort.corridorId;
   const bdClause = formatBreakdownClause(breakdown);
-  const timingTail =
-    goingUp && !vm.resortOpsClosed && estAtLift && vm.resort.liftOpen
-      ? ` to reach the lift around ${estAtLift} (first chair ${vm.resort.liftOpen})`
-      : goingHome && !vm.resortOpsClosed && estArrival && vm.resort.liftClose
-        ? ` after ${vm.resort.liftClose} last chair (home around ${estArrival})`
-        : estArrival
-          ? ` (arriving around ${estArrival})`
-          : '';
+  let timingTail = '';
+  if (goingUp && !vm.resortOpsClosed && estAtLift && vm.resort.liftOpen) {
+    const openHr = parseLiftClockHour(vm.resort.liftOpen, null);
+    const closeHr = vm.resort.liftClose ? parseLiftClockHour(vm.resort.liftClose, null) : null;
+    const accessH = Number.isFinite(effAccessMin) ? effAccessMin / 60 : (Number(vm.resort.parkToLiftMin) || 0) / 60;
+    const liftHr = Number.isFinite(optPt.durationS) ? optHour + optPt.durationS / 3600 + accessH : null;
+    if (Number.isFinite(closeHr) && Number.isFinite(liftHr) && liftHr >= closeHr - 1e-6) {
+      timingTail = estArrival ? ` (arriving around ${estArrival})` : '';
+    } else if (Number.isFinite(openHr) && Number.isFinite(closeHr) && Number.isFinite(liftHr) && liftHr > openHr + 1.5) {
+      const remMin = Math.max(0, Math.round((closeHr - liftHr) * 60));
+      const closeClock = formatDecimalClock(closeHr);
+      timingTail = ` to reach the lift around ${estAtLift} (~${formatCompactDurationMin(remMin)} before ${closeClock} close)`;
+    } else {
+      timingTail = ` to reach the lift around ${estAtLift} (first chair ${vm.resort.liftOpen})`;
+    }
+  } else if (goingHome && !vm.resortOpsClosed && estArrival && vm.resort.liftClose) {
+    timingTail = ` after ${vm.resort.liftClose} last chair (home around ${estArrival})`;
+  } else if (estArrival) {
+    timingTail = ` (arriving around ${estArrival})`;
+  }
 
   const sentences = [
     `Leave ${fromLbl} at ${leaveClock} (${dayLbl}) for ${toLbl} via ${routeName}: ${durStr}${bdClause ? `, ${bdClause}` : ''}${timingTail}.`,
@@ -233,13 +258,30 @@ export function buildDepartureSummaryMcp({
     const advCue = formatAdvisoryCue(activeAdvs);
     if (advCue?.text) notes.push(`Resort ops: ${advCue.text}`);
   }
+  if (!vm.resortClosed && (opsInfo?.windRisk === 'HIGH' || opsInfo?.windRisk === 'ELEVATED')) {
+    const gustTxt = opsInfo.maxGustMph ? ` (${formatSpeed(opsInfo.maxGustMph)} gusts)` : '';
+    notes.push(`Wind hold risk${gustTxt}`);
+  }
+  const peakDriver = summarizeCurvePeakDriver(vm, optPt);
+  if (peakDriver) {
+    if (peakDriver.cause !== 'traffic') {
+      const splitTxt = peakDriver.weatherMin > 0
+        ? ` (+${peakDriver.weatherMin}m weather vs +${peakDriver.trafficMin}m traffic)`
+        : '';
+      notes.push(`Later peak ${peakDriver.durationHuman} at ${peakDriver.label} driven by ${peakDriver.cause}${splitTxt}`);
+    } else {
+      notes.push(`Later peak ${peakDriver.durationHuman} at ${peakDriver.label} (peak traffic)`);
+    }
+  }
+  const winAlert = resolveWindowAlertCue(vm, optPt);
+  if (winAlert?.headline && winAlert.tone !== 'danger') {
+    notes.push(winAlert.headline);
+  }
   const gWins = Array.isArray(vm.goldenWindows) ? vm.goldenWindows : [];
   if (gWins.length > 1) {
     notes.push(`Golden windows: ${gWins.map((w) => w.windowLabel).filter(Boolean).join(' or ')}`);
   } else if (gWins.length === 1 && gWins[0].windowLabel) {
     notes.push(`Golden window: ${gWins[0].windowLabel}`);
-  } else if (vm.goldenWindowStatus === 'passed') {
-    notes.push('Golden window has passed');
   }
   if (detour) notes.push(`Detour active (${detour.closed_label}; using ${detour.detour_name})`);
   const altCand = (candidatesAtOpt || []).find((c, idx) => idx > 0 && !c.closed && c.delta_min > 0);

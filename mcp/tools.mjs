@@ -27,6 +27,7 @@ import {
   resolveOpsCueForDate,
   resolvePointAtHour,
   resolveReliabilityTier,
+  resolveWindowAlertCue,
   solveArriveBy,
 } from '../js/view_model.js';
 import {
@@ -443,6 +444,7 @@ async function executeSkiDeparture(safeArgs, { baseUrl, publicBaseUrl, regionCfg
     isToday: vm.date?.key === 'today',
     activeLot,
   });
+  const windowAlert = resolveWindowAlertCue(vm, optPt);
   const summary = buildDepartureSummaryMcp({
     vm,
     optHour,
@@ -453,6 +455,7 @@ async function executeSkiDeparture(safeArgs, { baseUrl, publicBaseUrl, regionCfg
     detour: detourNotice,
     candidatesAtOpt,
     opsInfo,
+    effAccessMin,
     shortUrl,
   });
 
@@ -528,8 +531,8 @@ async function executeSkiDeparture(safeArgs, { baseUrl, publicBaseUrl, regionCfg
     detour_notice: detourNotice,
     drive_breakdown: driveBreakdown,
     reason: vm.reason || '',
-    alert_headline: vm.alertHeadline || '',
-    alert_tone: vm.alertTone || 'none',
+    alert_headline: windowAlert?.headline || vm.alertHeadline || '',
+    alert_tone: windowAlert?.headline ? windowAlert.tone : (vm.alertTone || 'none'),
     confidence_pct: Math.round(vm.confidencePct ?? 50),
     adaptive_mode: vm.adaptiveMode,
     arrive_by_recommendation: arriveByRecommendation,

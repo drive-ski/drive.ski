@@ -1740,7 +1740,7 @@ test('submit_feedback uses direct callback when provided and relays via JSON-RPC
   assert.equal(badCatReply.result.structuredContent, undefined);
 });
 
-test('compare_resorts at 1:15 PM mixed midday state: Boulder->Eldora stays live for afternoon laps while Boulder->Vail is pastWindow', async () => {
+test('compare_resorts at 1:15 PM midday state: both Boulder->Eldora and Boulder->Vail stay live while only Eldora gets afternoon_laps golden window', async () => {
   const { solveCompareResortOnDay } = await import('../mcp/compare.mjs');
   const turnover = {
     wkdy: { 10: 0.96, 11: 1.0, 12: 0.95, 13: 0.82, 14: 0.59, 15: 0.27, 16: 0.1 },
@@ -1785,8 +1785,9 @@ test('compare_resorts at 1:15 PM mixed midday state: Boulder->Eldora stays live 
   assert.equal(eldoraRes.goldenWindows.length, 1);
   assert.equal(eldoraRes.goldenWindows[0].subkind, 'afternoon_laps');
   assert.ok(eldoraRes.optHour >= 13.25);
-  assert.equal(vailRes.pastWindow, true, 'Boulder->Vail at 1:15 PM (1h55m drive, 3:30 PM close) must be pastWindow');
-  assert.equal(vailRes.optHour, null);
+  assert.equal(vailRes.pastWindow, false, 'Boulder->Vail at 1:15 PM stays live without judging departure time');
+  assert.equal(vailRes.goldenWindows.length, 0, 'Boulder->Vail past closing-laps threshold gets no golden badge');
+  assert.ok(vailRes.optHour >= 13.25);
 });
 
 test('Phase 3.5 C6 & H1: CA compass polarity, cross-region MCP auto-inference, and drive://regions resource', async () => {
@@ -2650,4 +2651,70 @@ test('MCP read-only profile (/mcp/readonly & ?mode=readonly), canonical top-leve
   assert.equal(caOpenStormSc.resorts[0].verdict, 'LEAVE_NOW');
   assert.equal(caOpenStormSc.resorts[0].advisories?.[0]?.category, 'limited_operations');
   assert.ok(Buffer.byteLength(JSON.stringify(caOpenStormSc), 'utf8') <= 7168, `compare_resorts CA open-storm bytes=${Buffer.byteLength(JSON.stringify(caOpenStormSc), 'utf8')} exceeds 7168`);
+});
+
+test('MCP summary and alert_headline mirror web UI cues: weather peak driver, upcoming alert onset, wind holds, afternoon timing, and non-judgmental post-curve copy', () => {
+  const ebVm = {
+    dir: 'eb',
+    origin: { displayLabel: 'Denver' },
+    resort: { short: 'Beaver Creek', name: 'Beaver Creek', corridorId: 'I-70', liftOpen: '09:00', liftClose: '16:00' },
+    date: { key: 'today', date: '2026-12-21', shortLabel: 'Today' },
+    verdict: 'GO',
+    pastWindow: false,
+    recommendedRoute: 'I-70 Floyd Hill',
+    activeAlerts: [
+      { event: 'Winter Weather Advisory', onset: '2026-12-21T17:00:00-07:00', ends: '2026-12-22T17:00:00-07:00' },
+    ],
+    hourly: [
+      { hour: 16, label: '4:00 PM', durationS: 7382, durationHuman: '2h03m', delayMin: 9, past: false, closed: false, attr: { t: 0, w: 10, l: 0 }, snowMmH: 0.8, reason: 'high winds' },
+      { hour: 17, label: '5:00 PM', durationS: 8436, durationHuman: '2h21m', delayMin: 26, past: false, closed: false, attr: { t: 5, w: 25, l: 0 }, snowMmH: 8.5, reason: 'snow showers, high winds' },
+      { hour: 19, label: '7:00 PM', durationS: 8712, durationHuman: '2h25m', delayMin: 31, past: false, closed: false, attr: { t: 5, w: 25, l: 0 }, snowMmH: 8.5, reason: 'snow showers, high winds' },
+    ],
+  };
+  const ebSummary = buildDepartureSummaryMcp({
+    vm: ebVm,
+    optHour: 16,
+    optPt: ebVm.hourly[0],
+    breakdown: { clear_road_min: 114, delay_min: 9, traffic_min: 0, weather_min: 9, live_min: 0 },
+    estArrival: '6:03 PM',
+    estAtLift: null,
+    detour: null,
+    candidatesAtOpt: [],
+    opsInfo: { advisories: [], windRisk: 'HIGH', maxGustMph: 44 },
+  });
+  assert.match(ebSummary, /Wind hold risk \(44 mph gusts\)/);
+  assert.match(ebSummary, /Later peak 2h25m at 7:00 PM driven by snow \(\+25m weather vs \+5m traffic\)/);
+  assert.match(ebSummary, /Winter Weather Advisory from 5p/);
+
+  // Midday WB at 12:30 PM shows afternoon time-to-close instead of "(first chair 09:00)" or "Golden window has passed"
+  const wbVm = {
+    ...ebVm,
+    dir: 'wb',
+    goldenWindowStatus: 'passed',
+    goldenWindows: [],
+    hourly: [{ hour: 12.5, label: '12:30 PM', durationS: 6960, durationHuman: '1h56m', delayMin: 2, past: false, closed: false }],
+  };
+  const wbSummary = buildDepartureSummaryMcp({
+    vm: wbVm,
+    optHour: 12.5,
+    optPt: wbVm.hourly[0],
+    breakdown: { clear_road_min: 116, delay_min: 0, traffic_min: 0, weather_min: 0, live_min: 0 },
+    estArrival: '2:26 PM',
+    estAtLift: '2:56 PM',
+    effAccessMin: 30,
+    detour: null,
+    candidatesAtOpt: [],
+    opsInfo: { advisories: [], windRisk: 'HIGH', maxGustMph: 44 },
+  });
+  assert.match(wbSummary, /before 4:00 PM close/);
+  assert.doesNotMatch(wbSummary, /first chair 09:00|has passed/i);
+
+  // Post-curve state gives actionable live duration without "window has passed"
+  const postCurveSummary = buildDepartureSummaryMcp({
+    vm: { ...wbVm, pastWindow: true, hourly: [{ hour: 14, label: '2:00 PM', durationS: 7140, durationHuman: '1h59m', route: 'I-70 Floyd Hill', past: true, closed: false }] },
+    optHour: null,
+    optPt: null,
+  });
+  assert.match(postCurveSummary, /Live right now.*~1h59m/);
+  assert.doesNotMatch(postCurveSummary, /window has passed/i);
 });
