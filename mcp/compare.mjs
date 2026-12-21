@@ -17,11 +17,11 @@ import {
   formatDurationHuman,
   formatWindowRangeLabel,
   interpFeeders,
-  normalizeWindHoldRisk,
   resolveDefaultActiveHour,
   resolveEffectiveLiftTiming,
   resolveGoldenWindowStatus,
   resolveMinDepartHour,
+  resolveOpsCueForDate,
   resolveOriginZone,
   resolvePointAtHour,
   solveAdaptiveRouteDay,
@@ -217,6 +217,38 @@ export function solveCompareResortOnDay(
     arriveByRec,
     pastWindow: Boolean(solved.pastWindow),
   };
+}
+
+const UTF8_ENC = new TextEncoder();
+const COMPARE_MAX_BYTES = 7168;
+
+function fitComparePayloadBudget(payload, maxBytes = COMPARE_MAX_BYTES) {
+  const sizeOf = () => UTF8_ENC.encode(JSON.stringify(payload)).length;
+  if (sizeOf() <= maxBytes) return payload;
+  const rows = Array.isArray(payload.resorts) ? payload.resorts : [];
+  for (let i = rows.length - 1; i >= 0 && sizeOf() > maxBytes; i--) {
+    if (rows[i].events) delete rows[i].events;
+  }
+  for (let i = rows.length - 1; i >= 1 && sizeOf() > maxBytes; i--) {
+    if (Array.isArray(rows[i].advisories) && rows[i].advisories.length > 1) {
+      rows[i].advisories = rows[i].advisories.slice(0, 1);
+    }
+  }
+  for (let i = rows.length - 1; i >= 0 && sizeOf() > maxBytes; i--) {
+    if (typeof rows[i].caveat === 'string' && rows[i].caveat.length > 72) {
+      rows[i].caveat = `${rows[i].caveat.slice(0, 71).trimEnd()}…`;
+    }
+  }
+  for (let i = rows.length - 1; i >= 1 && sizeOf() > maxBytes; i--) {
+    if (rows[i].advisories) delete rows[i].advisories;
+  }
+  for (let i = rows.length - 1; i >= 0 && sizeOf() > maxBytes; i--) {
+    if (rows[i].wind_hold_risk) delete rows[i].wind_hold_risk;
+  }
+  if (rows[0] && Array.isArray(rows[0].advisories) && rows[0].advisories.length > 1 && sizeOf() > maxBytes) {
+    rows[0].advisories = rows[0].advisories.slice(0, 1);
+  }
+  return payload;
 }
 
 export async function executeCompareResorts(
@@ -418,15 +450,13 @@ export async function executeCompareResorts(
       ...(() => {
         const opsMeta = meta.ops_summary || meta.ops_context || null;
         if (!opsMeta) return {};
-        const dayEvents = (Array.isArray(opsMeta.daily_events) ? opsMeta.daily_events : [])
-          .filter((e) => e?.title && (!e.start_date || e.start_date <= dayObj.date) && (!e.end_date || dayObj.date <= e.end_date))
-          .map((e) => String(e.title))
-          .slice(0, 2);
-        const rawRisk = opsMeta.wind_hold_risk ?? opsMeta.wind_hold?.expected_risk;
-        const windRisk = dayObj.horizon_days === 0 ? normalizeWindHoldRisk(rawRisk) : 'NONE';
+        const opsInfo = resolveOpsCueForDate(opsMeta, dayObj.date, { isToday: dayObj.horizon_days === 0 });
+        const dayEvents = opsInfo.events.map((e) => String(e.title)).slice(0, 2);
+        const dayAdvs = opsInfo.advisories.slice(0, 2).map((a) => ({ category: a.category, severity: a.severity }));
         return {
           ...(dayEvents.length > 0 ? { events: dayEvents } : {}),
-          ...(windRisk !== 'NONE' ? { wind_hold_risk: windRisk } : {}),
+          ...(dayAdvs.length > 0 ? { advisories: dayAdvs } : {}),
+          ...(opsInfo.windRisk !== 'NONE' ? { wind_hold_risk: opsInfo.windRisk } : {}),
         };
       })(),
       short_url: buildShortUrl(slug, dirResolved.dir, originZone.geohash, dayObj.date, (dayObj.horizon_days ?? 0) >= 2, canonicalBase),
@@ -459,7 +489,7 @@ export async function executeCompareResorts(
     topUrl,
   });
 
-  return {
+  return fitComparePayloadBudget({
     summary,
     url: topUrl,
     generated_at_utc: compareFeed.generated_at_utc ?? null,
@@ -486,5 +516,5 @@ export async function executeCompareResorts(
     arrive_by: arriveByHour !== null ? formatDecimalClock(arriveByHour) : null,
     resort_count: ranked.length,
     resorts: ranked,
-  };
+  });
 }

@@ -2396,4 +2396,85 @@ test('MCP read-only profile (/mcp/readonly & ?mode=readonly), canonical top-leve
   const caCmpSc = assertToolResultContract('compare_resorts', caCmpReply);
   assert.ok(caCmpSc.url.startsWith('https://ca.drive.ski/'));
   assert.ok(Buffer.byteLength(JSON.stringify(caCmpSc), 'utf8') <= 7168, `compare_resorts CA 11-resort bytes=${Buffer.byteLength(JSON.stringify(caCmpSc), 'utf8')} exceeds 7168`);
+
+  // Worst-case 4 advisories + 3 events payload stays <= 8192 B and passes strict manifest outputSchema
+  const eldoraFeed = JSON.parse(fs.readFileSync(path.join(ROOT, 'api/v1/resorts/eldora.json'), 'utf8'));
+  const targetDate = eldoraFeed.route_days?.[1]?.date || eldoraFeed.route_days?.[0]?.date || '2026-12-21';
+  eldoraFeed.resort.ops_context = {
+    ...(eldoraFeed.resort.ops_context || {}),
+    daily_events: [
+      { title: 'Demo Fest', category: 'festival', impact: 'moderate', note: 'Busy base area', start_date: targetDate, end_date: targetDate },
+      { title: 'Yule Fest', category: 'festival', impact: 'moderate', note: 'Solstice gathering', start_date: targetDate, end_date: targetDate },
+      { title: 'Corona Opening', category: 'terrain_opening', impact: 'low', note: 'New terrain', start_date: targetDate, end_date: targetDate },
+    ],
+    operational_advisories: [
+      { category: 'limited_operations', severity: 'disrupted', scopes: ['all_operations', 'lifts', 'base_services'], start_date: targetDate, end_date: targetDate },
+      { category: 'power_outage', severity: 'disrupted', scopes: ['all_operations', 'base_services'], start_date: targetDate, end_date: targetDate },
+      { category: 'high_wind', severity: 'advisory', scopes: ['upper_mountain', 'lifts'], start_date: targetDate, end_date: targetDate },
+      { category: 'uphill_closed', severity: 'closed', scopes: ['uphill', 'nordic'], start_date: targetDate, end_date: targetDate },
+    ],
+  };
+  const advFetch = async (u) => {
+    const rel = new URL(String(u)).pathname.replace(/^\/+/, '');
+    if (rel === 'api/v1/resorts/eldora.json') {
+      return new Response(JSON.stringify(eldoraFeed), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    const text = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    return new Response(text, { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  const advDepReply = await handleMcpRequest(
+    { jsonrpc: '2.0', id: 16, method: 'tools/call', params: { name: 'get_ski_departure', arguments: { resort: 'eldora', origin: 'Boulder', date: targetDate } } },
+    { fetchImpl: advFetch },
+  );
+  const advDepSc = assertToolResultContract('get_ski_departure', advDepReply);
+  assert.equal(advDepSc.resort_ops.advisories.length, 3);
+  assert.equal(advDepSc.resort_ops.advisories[0].category, 'limited_operations');
+  assert.ok(Buffer.byteLength(JSON.stringify(advDepSc), 'utf8') <= 8192, `worst-case advisory get_ski_departure bytes=${Buffer.byteLength(JSON.stringify(advDepSc), 'utf8')} exceeds 8192`);
+
+  // Verify compare_resorts sorts/validates unsorted + malformed advisories via resolveOpsCueForDate
+  const caFeedWithAdvs = structuredClone(caFeed);
+  caFeedWithAdvs.resorts[caResorts[0]].passes = ['epic'];
+  caFeedWithAdvs.resorts[caResorts[0]].ops_summary = {
+    daily_events: [{ title: 'Base Event', start_date: '2026-12-20', end_date: '2026-12-20' }],
+    operational_advisories: [
+      { category: 'major_event', severity: 'info', scopes: ['base_services'], start_date: '2026-12-20', end_date: '2026-12-20' },
+      { category: 'bogus_cat', severity: 'EXTREME', scopes: ['all_operations'], start_date: '2026-12-20', end_date: '2026-12-20' },
+      { category: 'power_outage', severity: 'DISRUPTED', scopes: ['all_operations'], start_date: '2026-12-20', end_date: '2026-12-20' },
+      { category: 'no_operations', severity: 'closed', scopes: ['all_operations'], start_date: '2026-12-20', end_date: '2026-12-20' },
+    ],
+    wind_hold_risk: 'HIGH',
+  };
+  const caAdvFetch = async (u) => {
+    const s = String(u);
+    const payload = s.includes('compare.json') ? caFeedWithAdvs : s.includes('feeders.json') ? caFeeders : caIdx;
+    return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) };
+  };
+  const caAdvCmpReply = await handleMcpRequest(
+    { jsonrpc: '2.0', id: 17, method: 'tools/call', params: { name: 'compare_resorts', arguments: { origin: 'Sacramento', region: 'ca', pass: 'epic' } } },
+    { baseUrl: 'https://ca.drive.ski', defaultRegion: 'ca', fetchImpl: caAdvFetch },
+  );
+  const caAdvCmpSc = assertToolResultContract('compare_resorts', caAdvCmpReply);
+  assert.deepEqual(caAdvCmpSc.resorts[0].advisories, [
+    { category: 'no_operations', severity: 'closed' },
+    { category: 'power_outage', severity: 'disrupted' },
+  ]);
+  assert.ok(Buffer.byteLength(JSON.stringify(caAdvCmpSc), 'utf8') <= 7168, `compare_resorts CA advisories bytes=${Buffer.byteLength(JSON.stringify(caAdvCmpSc), 'utf8')} exceeds 7168`);
+
+  // Pathological storm-wide budget test: all 10 resorts carrying 4 advisories + events + wind holds stay <= 7168 B
+  const caStormFeed = structuredClone(caFeed);
+  for (const slug of caResorts) {
+    caStormFeed.resorts[slug].ops_summary = structuredClone(caFeedWithAdvs.resorts[caResorts[0]].ops_summary);
+  }
+  const caStormFetch = async (u) => {
+    const s = String(u);
+    const payload = s.includes('compare.json') ? caStormFeed : s.includes('feeders.json') ? caFeeders : caIdx;
+    return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) };
+  };
+  const caStormReply = await handleMcpRequest(
+    { jsonrpc: '2.0', id: 18, method: 'tools/call', params: { name: 'compare_resorts', arguments: { origin: 'Sacramento', region: 'ca' } } },
+    { baseUrl: 'https://ca.drive.ski', defaultRegion: 'ca', fetchImpl: caStormFetch },
+  );
+  const caStormSc = assertToolResultContract('compare_resorts', caStormReply);
+  assert.equal(caStormSc.resorts[0].advisories[0].category, 'no_operations');
+  assert.ok(Buffer.byteLength(JSON.stringify(caStormSc), 'utf8') <= 7168, `compare_resorts CA storm bytes=${Buffer.byteLength(JSON.stringify(caStormSc), 'utf8')} exceeds 7168`);
 });

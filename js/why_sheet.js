@@ -9,6 +9,7 @@
  */
 
 import { getActualScopeMeta } from './core/observed_actuals.js';
+import { formatAdvisoryRowDetail } from './core/parking_ops.js';
 import { isFromMountain, isToMountain } from './core/region.js';
 import {
   formatDurationHuman,
@@ -148,6 +149,14 @@ function buildResortOpsWhySection(vm, activePt) {
     : null;
   const info = resolveOpsCueForDate(ops, vm?.date?.date || null, { isToday, activeLot });
   const rows = [];
+
+  const advRow = formatAdvisoryRowDetail(info.advisories);
+  if (advRow) {
+    const cls = advRow.warn ? 'ds-ops-row__v ds-ops-row__v--warn' : 'ds-ops-row__v';
+    rows.push(
+      `<div class="ds-ops-row"><span class="ds-ops-row__k">${esc(advRow.label)}</span><span class="${cls}">${esc(advRow.text)}</span></div>`,
+    );
+  }
 
   for (const ev of info.events.slice(0, 2)) {
     const detail = ev.note ? `${ev.title} · ${ev.note}` : ev.title;

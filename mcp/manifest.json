@@ -417,6 +417,7 @@
             "additionalProperties": false,
             "required": [
               "events",
+              "advisories",
               "wind_hold_risk",
               "max_gust_mph",
               "snow_check_status",
@@ -435,6 +436,19 @@
                     "category": { "type": ["string", "null"] },
                     "impact": { "type": ["string", "null"] },
                     "note": { "type": "string" }
+                  }
+                }
+              },
+              "advisories": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["category", "severity", "scopes"],
+                  "properties": {
+                    "category": { "type": "string" },
+                    "severity": { "type": "string", "enum": ["info", "advisory", "disrupted", "closed"] },
+                    "scopes": { "type": "array", "items": { "type": "string" } }
                   }
                 }
               },
@@ -776,6 +790,18 @@
                 "golden_window_clock": { "type": ["string", "null"] },
                 "arrive_by_leave_clock": { "type": ["string", "null"] },
                 "events": { "type": "array", "items": { "type": "string" } },
+                "advisories": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["category", "severity"],
+                    "properties": {
+                      "category": { "type": "string" },
+                      "severity": { "type": "string", "enum": ["info", "advisory", "disrupted", "closed"] }
+                    }
+                  }
+                },
                 "wind_hold_risk": { "type": "string", "enum": ["NONE", "ELEVATED", "HIGH"] },
                 "short_url": { "type": "string" }
               }

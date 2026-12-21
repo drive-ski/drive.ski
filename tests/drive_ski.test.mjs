@@ -2657,7 +2657,7 @@ test('Receipts modal renders Option B diverging target table, clear AM/PM metric
 
   const subEl = { textContent: '' };
   const rangeBtn = { textContent: '', setAttribute: () => {}, onclick: null };
-  const bodyEl = { innerHTML: '', querySelectorAll: () => [] };
+  const bodyEl = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] };
   renderReceiptsSheetContent({ rangeBtn, subEl, bodyEl, receipts: awaitingReceipts, rangeKey: 'today' });
   assert.match(subEl.textContent, /New model live · awaiting first graded trips/);
   // Zero prose callout banners or pill spam
@@ -3911,4 +3911,111 @@ test('dark-social buildShareMessage, clipboard vs native share parity, multi-AI 
   for (const needle of ['Claude', 'ChatGPT', 'Gemini', 'https://drive.ski/mcp/readonly', 'command="--copy"']) {
     assert.ok(mcpGuide.includes(needle), `mcp-server/index.html missing ${needle}`);
   }
+});
+
+test('operational_advisories date-scope cleanly for tomorrow, enforce 10-step cue priority, and render in Why sheet', async () => {
+  const { resolveOpsCueForDate, formatAdvisoryRowDetail } = await import('../js/core/parking_ops.js');
+  const opsCtx = {
+    daily_events: [
+      { title: 'Demo Fest', category: 'festival', impact: 'moderate', start_date: '2026-12-20', end_date: '2026-12-20' },
+    ],
+    operational_advisories: [
+      { category: 'limited_operations', severity: 'disrupted', scopes: ['all_operations', 'lifts'], start_date: '2026-12-21', end_date: '2026-12-21' },
+      { category: 'power_outage', severity: 'disrupted', scopes: ['all_operations'], start_date: '2026-12-21', end_date: '2026-12-21' },
+      { category: 'high_wind', severity: 'advisory', scopes: ['upper_mountain', 'lifts'], start_date: '2026-12-21', end_date: '2026-12-21' },
+    ],
+    wind_hold: { expected_risk: 'HIGH', max_gust_ms: 20.5 },
+  };
+
+  // Today (Sun Dec 20): Monday advisories do NOT leak into today
+  const sunInfo = resolveOpsCueForDate(opsCtx, '2026-12-20', { isToday: true });
+  assert.deepEqual(sunInfo.advisories, []);
+  assert.equal(sunInfo.cue?.kind, 'wind');
+
+  // Tomorrow (Mon Dec 21): compound disruption surfaces terse first-party cue & Why row
+  const monInfo = resolveOpsCueForDate(opsCtx, '2026-12-21', { isToday: false });
+  assert.deepEqual(monInfo.advisories.map((a) => a.category), ['limited_operations', 'power_outage', 'high_wind']);
+  assert.equal(monInfo.cue?.text, 'Limited ops · power & wind');
+  assert.equal(monInfo.cue?.tone, 'warn');
+  assert.equal(/\u2014/.test(monInfo.cue?.text || ''), false);
+  const detail = formatAdvisoryRowDetail(monInfo.advisories);
+  assert.equal(detail.label, 'Ops alert');
+  assert.equal(detail.warn, true);
+  assert.match(detail.text, /Limited operations.*Power outage/);
+
+  // Priority: closed > vmsAlert > disrupted > wind HIGH > advisory > events
+  const closedInfo = resolveOpsCueForDate(
+    {
+      vms_parking_alert: 'FULL: ELDORA LOTS FULL',
+      operational_advisories: [{ category: 'no_operations', severity: 'closed', scopes: ['all_operations'], start_date: '2026-12-21', end_date: '2026-12-21' }],
+    },
+    '2026-12-21',
+    { isToday: true },
+  );
+  assert.equal(closedInfo.cue?.text, 'Resort closed · no operations');
+
+  const vmsBeatsDisrupted = resolveOpsCueForDate(
+    {
+      vms_parking_alert: 'FULL: ELDORA LOTS FULL',
+      operational_advisories: [{ category: 'limited_operations', severity: 'disrupted', scopes: ['lifts'], start_date: '2026-12-21', end_date: '2026-12-21' }],
+    },
+    '2026-12-21',
+    { isToday: true },
+  );
+  assert.equal(vmsBeatsDisrupted.cue?.kind, 'vms');
+
+  // Scoped closed (uphill_closed / road access) must NEVER pre-empt VMS or mountain-wide disrupted ops, nor claim full resort closure
+  const scopedClosedBelowDisrupted = resolveOpsCueForDate(
+    {
+      vms_parking_alert: 'FULL: ELDORA LOTS FULL',
+      operational_advisories: [
+        { category: 'uphill_closed', severity: 'closed', scopes: ['uphill', 'nordic'], start_date: '2026-12-21', end_date: '2026-12-21' },
+        { category: 'limited_operations', severity: 'disrupted', scopes: ['all_operations', 'lifts'], start_date: '2026-12-21', end_date: '2026-12-21' },
+      ],
+    },
+    '2026-12-21',
+    { isToday: true },
+  );
+  assert.equal(scopedClosedBelowDisrupted.cue?.kind, 'vms');
+  assert.equal(scopedClosedBelowDisrupted.advisories[0].category, 'limited_operations');
+
+  const scopedAccessClosed = resolveOpsCueForDate(
+    {
+      operational_advisories: [
+        { category: 'access_disruption', severity: 'closed', scopes: ['road_access'], start_date: '2026-12-21', end_date: '2026-12-21' },
+      ],
+    },
+    '2026-12-21',
+    { isToday: false },
+  );
+  assert.equal(scopedAccessClosed.cue?.text, 'Access disruption');
+  assert.notEqual(scopedAccessClosed.cue?.text, 'Resort closed · no operations');
+
+  // End-to-end Why sheet rendering includes Ops alert row for Tomorrow (isToday: false)
+  const { renderWhySheetContent } = await import('../js/why_sheet.js');
+  const titleEl = { textContent: '' };
+  const subEl = { textContent: '' };
+  const bodyEl = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] };
+  const activePt = { hour: 8, durationS: 2400, delayMin: 2, route: 'CO-119', status: 'OPEN', past: false, snowMmH: 0, tempC: 0 };
+  renderWhySheetContent({
+    titleEl,
+    subEl,
+    bodyEl,
+    vm: {
+      resort: { slug: 'eldora', name: 'Eldora', liftOpen: '09:00', liftClose: '16:00', opsContext: opsCtx, parkToLiftMin: 20, dataQuality: 'medium' },
+      date: { key: 'tomorrow', date: '2026-12-21', label: 'Mon Dec 21', shortLabel: 'Mon', dayKind: 'weekday', isHoliday: false },
+      dir: 'wb',
+      origin: { label: 'Boulder', displayLabel: 'Boulder' },
+      hourly: [activePt],
+      freeFlowS: 2280,
+    },
+    activePt,
+    onJumpHour: () => {},
+  });
+  assert.match(bodyEl.innerHTML, /Mountain &amp; Parking/);
+  assert.match(bodyEl.innerHTML, /Ops alert/);
+  assert.match(bodyEl.innerHTML, /Limited operations · Power outage/);
+
+  const emptyInfo = resolveOpsCueForDate(null, '2026-12-21', { isToday: false });
+  assert.deepEqual(emptyInfo.advisories, []);
 });

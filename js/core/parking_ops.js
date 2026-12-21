@@ -237,6 +237,142 @@ function buildTerseVmsCue(vmsAlert, { hardLockoutPolicy = null } = {}) {
   return `Highway sign: ${clipped}`;
 }
 
+const ADVISORY_SEVERITY_RANK = Object.freeze({
+  closed: 4,
+  disrupted: 3,
+  advisory: 2,
+  info: 1,
+});
+
+const ADVISORY_SHORT_LABELS = Object.freeze({
+  no_operations: 'No operations',
+  limited_operations: 'Limited ops',
+  limited_services: 'Limited services',
+  high_wind: 'High wind',
+  power_outage: 'Power outage',
+  avalanche_mitigation: 'Avalanche work',
+  access_disruption: 'Access disruption',
+  uphill_closed: 'Uphill closed',
+  terrain_opening: 'New terrain open',
+  major_event: 'Resort event',
+});
+
+const ADVISORY_DETAIL_LABELS = Object.freeze({
+  no_operations: 'No operations (closed)',
+  limited_operations: 'Limited operations',
+  limited_services: 'Limited base services',
+  high_wind: 'High wind impacts',
+  power_outage: 'Power outage',
+  avalanche_mitigation: 'Avalanche mitigation',
+  access_disruption: 'Access disruption',
+  uphill_closed: 'Uphill access closed',
+  terrain_opening: 'New terrain opening',
+  major_event: 'Major resort event',
+});
+
+const ADVISORY_CAUSE_SHORT = Object.freeze({
+  power_outage: 'power',
+  high_wind: 'wind',
+  avalanche_mitigation: 'avy work',
+  access_disruption: 'access',
+  limited_services: 'services',
+});
+
+function isFullResortClosure(adv) {
+  if (!adv || typeof adv !== 'object') return false;
+  if (adv.category === 'no_operations') return true;
+  return adv.severity === 'closed' && Array.isArray(adv.scopes) && adv.scopes.includes('all_operations');
+}
+
+function advisoryDisplayRank(adv) {
+  if (isFullResortClosure(adv)) return 5;
+  if (adv.severity === 'disrupted') return 4;
+  if (adv.severity === 'closed') return 3;
+  if (adv.severity === 'advisory') return 2;
+  return 1;
+}
+
+function normalizeOperationalAdvisories(rawList, dateIso) {
+  if (!Array.isArray(rawList) || !dateIso) return [];
+  return rawList
+    .filter((a) => {
+      if (!a || typeof a !== 'object') return false;
+      const cat = String(a.category || '').trim().toLowerCase();
+      const sev = String(a.severity || '').trim().toLowerCase();
+      if (!ADVISORY_SHORT_LABELS[cat] || !ADVISORY_SEVERITY_RANK[sev]) return false;
+      if (a.start_date && dateIso < a.start_date) return false;
+      if (a.end_date && dateIso > a.end_date) return false;
+      return true;
+    })
+    .map((a) => ({
+      category: String(a.category).trim().toLowerCase(),
+      severity: String(a.severity).trim().toLowerCase(),
+      scopes: Array.isArray(a.scopes) ? a.scopes.map((s) => String(s).trim().toLowerCase()).filter(Boolean) : [],
+      start_date: a.start_date || dateIso,
+      end_date: a.end_date || a.start_date || dateIso,
+    }))
+    .sort((a, b) => advisoryDisplayRank(b) - advisoryDisplayRank(a));
+}
+
+export function formatAdvisoryCue(advisories) {
+  if (!Array.isArray(advisories) || advisories.length === 0) return null;
+  const top = advisories[0];
+  const cats = advisories.map((a) => a.category);
+  const tone = top.severity === 'info' ? 'neutral' : 'warn';
+  if (advisories.some(isFullResortClosure)) {
+    return { text: 'Resort closed · no operations', tone: 'warn', kind: 'advisory' };
+  }
+  const causes = cats.filter((c) => ADVISORY_CAUSE_SHORT[c]).map((c) => ADVISORY_CAUSE_SHORT[c]);
+  if (cats.includes('limited_operations')) {
+    const suffix = causes.length >= 2 ? ` · ${causes.slice(0, 2).join(' & ')}` : (causes.length === 1 ? ` · ${causes[0]}` : '');
+    return { text: `Limited ops${suffix}`, tone: 'warn', kind: 'advisory' };
+  }
+  if (top.severity === 'disrupted' && top.category === 'power_outage') {
+    return { text: 'Power outage · ops disrupted', tone: 'warn', kind: 'advisory' };
+  }
+  if (top.category === 'uphill_closed') {
+    return { text: 'Uphill access closed', tone: 'warn', kind: 'advisory' };
+  }
+  if (top.category === 'high_wind' && top.severity === 'advisory') {
+    return { text: 'High wind advisory', tone: 'warn', kind: 'advisory' };
+  }
+  return { text: ADVISORY_SHORT_LABELS[top.category] || 'Ops advisory', tone, kind: 'advisory' };
+}
+
+export function formatAdvisoryRowDetail(advisories) {
+  if (!Array.isArray(advisories) || advisories.length === 0) return null;
+  const top = advisories[0];
+  const labels = advisories.slice(0, 3).map((a) => ADVISORY_DETAIL_LABELS[a.category] || a.category);
+  return {
+    label: isFullResortClosure(top) ? 'Mountain ops' : (top.severity === 'disrupted' ? 'Ops alert' : 'Ops notice'),
+    text: labels.join(' · '),
+    warn: top.severity !== 'info',
+  };
+}
+
+export function buildMcpResortOpsPayload(opsContext, opsInfo, clipFn) {
+  if (!opsContext) return null;
+  const clip = typeof clipFn === 'function' ? clipFn : (s, n) => String(s || '').slice(0, n);
+  return {
+    events: (opsInfo.events || []).slice(0, 3).map((e) => ({
+      title: clip(e.title, 60),
+      category: e.category ? String(e.category) : null,
+      impact: e.impact ? String(e.impact) : null,
+      note: clip(e.note || '', 80),
+    })),
+    advisories: (opsInfo.advisories || []).slice(0, 3).map((a) => ({
+      category: a.category,
+      severity: a.severity,
+      scopes: Array.isArray(a.scopes) ? a.scopes.slice(0, 4) : [],
+    })),
+    wind_hold_risk: opsInfo.windRisk,
+    max_gust_mph: opsInfo.maxGustMph,
+    snow_check_status: opsInfo.snowCheck?.status || 'UNCONFIRMED',
+    vms_parking_alert: opsInfo.vmsAlert ? clip(opsInfo.vmsAlert, 96) : null,
+    calibration_status: String(opsContext?.calibration?.status || 'INSUFFICIENT_DATA'),
+  };
+}
+
 /**
  * Resolve ultra-terse (3-7 word), physically verified hero cue and structured
  * mountain-ops facts for a target ISO date. Zero unproven inference.
@@ -244,17 +380,20 @@ function buildTerseVmsCue(vmsAlert, { hardLockoutPolicy = null } = {}) {
 export function resolveOpsCueForDate(opsContext, dateIso, { isToday = false, activeLot = null } = {}) {
   const hasOps = Boolean(opsContext && typeof opsContext === 'object');
   if (!hasOps && !activeLot?.turnoverActive) {
-    return { cue: null, events: [], windRisk: 'NONE', maxGustMph: null, snowCheck: null, vmsAlert: null };
+    return { cue: null, events: [], advisories: [], windRisk: 'NONE', maxGustMph: null, snowCheck: null, vmsAlert: null };
   }
   const safeOps = hasOps ? opsContext : {};
   const allEvents = Array.isArray(safeOps.daily_events) ? safeOps.daily_events : [];
   const events = dateIso
     ? allEvents.filter((e) => e && e.title && (!e.start_date || e.start_date <= dateIso) && (!e.end_date || dateIso <= e.end_date))
     : [];
+  const advisories = normalizeOperationalAdvisories(safeOps.operational_advisories, dateIso);
+  const topAdv = advisories[0] || null;
+  const advCue = topAdv ? formatAdvisoryCue(advisories) : null;
 
   const windObj = safeOps.wind_hold || {};
-  const windRisk = isToday ? normalizeWindHoldRisk(windObj.expected_risk) : 'NONE';
-  const maxGustMs = Number(windObj.max_gust_ms);
+  const windRisk = isToday ? normalizeWindHoldRisk(windObj.expected_risk ?? safeOps.wind_hold_risk) : 'NONE';
+  const maxGustMs = Number(windObj.max_gust_ms ?? safeOps.max_gust_ms);
   const maxGustMph = isToday && Number.isFinite(maxGustMs) && maxGustMs > 0 ? Math.round(maxGustMs * MS_TO_MPH) : null;
 
   const rawSnow = safeOps.snow_check || null;
@@ -268,19 +407,24 @@ export function resolveOpsCueForDate(opsContext, dateIso, { isToday = false, act
     : null;
 
   const vmsAlert = isToday && safeOps.vms_parking_alert ? String(safeOps.vms_parking_alert).trim() : null;
-
   const hardLockoutPolicy = String(safeOps.hard_lockout_policy || activeLot?.hardLockoutPolicy || '').trim() || null;
 
   let cue = null;
-  if (vmsAlert) {
+  if (topAdv && isFullResortClosure(topAdv) && advCue) {
+    cue = advCue;
+  } else if (vmsAlert) {
     const vmsTxt = buildTerseVmsCue(vmsAlert, { hardLockoutPolicy });
     if (vmsTxt) cue = { text: vmsTxt, tone: 'warn', kind: 'vms' };
+  } else if (topAdv?.severity === 'disrupted' && advCue) {
+    cue = advCue;
   } else if (windRisk === 'HIGH') {
     cue = {
       text: maxGustMph ? `Wind hold risk · ${formatSpeed(maxGustMph)} gusts` : 'Wind hold risk today',
       tone: 'warn',
       kind: 'wind',
     };
+  } else if ((topAdv?.severity === 'closed' || topAdv?.severity === 'advisory') && advCue) {
+    cue = advCue;
   } else if (events.length > 0) {
     const primaryEv = events[0];
     const cleanTitle = String(primaryEv.title).trim();
@@ -291,6 +435,8 @@ export function resolveOpsCueForDate(opsContext, dateIso, { isToday = false, act
     cue = { text: `${confirmedIn}" fell vs ${forecastIn}" forecast`, tone: 'warn', kind: 'snow' };
   } else if (windRisk === 'ELEVATED' && maxGustMph) {
     cue = { text: `Gusty ridges · ${formatSpeed(maxGustMph)}`, tone: 'warn', kind: 'wind' };
+  } else if (topAdv?.severity === 'info' && advCue) {
+    cue = advCue;
   } else if (activeLot?.turnoverActive) {
     cue = {
       text: activeLot.savedVsPeakMin >= 4 ? 'Midday turnover · close lots open' : 'Parking opening · shorter walk',
@@ -302,7 +448,7 @@ export function resolveOpsCueForDate(opsContext, dateIso, { isToday = false, act
     cue = { text: `Later lot: ${activeLot.lotName}${deltaTxt}`, tone: 'neutral', kind: 'lot' };
   }
 
-  return { cue, events, windRisk, maxGustMph, snowCheck, vmsAlert };
+  return { cue, events, advisories, windRisk, maxGustMph, snowCheck, vmsAlert };
 }
 
 /**

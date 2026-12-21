@@ -7,6 +7,7 @@
  * receive identical adaptive multi-gateway answers.
  */
 
+import { buildMcpResortOpsPayload } from '../js/core/parking_ops.js';
 import {
   getRegionResortSlugs,
   inferCatchmentId,
@@ -460,21 +461,7 @@ async function executeSkiDeparture(safeArgs, { baseUrl, publicBaseUrl, regionCfg
     ...(activeLot?.hardLockoutPolicy ? { hard_lockout_policy: activeLot.hardLockoutPolicy } : {}),
     ...(isTodayMcp && activeLot?.lockoutActive ? { lockout_active: true } : {}),
   };
-  const resortOps = vm.resort.opsContext
-    ? {
-        events: opsInfo.events.slice(0, 3).map((e) => ({
-          title: clipText(e.title, 60),
-          category: e.category ? String(e.category) : null,
-          impact: e.impact ? String(e.impact) : null,
-          note: clipText(e.note || '', 80),
-        })),
-        wind_hold_risk: opsInfo.windRisk,
-        max_gust_mph: opsInfo.maxGustMph,
-        snow_check_status: opsInfo.snowCheck?.status || 'UNCONFIRMED',
-        vms_parking_alert: opsInfo.vmsAlert ? clipText(opsInfo.vmsAlert, 96) : null,
-        calibration_status: String(vm.resort.opsContext?.calibration?.status || 'INSUFFICIENT_DATA'),
-      }
-    : null;
+  const resortOps = buildMcpResortOpsPayload(vm.resort.opsContext, opsInfo, clipText);
 
   return {
     summary,
