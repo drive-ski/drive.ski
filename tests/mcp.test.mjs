@@ -2219,6 +2219,20 @@ test('MCP read-only profile (/mcp/readonly & ?mode=readonly), canonical top-leve
 
   assert.equal(READONLY_TOOL_DEFINITIONS.length, 5);
   assert.ok(READONLY_TOOL_DEFINITIONS.every((t) => t.annotations?.readOnlyHint === true));
+  // Ratchet: JSON Schema `required` arrays across every tool inputSchema/outputSchema must have uniqueItems (no duplicate keys)
+  const checkUniqueRequired = (node, label) => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node.required)) {
+      assert.equal(new Set(node.required).size, node.required.length, `Duplicate required keys in ${label}: ${node.required.join(',')}`);
+    }
+    for (const [k, v] of Object.entries(node)) {
+      if (v && typeof v === 'object') checkUniqueRequired(v, `${label}.${k}`);
+    }
+  };
+  for (const t of TOOL_DEFINITIONS) {
+    checkUniqueRequired(t.inputSchema, `${t.name}.inputSchema`);
+    checkUniqueRequired(t.outputSchema, `${t.name}.outputSchema`);
+  }
   assert.equal(isReadOnlyMcpUrl('https://drive.ski/mcp/readonly'), true);
   assert.equal(isReadOnlyMcpUrl('https://drive.ski/mcp?mode=readonly'), true);
   assert.equal(isReadOnlyMcpUrl('https://drive.ski/mcp?readonly=1'), true);

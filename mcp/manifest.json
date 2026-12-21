@@ -188,7 +188,6 @@
         "additionalProperties": false,
         "required": [
           "summary",
-          "url",
           "generated_at_utc",
           "local_time",
           "feed_age_s",
