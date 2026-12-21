@@ -12,10 +12,12 @@ import {
   MAX_MCP_BATCH,
   MAX_MCP_BYTES,
   MCP_PROTOCOL_VERSION,
+  READONLY_TOOL_DEFINITIONS,
   RESOURCE_DEFINITIONS,
   SERVER_INFO,
   TOOL_DEFINITIONS,
   handleMcpRequest,
+  isReadOnlyMcpUrl,
   negotiateProtocolVersion,
 } from './tools.mjs';
 
@@ -46,9 +48,13 @@ export default {
       return new Response(null, { status: 204, headers: CORS_HEADERS });
     }
 
-    if (request.method === 'GET' && (url.pathname === '/' || url.pathname === '/mcp')) {
+    const isMcpPath = url.pathname === '/' || url.pathname === '/mcp' || url.pathname === '/mcp/readonly';
+    const readOnly = isReadOnlyMcpUrl(url);
+    const activeTools = readOnly ? READONLY_TOOL_DEFINITIONS : TOOL_DEFINITIONS;
+
+    if (request.method === 'GET' && isMcpPath) {
       const accept = String(request.headers.get('Accept') || '').toLowerCase();
-      if (url.pathname === '/mcp' && accept.includes('text/event-stream')) {
+      if ((url.pathname === '/mcp' || url.pathname === '/mcp/readonly') && accept.includes('text/event-stream')) {
         return new Response(
           JSON.stringify({ error: 'Method Not Allowed: SSE stream not supported on GET /mcp; use POST /mcp.' }),
           {
@@ -67,10 +73,11 @@ export default {
           server: SERVER_INFO,
           protocolVersion: MCP_PROTOCOL_VERSION,
           transport: 'streamable-http',
-          endpoint: '/mcp',
+          endpoint: readOnly ? '/mcp/readonly' : '/mcp',
+          ...(readOnly ? { profile: 'readonly' } : {}),
           region: inferHostRegionId(baseUrl) || 'co',
           regions: Object.keys(KNOWN_REGIONS),
-          tools: TOOL_DEFINITIONS.map((t) => t.name),
+          tools: activeTools.map((t) => t.name),
           resources: RESOURCE_DEFINITIONS.map((r) => r.uri),
           serverCard: `${publicBaseUrl}/.well-known/mcp/server-card.json`,
           docs: `${publicBaseUrl}/agents.html`,
@@ -86,7 +93,7 @@ export default {
       );
     }
 
-    if (request.method !== 'POST' || (url.pathname !== '/mcp' && url.pathname !== '/')) {
+    if (request.method !== 'POST' || !isMcpPath) {
       return new Response(JSON.stringify({ error: 'Method Not Allowed' }), {
         status: 405,
         headers: { 'Content-Type': 'application/json', Allow: 'GET, POST, OPTIONS', ...CORS_HEADERS },
@@ -113,7 +120,7 @@ export default {
     }
 
     const allowFeedbackRelay = !request.headers.get('X-Drive-Ski-Relay') && url.origin !== publicBaseUrl;
-    const mcpOpts = { baseUrl, requestUrl: request.url, allowFeedbackRelay };
+    const mcpOpts = { baseUrl, requestUrl: request.url, allowFeedbackRelay, readOnly };
 
     if (Array.isArray(body)) {
       if (body.length === 0) {

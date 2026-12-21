@@ -4,10 +4,11 @@
 
 ## Recommended Agent Workflow
 
-1. **Hosted Streamable HTTP MCP Endpoint (zero auth, protocol `2025-06-18`, backward-compatible with `2025-03-26`):**
-   - Endpoint: `https://drive.ski/mcp` (local stdio: `mcp/server.mjs`)
-   - Tools (all emit 100% `snake_case` `structuredContent` matching JSON Schema `outputSchema`, normalized in v2.1.0):
-     - `get_ski_departure(resort, origin, direction, date, arrive_by, confidence_level)`: single-resort departure timing, 15-min interpolated `arrive_by_recommendation` (`typical` or `conservative` using upper forecast travel-time range `high_s`), hourly travel-time range (`low_s` to `high_s`), multi-gateway route, live CDOT corridor controls (`traction_law_summary`), and `short_url`.
+1. **Hosted Streamable HTTP MCP Endpoint (zero auth, protocol `2025-11-25`, backward-compatible with `2025-06-18` and `2025-03-26`):**
+   - Full Endpoint (6 tools including free `submit_feedback`): `https://drive.ski/mcp` (local stdio: `npx -y drive-ski-mcp`)
+   - Read-Only Connector Profile (5 read-only tools for Claude, ChatGPT, and Gemini connectors): `https://drive.ski/mcp/readonly` (or `https://drive.ski/mcp?mode=readonly`)
+   - Tools (all emit 100% `snake_case` `structuredContent` matching JSON Schema `outputSchema` with canonical clickable `url`):
+     - `get_ski_departure(resort, origin, direction, date, arrive_by, confidence_level)`: single-resort departure timing, 15-min interpolated `arrive_by_recommendation` (`typical` or `conservative` using upper forecast travel-time range `high_s`), hourly travel-time range (`low_s` to `high_s`), multi-gateway route, live CDOT corridor controls (`traction_law_summary`), and canonical `url` / `short_url`.
      - `compare_resorts(origin, direction, date, pass, resorts, arrive_by, confidence_level, sort_by)`: rank up to all 9 Colorado resorts door-to-door in one call, filtered by `pass` (`epic`, `ikon`, `independent`) or resort list.
      - `get_corridor_status(corridor)`: live directional CDOT radar speeds, C.R.S. 42-4-106 traction/chain summaries, MEXL status, closures, and NWS alerts (strict 7-corridor enum filter).
      - `list_resorts()`: all 9 resorts with season pass affiliations (`passes`, `pass_season`), lift hours, `data_quality`, and live corridor summary.

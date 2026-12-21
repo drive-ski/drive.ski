@@ -23,7 +23,7 @@ import { buildObservedActualStatParts } from './core/observed_actuals.js';
 import { attachCurveScrub, renderWaveCurve } from './curve.js';
 import {
   LIVE_REFRESH_INTERVAL_MS, RECEIPTS_CACHE_TTL_MS, RESORT_CACHE_TTL_MS, VISIBILITY_REFRESH_MIN_AGE_MS,
-  bindLiveRefreshLifecycle, bindShareAndInstallControls, consumeBootPrefetch, createDeferredAnalyticsBridge,
+  bindLiveRefreshLifecycle, bindShareAndInstallControls, buildShareMessage, consumeBootPrefetch, createDeferredAnalyticsBridge,
   createTtlFeedCache, escHtml as esc, fetchJsonNoCache as fetchJson, hidePopoverById as hidePopover,
   hydrateBootFeeds, isPickerPopoverOpen, isPopoverOpen, loadSavedAppState, recordMorningWbVisit,
   saveAppState, shouldSmartFlipToReturn, showToastMessage as showToast, wireDeferredErrorAndLifecycle,
@@ -752,9 +752,7 @@ function wireControls() {
       resort: state.resort, dir: state.dir, geohash: state.geohash,
       date: state.date, includeDate: state.vm?.date?.key === 'outlook',
     })}`,
-    getShareText: () => (state.vm
-      ? `${state.vm.origin.displayLabel} ${isToMountain(state.vm.dir) ? '->' : '<-'} ${state.vm.resort.short} (${state.vm.date.shortLabel})`
-      : (window.location.host || 'drive.ski')),
+    getShareText: () => buildShareMessage(state.vm, state.vm ? getCurrentActivePoint(state.vm) : null, window.location.host || 'drive.ski'),
     onShared: (shareMethod) => {
       const curVm = state.vm;
       analyticsBridge.defer((m) => m.analytics.track('link_shared', { ...buildTripProps(m, curVm), share_method: shareMethod }));

@@ -32,6 +32,8 @@ import {
 import {
   VALID_CONFIDENCE_LEVELS,
   VALID_CORRIDORS,
+  CORRIDOR_GUIDE_SLUGS,
+  FEEDBACK_CATEGORIES,
   VALID_DETAIL_MODES,
   bandBounds,
   buildMcpPrompt,
@@ -43,6 +45,8 @@ import {
   inferMcpRegionFromArgs,
   inferRegionForResort,
   isPlainObject,
+  isReadOnlyMcpUrl,
+  isSameMcpEndpoint,
   resolveMcpArriveBy,
   resolveMcpCorridor,
   resolveMcpDate,
@@ -68,6 +72,7 @@ import manifest from './manifest.json' with { type: 'json' };
 export {
   DEFAULT_UPSTREAM_TIMEOUT_MS,
   VALID_CORRIDORS,
+  isReadOnlyMcpUrl,
   resolveMcpArriveBy,
   resolveMcpDate,
   resolveMcpDirection,
@@ -83,6 +88,12 @@ export const SUPPORTED_PROTOCOL_VERSIONS = new Set(
 export const SERVER_INFO = manifest.serverInfo;
 export const SERVER_INSTRUCTIONS = typeof manifest.instructions === 'string' ? manifest.instructions : '';
 export const TOOL_DEFINITIONS = manifest.tools;
+export const READONLY_TOOL_DEFINITIONS = Object.freeze(
+  TOOL_DEFINITIONS.filter((t) => t?.annotations?.readOnlyHint === true),
+);
+export const READONLY_SERVER_INSTRUCTIONS = SERVER_INSTRUCTIONS
+  .replace(/\s*Call submit_feedback[\s\S]*$/i, '')
+  .trim();
 const REGIONS_RESOURCE_DEF = Object.freeze({
   uri: 'drive://regions',
   name: 'regions',
@@ -185,6 +196,7 @@ async function executeListResorts({ baseUrl, publicBaseUrl, fetchImpl, timeoutMs
   return {
     generated_at_utc: idx?.generated_at_utc ?? null,
     local_time: idx?.local_time ?? null,
+    url: `${publicBaseUrl.replace(/\/+$/, '')}/?utm_source=mcp`,
     live_endpoint: idx?.endpoints?.live ?? `${publicBaseUrl}/api/v1/live.json`,
     compare_endpoint: idx?.endpoints?.compare ?? `${publicBaseUrl}/api/v1/compare.json`,
     resorts: rawResorts.map((r) => ({
@@ -204,7 +216,7 @@ async function executeListResorts({ baseUrl, publicBaseUrl, fetchImpl, timeoutMs
   };
 }
 
-async function executeCorridorStatus(safeArgs, { baseUrl, regionCfg = null, fetchImpl, timeoutMs }) {
+async function executeCorridorStatus(safeArgs, { baseUrl, publicBaseUrl = 'https://drive.ski', regionCfg = null, fetchImpl, timeoutMs }) {
   let filter = null;
   if (!regionCfg) {
     filter = resolveMcpCorridor(safeArgs.corridor);
@@ -225,16 +237,20 @@ async function executeCorridorStatus(safeArgs, { baseUrl, regionCfg = null, fetc
     filter = resolveMcpCorridor(safeArgs.corridor, liveKeys.length > 0 ? liveKeys : null, regionCfg);
   }
   const corridors = filter ? (allCorridors[filter] ? { [filter]: allCorridors[filter] } : {}) : allCorridors;
+  const cleanRoot = publicBaseUrl.replace(/\/+$/, '');
+  const guideSlug = filter ? CORRIDOR_GUIDE_SLUGS[filter] : null;
+  const canonicalUrl = guideSlug ? `${cleanRoot}/corridors/${guideSlug}/?utm_source=mcp` : `${cleanRoot}/?utm_source=mcp`;
   return {
     generated_at_utc: live?.generated_at_utc ?? null,
     local_time: live?.local_time ?? null,
+    url: canonicalUrl,
     corridor_filter: filter,
     corridors,
     active_alerts: Array.isArray(live?.active_alerts) ? live.active_alerts : [],
   };
 }
 
-async function executeAccuracyReceipts(safeArgs, { baseUrl, fetchImpl, timeoutMs }) {
+async function executeAccuracyReceipts(safeArgs, { baseUrl, publicBaseUrl = 'https://drive.ski', fetchImpl, timeoutMs }) {
   const detail = resolveMcpEnum(safeArgs.detail, 'detail', VALID_DETAIL_MODES, 'summary');
   const limit = resolveMcpLimit(safeArgs.limit, detail === 'full' ? 50 : 5, 1, 50);
   const receipts = await fetchJson(baseUrl, 'api/v1/receipts.json', fetchImpl, { timeoutMs, cacheTtlS: 120 });
@@ -247,6 +263,7 @@ async function executeAccuracyReceipts(safeArgs, { baseUrl, fetchImpl, timeoutMs
   const baseOut = {
     generated_at_utc: receipts?.generated_at_utc ?? null,
     local_time: receipts?.local_time ?? null,
+    url: `${publicBaseUrl.replace(/\/+$/, '')}/?utm_source=mcp`,
     detail,
     limit,
     total_graded_count: rawGraded.length,
@@ -405,6 +422,14 @@ async function executeSkiDeparture(safeArgs, { baseUrl, publicBaseUrl, regionCfg
     ? { detour_name: rawDetour.detourName, closed_label: rawDetour.closedLabel }
     : null;
   const driveBreakdown = buildDriveBreakdownMcp(optPt, vm);
+  const shortUrl = buildShortUrl(
+    slug,
+    dirResolved.dir,
+    vm.origin.geohash,
+    vm.date?.date || null,
+    vm.date?.key === 'outlook',
+    publicBaseUrl,
+  );
   const summary = buildDepartureSummaryMcp({
     vm,
     optHour,
@@ -414,6 +439,7 @@ async function executeSkiDeparture(safeArgs, { baseUrl, publicBaseUrl, regionCfg
     estAtLift: estAtLiftLocal,
     detour: detourNotice,
     candidatesAtOpt,
+    shortUrl,
   });
 
   const goldenWindowStatus = vm.goldenWindowStatus || resolveGoldenWindowStatus(vm);
@@ -578,30 +604,9 @@ async function executeSkiDeparture(safeArgs, { baseUrl, publicBaseUrl, regionCfg
       if (missExplanation) row.miss_explanation = missExplanation;
       return row;
     }),
-    short_url: buildShortUrl(slug, dirResolved.dir, vm.origin.geohash, vm.date?.date || null, vm.date?.key === 'outlook', publicBaseUrl),
+    url: shortUrl,
+    short_url: shortUrl,
   };
-}
-
-const FEEDBACK_CATEGORIES = new Set([
-  'wrong_prediction',
-  'missing_data',
-  'tool_bug',
-  'schema_or_docs_gap',
-  'feature_request',
-  'other',
-]);
-
-function isSameMcpEndpoint(requestUrl, targetEndpoint) {
-  if (!requestUrl || !targetEndpoint) return false;
-  try {
-    const reqU = new URL(String(requestUrl));
-    const endU = new URL(String(targetEndpoint));
-    const reqPath = reqU.pathname.replace(/\/+$/, '') || '/';
-    const endPath = endU.pathname.replace(/\/+$/, '') || '/';
-    return reqU.origin === endU.origin && (reqPath === endPath || (reqPath === '/' && endPath === '/mcp'));
-  } catch {
-    return false;
-  }
 }
 
 async function executeSubmitFeedback(
@@ -824,6 +829,8 @@ export async function handleMcpRequest(msg, opts = {}) {
   }
   const params = isPlainObject(msg.params) ? msg.params : {};
 
+  const readOnly = Boolean(opts.readOnly);
+
   try {
     if (method === 'initialize') {
       const initResult = {
@@ -831,11 +838,14 @@ export async function handleMcpRequest(msg, opts = {}) {
         capabilities: { tools: {}, resources: {}, prompts: {} },
         serverInfo: SERVER_INFO,
       };
-      if (SERVER_INSTRUCTIONS) initResult.instructions = SERVER_INSTRUCTIONS;
+      const instructions = readOnly ? READONLY_SERVER_INSTRUCTIONS : SERVER_INSTRUCTIONS;
+      if (instructions) initResult.instructions = instructions;
       return { jsonrpc: '2.0', id, result: initResult };
     }
     if (method === 'ping') return { jsonrpc: '2.0', id, result: {} };
-    if (method === 'tools/list') return { jsonrpc: '2.0', id, result: { tools: TOOL_DEFINITIONS } };
+    if (method === 'tools/list') {
+      return { jsonrpc: '2.0', id, result: { tools: readOnly ? READONLY_TOOL_DEFINITIONS : TOOL_DEFINITIONS } };
+    }
     if (method === 'prompts/list') return { jsonrpc: '2.0', id, result: { prompts: PROMPT_DEFINITIONS } };
     if (method === 'prompts/get') {
       if (params.arguments !== undefined && params.arguments !== null && !isPlainObject(params.arguments)) {
@@ -893,6 +903,16 @@ export async function handleMcpRequest(msg, opts = {}) {
       }
       if (!KNOWN_TOOL_NAMES.has(toolName)) {
         return { jsonrpc: '2.0', id, error: { code: -32602, message: `Unknown tool: ${toolName}` } };
+      }
+      if (readOnly && toolName === 'submit_feedback') {
+        return {
+          jsonrpc: '2.0',
+          id,
+          error: {
+            code: -32602,
+            message: 'Tool submit_feedback is disabled in read-only mode; use https://drive.ski/mcp or email dan@drive.ski.',
+          },
+        };
       }
       if (params.arguments !== undefined && params.arguments !== null && !isPlainObject(params.arguments)) {
         return { jsonrpc: '2.0', id, error: { code: -32602, message: 'Invalid params: arguments must be an object' } };

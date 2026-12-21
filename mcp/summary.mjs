@@ -165,18 +165,20 @@ export function buildDepartureSummaryMcp({
   estAtLift,
   detour,
   candidatesAtOpt,
+  shortUrl = null,
 }) {
   const goingUp = isToMountain(vm.dir);
   const goingHome = isFromMountain(vm.dir);
   const fromLbl = goingUp ? vm.origin.displayLabel : vm.resort.short;
   const toLbl = goingUp ? vm.resort.short : vm.origin.displayLabel;
   const dayLbl = vm.date?.shortLabel || vm.date?.date || 'today';
+  const linkTail = shortUrl ? ` Live curve: ${shortUrl}` : '';
 
   if (vm.pastWindow || !optPt || !Number.isFinite(optHour)) {
-    return `Ski-day departure window has passed for ${fromLbl} to ${toLbl} (${dayLbl}).`;
+    return `Ski-day departure window has passed for ${fromLbl} to ${toLbl} (${dayLbl}).${linkTail}`;
   }
   if (optPt.closed || vm.verdict === 'DONT_GO') {
-    return `Do not go: ${vm.resort.corridorId} closure blocks ${fromLbl} to ${toLbl} (${dayLbl}).`;
+    return `Do not go: ${vm.resort.corridorId} closure blocks ${fromLbl} to ${toLbl} (${dayLbl}).${linkTail}`;
   }
 
   const leaveClock = formatDecimalClock(optHour);
@@ -213,6 +215,7 @@ export function buildDepartureSummaryMcp({
   else if (isTodayVm(vm) && vm.liveCorridor?.traction_law_summary) notes.push('Traction law active');
   if (breakdown?.road_condition && breakdown.road_condition !== 'Dry') notes.push(`Surface: ${breakdown.road_condition}`);
   if (notes.length > 0) sentences.push(`${notes.join('. ')}.`);
+  if (shortUrl) sentences.push(`Live curve: ${shortUrl}`);
 
   return sentences.join(' ');
 }
@@ -220,16 +223,17 @@ export function buildDepartureSummaryMcp({
 /**
  * Build a crisp 1-sentence top-3 summary for `compare_resorts`.
  */
-export function buildCompareSummaryMcp({ originLabel, dayLabel, dir, passFilter, ranked }) {
+export function buildCompareSummaryMcp({ originLabel, dayLabel, dir, passFilter, ranked, topUrl = null }) {
   const open = (ranked || []).filter((r) => r.verdict !== 'DONT_GO' && r.verdict !== 'WINDOW_PASSED' && r.optimal_duration_human);
   const scope = passFilter ? `${passFilter.toUpperCase()} ` : '';
   const dirPhrase = isFromMountain(dir) ? `back to ${originLabel}` : `from ${originLabel}`;
+  const linkTail = topUrl ? ` Live curve: ${topUrl}` : '';
   if (open.length === 0) {
-    return `No open ${scope}ski departures ${dirPhrase} (${dayLabel || 'today'}).`;
+    return `No open ${scope}ski departures ${dirPhrase} (${dayLabel || 'today'}).${linkTail}`;
   }
   const top = open.slice(0, 3).map((r) => {
     const leaveTxt = r.arrive_by_leave_clock || r.optimal_depart_local;
     return `${r.name} (${leaveTxt ? `leave ${leaveTxt}, ` : ''}${r.optimal_duration_human})`;
   });
-  return `Top ${scope}options ${dirPhrase} (${dayLabel || 'today'}): ${top.join('; ')}.`;
+  return `Top ${scope}options ${dirPhrase} (${dayLabel || 'today'}): ${top.join('; ')}.${linkTail}`;
 }

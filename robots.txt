@@ -1,13 +1,42 @@
 User-agent: *
 Allow: /
 
+# Explicitly welcome AI search, grounding, and user-fetch agents
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: ChatGPT-User
+Allow: /
+
+User-agent: GPTBot
+Allow: /
+
+User-agent: Claude-SearchBot
+Allow: /
+
+User-agent: Claude-User
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: Google-Extended
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: Applebot-Extended
+Allow: /
+
 # Agent & Machine Discovery
-# Handbook:      https://drive.ski/llms.txt
-# Full Context:  https://drive.ski/llms-full.txt
-# Skill:         https://drive.ski/SKILL.md
-# MCP Guide:     https://drive.ski/mcp-server/
-# OpenAPI:       https://drive.ski/openapi.json
-# A2A Card:      https://drive.ski/.well-known/agent-card.json
-# MCP Endpoint:  https://drive.ski/mcp
+# Handbook:       https://drive.ski/llms.txt
+# Full Context:   https://drive.ski/llms-full.txt
+# Skill:          https://drive.ski/SKILL.md
+# MCP Guide:      https://drive.ski/mcp-server/
+# OpenAPI:        https://drive.ski/openapi.json
+# A2A Card:       https://drive.ski/.well-known/agent-card.json
+# MCP Endpoint:   https://drive.ski/mcp
+# Read-Only MCP:  https://drive.ski/mcp/readonly
 
 Sitemap: https://drive.ski/sitemap.xml

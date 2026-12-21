@@ -2212,3 +2212,174 @@ test('Phase 3.5 C6 & H1: CA compass polarity, cross-region MCP auto-inference, a
   );
   assert.equal(JSON.parse(localRegions.result.contents[0].text).active_region, 'ca');
 });
+
+test('MCP read-only profile (/mcp/readonly & ?mode=readonly), canonical top-level url, summary links, aliases, and CO/CA byte caps', async () => {
+  const { READONLY_TOOL_DEFINITIONS, isReadOnlyMcpUrl, resolveMcpResortSlug } = await import('../mcp/tools.mjs');
+  const { default: mcpWorker } = await import('../mcp/worker.mjs');
+
+  assert.equal(READONLY_TOOL_DEFINITIONS.length, 5);
+  assert.ok(READONLY_TOOL_DEFINITIONS.every((t) => t.annotations?.readOnlyHint === true));
+  assert.equal(isReadOnlyMcpUrl('https://drive.ski/mcp/readonly'), true);
+  assert.equal(isReadOnlyMcpUrl('https://drive.ski/mcp?mode=readonly'), true);
+  assert.equal(isReadOnlyMcpUrl('https://drive.ski/mcp?readonly=1'), true);
+  assert.equal(isReadOnlyMcpUrl('https://drive.ski/mcp'), false);
+
+  // Expanded natural-language resort aliases
+  for (const [alias, expected] of [
+    ['a-basin', 'abasin'],
+    ['arapahoe', 'abasin'],
+    ['winterpark', 'wp'],
+    ['beaver', 'bc'],
+    ['eldora mountain', 'eldora'],
+    ['loveland ski area', 'loveland'],
+    ['vail mountain', 'vail'],
+    ['keystone resort', 'keystone'],
+  ]) {
+    assert.equal(resolveMcpResortSlug(alias), expected, `Alias "${alias}" should resolve to ${expected}`);
+  }
+
+  // Standalone worker GET /mcp/readonly returns 5 read-only tools; POST rejects submit_feedback with -32602
+  const getRo = await mcpWorker.fetch(new Request('https://drive.ski/mcp/readonly', { method: 'GET' }));
+  assert.equal(getRo.status, 200);
+  const roMeta = await getRo.json();
+  assert.equal(roMeta.profile, 'readonly');
+  assert.equal(roMeta.endpoint, '/mcp/readonly');
+  assert.equal(roMeta.tools.length, 5);
+  assert.equal(roMeta.tools.includes('submit_feedback'), false);
+
+  const postRoBatch = await mcpWorker.fetch(
+    new Request('https://drive.ski/mcp/readonly', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify([
+        { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25' } },
+        { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} },
+        { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'submit_feedback', arguments: { category: 'other', summary: 'Blocked in readonly' } } },
+      ]),
+    }),
+  );
+  assert.equal(postRoBatch.status, 200);
+  const roReplies = await postRoBatch.json();
+  const byId = Object.fromEntries(roReplies.map((r) => [r.id, r]));
+  assert.equal(/submit_feedback/i.test(byId[1].result.instructions), false);
+  assert.equal(byId[2].result.tools.length, 5);
+  assert.ok(byId[2].result.tools.every((t) => t.annotations?.readOnlyHint === true));
+  assert.equal(byId[3].error.code, -32602);
+  assert.match(byId[3].error.message, /read-only/i);
+
+  // Query-string alias (?mode=readonly) matches path-based readonly
+  const postQsRo = await mcpWorker.fetch(
+    new Request('https://drive.ski/mcp?mode=readonly', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
+    }),
+  );
+  assert.equal((await postQsRo.json()).result.tools.length, 5);
+
+  // Live local fixtures: verify top-level `url`, embedded `summary` link, and strict byte bounds
+  const coFetch = async (u) => {
+    const rel = new URL(String(u)).pathname.replace(/^\/+/, '');
+    const text = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    return new Response(text, { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  const [depReply, cmpReply, corReply, listReply, recReply] = await Promise.all([
+    handleMcpRequest({ jsonrpc: '2.0', id: 10, method: 'tools/call', params: { name: 'get_ski_departure', arguments: { resort: 'breck', origin: 'Denver' } } }, { fetchImpl: coFetch }),
+    handleMcpRequest({ jsonrpc: '2.0', id: 11, method: 'tools/call', params: { name: 'compare_resorts', arguments: { origin: 'Denver' } } }, { fetchImpl: coFetch }),
+    handleMcpRequest({ jsonrpc: '2.0', id: 12, method: 'tools/call', params: { name: 'get_corridor_status', arguments: { corridor: 'I-70' } } }, { fetchImpl: coFetch }),
+    handleMcpRequest({ jsonrpc: '2.0', id: 13, method: 'tools/call', params: { name: 'list_resorts', arguments: {} } }, { fetchImpl: coFetch }),
+    handleMcpRequest({ jsonrpc: '2.0', id: 14, method: 'tools/call', params: { name: 'get_accuracy_receipts', arguments: { detail: 'summary' } } }, { fetchImpl: coFetch }),
+  ]);
+
+  const depSc = assertToolResultContract('get_ski_departure', depReply);
+  assert.equal(depSc.url, depSc.short_url);
+  assert.ok(depSc.summary.includes(depSc.short_url), 'get_ski_departure summary must include live short_url');
+  assert.ok(Buffer.byteLength(JSON.stringify(depSc), 'utf8') <= 8192, `get_ski_departure bytes=${Buffer.byteLength(JSON.stringify(depSc), 'utf8')} exceeds 8192`);
+
+  const cmpSc = assertToolResultContract('compare_resorts', cmpReply);
+  assert.equal(cmpSc.url, cmpSc.resorts[0].short_url);
+  assert.equal('url' in cmpSc.resorts[0], false, 'compare_resorts items keep short_url only to stay within 7168 B budget');
+  assert.ok(cmpSc.summary.includes(cmpSc.url), 'compare_resorts summary must include top live url');
+  assert.ok(Buffer.byteLength(JSON.stringify(cmpSc), 'utf8') <= 7168, `compare_resorts CO bytes=${Buffer.byteLength(JSON.stringify(cmpSc), 'utf8')} exceeds 7168`);
+
+  const corSc = assertToolResultContract('get_corridor_status', corReply);
+  assert.equal(corSc.url, 'https://drive.ski/corridors/i-70/?utm_source=mcp');
+
+  const listSc = assertToolResultContract('list_resorts', listReply);
+  assert.equal(listSc.url, 'https://drive.ski/?utm_source=mcp');
+
+  const recSc = assertToolResultContract('get_accuracy_receipts', recReply);
+  assert.equal(recSc.url, 'https://drive.ski/?utm_source=mcp');
+
+  // Verify real 10-resort CA Tahoe compare_resorts payload stays <= 7168 B
+  const caResorts = ['palisades', 'northstar', 'heavenly', 'kirkwood', 'sugarbowl', 'boreal', 'sierra', 'mtrose', 'diamondpeak', 'homewood'];
+  const caFeed = {
+    schema_version: '2.1',
+    generated_at_utc: '2026-12-20T14:00:00Z',
+    local_time: '2026-12-20 06:00 PST',
+    pass_season: '2026-27',
+    tuple_fields: ['h', 's', 'lo', 'hi', 'd', 'w', 'c', 'x'],
+    valid_dates: ['2026-12-20'],
+    resorts: Object.fromEntries(
+      caResorts.map((slug) => [
+        slug,
+        {
+          name: slug.charAt(0).toUpperCase() + slug.slice(1),
+          corridor_id: 'I-80',
+          passes: ['ikon'],
+          lift_open: '09:00',
+          lift_close: '16:00',
+          resort_type: 'destination',
+          data_quality: 'high',
+          corridor_status: 'OPEN',
+          routes: { i80: 'I-80 Donner' },
+        },
+      ]),
+    ),
+    days: [
+      {
+        date: '2026-12-20',
+        day_label: 'Sun Dec 20',
+        day_kind: 'weekend',
+        horizon_days: 0,
+        resorts: Object.fromEntries(
+          caResorts.map((slug) => [
+            slug,
+            { to_mountain: { i80: [[6, 7200, 6800, 7900, 12, 0, 82, 0], [7, 7800, 7200, 8600, 22, 0, 78, 0]] } },
+          ]),
+        ),
+      },
+    ],
+  };
+  const caIdx = {
+    region: {
+      region_id: 'ca', name: 'California · Tahoe', short_name: 'Tahoe',
+      origin: 'https://ca.drive.ski', timezone: 'America/Los_Angeles',
+      corridors: ['I-80', 'US-50', 'SR-89', 'SR-267', 'NV-431'],
+      bounds: { lat_min: 37.0, lat_max: 40.5, lon_min: -123.0, lon_max: -119.0 },
+      default_geohash: '9qce8m', default_hub_label: 'Sacramento',
+      direction_semantics: { to_mountain_key: 'to_mountain', from_mountain_key: 'from_mountain' },
+    },
+    hubs: [{ id: 'sacramento', label: 'Sacramento', geohash: '9qce8m', lat: 38.58, lon: -121.49 }],
+    resorts: caResorts.map((slug) => ({ slug, name: slug, corridor_id: 'I-80' })),
+  };
+  const caFeeders = {
+    schema_version: '2.1',
+    bounds: { lat_min: 37.0, lat_max: 40.5, lon_min: -123.0, lon_max: -119.0, rows: 2, cols: 2 },
+    gateways: ['i80'],
+    dur_min: [[10, 10, 10, 10]],
+    dist_km: [[10, 10, 10, 10]],
+  };
+  const caFetch = async (u) => {
+    const s = String(u);
+    const payload = s.includes('compare.json') ? caFeed : s.includes('feeders.json') ? caFeeders : caIdx;
+    return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) };
+  };
+  const caCmpReply = await handleMcpRequest(
+    { jsonrpc: '2.0', id: 15, method: 'tools/call', params: { name: 'compare_resorts', arguments: { origin: 'Sacramento', region: 'ca' } } },
+    { baseUrl: 'https://ca.drive.ski', defaultRegion: 'ca', fetchImpl: caFetch },
+  );
+  const caCmpSc = assertToolResultContract('compare_resorts', caCmpReply);
+  assert.ok(caCmpSc.url.startsWith('https://ca.drive.ski/'));
+  assert.ok(Buffer.byteLength(JSON.stringify(caCmpSc), 'utf8') <= 7168, `compare_resorts CA 11-resort bytes=${Buffer.byteLength(JSON.stringify(caCmpSc), 'utf8')} exceeds 7168`);
+});

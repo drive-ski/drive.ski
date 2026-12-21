@@ -2,7 +2,7 @@
   "mcpServers": {
     "drive-ski": {
       "type": "http",
-      "url": "https://drive.ski/mcp"
+      "url": "https://drive.ski/mcp/readonly"
     }
   }
 }

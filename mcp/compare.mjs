@@ -449,16 +449,19 @@ export async function executeCompareResorts(
   });
 
   const ranked = solvedRows.map(({ _tier, ...row }, idx) => ({ rank: idx + 1, ...row }));
+  const topUrl = ranked[0]?.short_url || `${canonicalBase.replace(/\/+$/, '')}/?utm_source=mcp`;
   const summary = buildCompareSummaryMcp({
     originLabel: originZone.displayLabel,
     dayLabel: dayObj.day_label ?? null,
     dir: dirResolved.dir,
     passFilter,
     ranked,
+    topUrl,
   });
 
   return {
     summary,
+    url: topUrl,
     generated_at_utc: compareFeed.generated_at_utc ?? null,
     local_time: compareFeed.local_time ?? null,
     pass_season: compareFeed.pass_season ?? null,

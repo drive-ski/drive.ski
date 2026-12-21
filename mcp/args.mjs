@@ -40,23 +40,38 @@ const MCP_RESORT_ALIASES = {
   'breck-ski-resort': 'breck',
   'breckenridge-resort': 'breck',
   'breckenridge-ski-area': 'breck',
+  'breckenridge-mountain': 'breck',
+  'keystone-resort': 'keystone',
   'keystone-ski-resort': 'keystone',
   'keystone-mountain': 'keystone',
   'copper-mountain-resort': 'copper',
+  'copper-mountain-ski-resort': 'copper',
   'copper-mtn': 'copper',
   'copper-ski-resort': 'copper',
+  'vail-resort': 'vail',
+  'vail-mountain': 'vail',
   'vail-ski-resort': 'vail',
+  'beaver': 'bc',
+  'beav': 'bc',
   'beaver-creek-resort': 'bc',
+  'beaver-creek-mountain': 'bc',
   'beaver-creek-ski-resort': 'bc',
   'bc-resort': 'bc',
+  'arapahoe': 'abasin',
+  'a-basin': 'abasin',
   'arapahoe-basin-ski-area': 'abasin',
   'arapahoe-basin-ski-resort': 'abasin',
   'a-basin-ski-resort': 'abasin',
   'abasin-ski-area': 'abasin',
+  'loveland-ski-area': 'loveland',
   'loveland-ski-resort': 'loveland',
+  'loveland-pass-ski-area': 'loveland',
   'loveland-basin': 'loveland',
+  'winterpark': 'wp',
   'winter-park-ski-resort': 'wp',
   'mary-jane': 'wp',
+  'eldora-mountain': 'eldora',
+  'eldora-mountain-resort': 'eldora',
   'eldora-ski-resort': 'eldora',
   'eldora-ski-area': 'eldora',
 };
@@ -747,4 +762,51 @@ export function resolveOriginToGeohash(originRaw, placesBundle, region = null) {
     fallback: true,
     note: `Origin "${clipped}" is outside ${getRegionShortName(region)} coverage or unrecognized; defaulted to ${getRegionDefaultHubLabel(region)}.`,
   };
+}
+
+export const CORRIDOR_GUIDE_SLUGS = Object.freeze({
+  'I-70': 'i-70',
+  'US-6': 'us-6',
+  'US-40': 'us-40',
+  'I-80': 'i-80',
+  'US-50': 'us-50',
+  'SR-89': 'sr-89',
+  'SR-267': 'sr-267',
+  'NV-431': 'nv-431',
+});
+
+export const FEEDBACK_CATEGORIES = new Set([
+  'wrong_prediction',
+  'missing_data',
+  'tool_bug',
+  'schema_or_docs_gap',
+  'feature_request',
+  'other',
+]);
+
+export function isReadOnlyMcpUrl(urlOrPath) {
+  try {
+    const u = urlOrPath instanceof URL ? urlOrPath : new URL(String(urlOrPath || ''), 'https://drive.ski');
+    const path = u.pathname.replace(/\/+$/, '');
+    if (path === '/mcp/readonly') return true;
+    const mode = (u.searchParams.get('mode') || '').trim().toLowerCase();
+    if (mode === 'readonly' || mode === 'read-only' || mode === 'ro') return true;
+    const ro = (u.searchParams.get('readonly') || '').trim().toLowerCase();
+    return ro === '1' || ro === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function isSameMcpEndpoint(requestUrl, targetEndpoint) {
+  if (!requestUrl || !targetEndpoint) return false;
+  try {
+    const reqU = new URL(String(requestUrl));
+    const endU = new URL(String(targetEndpoint));
+    const reqPath = reqU.pathname.replace(/\/+$/, '') || '/';
+    const endPath = endU.pathname.replace(/\/+$/, '') || '/';
+    return reqU.origin === endU.origin && (reqPath === endPath || (reqPath === '/' && endPath === '/mcp'));
+  } catch {
+    return false;
+  }
 }

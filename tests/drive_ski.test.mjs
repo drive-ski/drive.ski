@@ -2935,8 +2935,9 @@ test('Claude plugin bundle in plugins/drive-ski satisfies directory validation, 
   const mcpCfg = JSON.parse(fs.readFileSync(path.join(pluginDir, '.mcp.json'), 'utf8'));
   assert.deepEqual(mcpCfg.mcpServers['drive-ski'], {
     type: 'http',
-    url: 'https://drive.ski/mcp',
+    url: 'https://drive.ski/mcp/readonly',
   });
+  assert.ok(Array.isArray(pluginJson.keywords) && pluginJson.keywords.includes('skiing') && pluginJson.keywords.includes('beaver-creek'));
 
   const marketplace = JSON.parse(fs.readFileSync(path.join(ROOT, '.claude-plugin/marketplace.json'), 'utf8'));
   assert.equal(marketplace.plugins[0].source, './plugins/drive-ski');
@@ -3818,4 +3819,96 @@ test('goldfish parking audit P0 fixes: peak overflow delta, selected-day cutoff,
   );
   assert.equal(cmpRes.liftTiming.demandTier, 'high_demand_peak');
   assert.equal(cmpRes.liftTiming.lotCutoffLocal, '07:45');
+});
+
+test('dark-social buildShareMessage, clipboard vs native share parity, multi-AI robots.txt, and footer link invariants', async () => {
+  const { buildShareMessage, bindShareAndInstallControls } = await import('../js/core/live_refresh.js');
+
+  const upMsg = buildShareMessage(
+    {
+      dir: 'wb',
+      origin: { displayLabel: 'Boulder' },
+      resort: { short: 'Breck', corridorId: 'I-70' },
+      date: { shortLabel: 'Tomorrow' },
+      verdict: 'GO',
+      pastWindow: false,
+    },
+    { hour: 6.75, durationHuman: '1h35m', delayMin: 7, closed: false },
+  );
+  assert.equal(upMsg, 'Breck Tomorrow from Boulder: leave 6:45 AM (1h35m, +7m delay)');
+  assert.equal(/\u2014/.test(upMsg), false);
+
+  const clearMsg = buildShareMessage(
+    {
+      dir: 'wb',
+      origin: { displayLabel: 'Denver' },
+      resort: { short: 'Copper', corridorId: 'I-70' },
+      date: { shortLabel: 'Today' },
+      verdict: 'GO',
+      pastWindow: false,
+    },
+    { hour: 6.25, durationHuman: '1h20m', delayMin: 2, closed: false },
+  );
+  assert.equal(clearMsg, 'Copper Today from Denver: leave 6:15 AM (1h20m, clear roads)');
+
+  const closedMsg = buildShareMessage(
+    {
+      dir: 'wb',
+      origin: { displayLabel: 'Denver' },
+      resort: { short: 'Vail', corridorId: 'I-70' },
+      date: { shortLabel: 'Today' },
+      verdict: 'DONT_GO',
+      pastWindow: false,
+    },
+    { hour: 7, durationHuman: '2h10m', delayMin: 45, closed: true },
+  );
+  assert.equal(closedMsg, 'Vail Today from Denver: I-70 closure active');
+
+  // Verify native share sends text WITHOUT duplicate URL, while clipboard writes `${text} ${url}`
+  const makeHarness = (withNativeShare) => {
+    let clickCb = null;
+    const btn = { addEventListener: (_ev, fn) => { clickCb = fn; } };
+    const calls = { native: null, clip: null, toast: null, shared: null };
+    const doc = { getElementById: (id) => (id === 'ds-share-btn' ? btn : null) };
+    const win = { location: { host: 'drive.ski' }, addEventListener: () => {} };
+    const nav = withNativeShare
+      ? { share: async (p) => { calls.native = p; } }
+      : { clipboard: { writeText: async (s) => { calls.clip = s; } } };
+    bindShareAndInstallControls({
+      win, doc, nav,
+      getShareUrl: () => 'https://drive.ski/?breck/wb/9xj5sk',
+      getShareText: () => upMsg,
+      onShared: (m) => { calls.shared = m; },
+      onInstalled: () => {},
+      showToast: (t) => { calls.toast = t; },
+    });
+    return { click: () => clickCb(), calls };
+  };
+
+  const nativeH = makeHarness(true);
+  await nativeH.click();
+  assert.equal(nativeH.calls.shared, 'native_share');
+  assert.equal(nativeH.calls.native.text, upMsg);
+  assert.equal(nativeH.calls.native.text.includes('https://'), false);
+  assert.equal(nativeH.calls.native.url, 'https://drive.ski/?breck/wb/9xj5sk');
+
+  const clipH = makeHarness(false);
+  await clipH.click();
+  assert.equal(clipH.calls.shared, 'clipboard_share');
+  assert.equal(clipH.calls.clip, `${upMsg} https://drive.ski/?breck/wb/9xj5sk`);
+  assert.equal(clipH.calls.toast, 'Copied timing + link');
+
+  // Verify robots.txt explicitly welcomes major AI search crawlers
+  const robots = fs.readFileSync(path.join(ROOT, 'robots.txt'), 'utf8');
+  for (const bot of ['OAI-SearchBot', 'ChatGPT-User', 'Claude-SearchBot', 'Claude-User', 'Google-Extended', 'PerplexityBot']) {
+    assert.ok(robots.includes(`User-agent: ${bot}`), `robots.txt missing ${bot}`);
+  }
+
+  // Verify index.html uses relative href="mcp-server/" and mcp-server/index.html covers Claude, ChatGPT, and Gemini
+  const idxHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  assert.match(idxHtml, /<a href="mcp-server\/"[^>]*>AI &amp; MCP<\/a>/);
+  const mcpGuide = fs.readFileSync(path.join(ROOT, 'mcp-server/index.html'), 'utf8');
+  for (const needle of ['Claude', 'ChatGPT', 'Gemini', 'https://drive.ski/mcp/readonly', 'command="--copy"']) {
+    assert.ok(mcpGuide.includes(needle), `mcp-server/index.html missing ${needle}`);
+  }
 });

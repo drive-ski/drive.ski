@@ -5,7 +5,7 @@ description: Query live Colorado ski corridor traffic, optimal ski-day departure
 
 # Drive.Ski Colorado Mountain Corridor Skill (v2.1.0)
 
-Use the zero-auth Streamable HTTP MCP endpoint (`https://drive.ski/mcp`, protocol `2025-06-18`) or zero-auth static JSON feeds from `https://drive.ski` (updated every 15 minutes) to answer Colorado ski departure timing, arrive-by planning, multi-resort comparisons, return timing, route selection, and live corridor status questions.
+Use the zero-auth Streamable HTTP MCP endpoint (`https://drive.ski/mcp` for all 6 tools, or `https://drive.ski/mcp/readonly` for the 5 read-only tools) or zero-auth static JSON feeds from `https://drive.ski` (updated every 15 minutes) to answer Colorado ski departure timing, arrive-by planning, multi-resort comparisons, return timing, route selection, and live corridor status questions.
 
 ## 1. Preferred MCP Tools (`https://drive.ski/mcp` or local stdio `mcp/server.mjs`)
 
@@ -46,7 +46,7 @@ All 6 tools return 100% `snake_case` `structuredContent` matching their declared
 2. **Surface fallback notes transparently:** Whenever `origin_fallback`, `date_fallback`, or `direction_fallback` is `true`, report the fallback `*_note` and `valid_dates` explicitly to the user.
 3. **Respect `verdict: "WINDOW_PASSED"`:** When today's ski-day window has passed, answer from tomorrow instead of recommending past departure hours.
 4. **Respect `has_evening_town: false`:** Day-only ski areas (`eldora`, `abasin`, `loveland`) close lifts at 4:00 PM with no evening village; never suggest waiting until evening for dinner there.
-5. **Always include safety verification and `short_url`:** Remind drivers to verify live road closures and traction laws before departing, and include the returned `short_url` (with anonymous 6-char geohash, never a street address).
+5. **Always include safety verification and canonical `url` / `short_url`:** Remind drivers to verify live road closures and traction laws before departing, and include the returned `url` / `short_url` (with anonymous 6-char geohash, never a street address).
 
 ## 4. Rate Limits, x402 & Commercial API Keys
 

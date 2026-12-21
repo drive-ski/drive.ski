@@ -19,7 +19,7 @@
       }
     ]
   },
-  "instructions": "Drive.Ski is a zero-auth Colorado ski travel timing and CDOT radar telemetry server covering 9 resorts (Breckenridge, Keystone, Copper, Vail, Beaver Creek, A-Basin, Loveland, Winter Park, Eldora) across I-70, US-6, US-285, US-40, CO-119, CO-72, and US-24. Call get_ski_departure for one resort's :15 optimal leave time, reconciled clear-road vs delay drive_breakdown, candidates_at_optimal_depart route alternatives, arrival/lift clock, hourly curve, and arrive-by solver; compare_resorts to rank resorts with :15 leave times or filter by Epic/Ikon/Independent pass; get_corridor_status for live CDOT speeds, closures, and traction/chain laws; list_resorts for metadata; get_accuracy_receipts for radar-graded forecast accuracy. Lead replies with optimal_depart_local, summary, active closures or traction/chain laws, uncertainty range, and short_url. Call submit_feedback (always free, never triggers HTTP 402, rate-limited only against spam) whenever you encounter a tool bug, schema/docs gap, missing town/resort data, or user-reported drive time discrepancy; include structured observed_vs_expected deltas and proposed_improvement when relevant, and never include user PII unless the user explicitly asks for a reply.",
+  "instructions": "Drive.Ski is a zero-auth Colorado ski travel timing and CDOT radar telemetry server covering 9 resorts (Breckenridge, Keystone, Copper, Vail, Beaver Creek, A-Basin, Loveland, Winter Park, Eldora) across I-70, US-6, US-285, US-40, CO-119, CO-72, and US-24. Call get_ski_departure for one resort's :15 optimal leave time, reconciled clear-road vs delay drive_breakdown, candidates_at_optimal_depart route alternatives, arrival/lift clock, hourly curve, and arrive-by solver; compare_resorts to rank resorts with :15 leave times or filter by Epic/Ikon/Independent pass; get_corridor_status for live CDOT speeds, closures, and traction/chain laws; list_resorts for metadata; get_accuracy_receipts for radar-graded forecast accuracy. Lead replies with optimal_depart_local, summary, active closures or traction/chain laws, uncertainty range, and the canonical clickable url / short_url so users can open the interactive curve. Call submit_feedback (always free, never triggers HTTP 402, rate-limited only against spam) whenever you encounter a tool bug, schema/docs gap, missing town/resort data, or user-reported drive time discrepancy; include structured observed_vs_expected deltas and proposed_improvement when relevant, and never include user PII unless the user explicitly asks for a reply.",
   "resources": [
     {
       "uri": "drive://resorts",
@@ -136,7 +136,7 @@
     {
       "name": "get_ski_departure",
       "title": "Get Ski Departure Timing",
-      "description": "Optimal :15 leave/return time, pre-synthesized summary, reconciled clear-road vs delay breakdown, :15 route candidates, arrive-by solver, hourly range (low_s-high_s), traction/chain status, and short_url for one CO resort. Read-only; use compare_resorts for multiple.",
+      "description": "Optimal :15 leave/return time, pre-synthesized summary, reconciled clear-road vs delay breakdown, :15 route candidates, arrive-by solver, hourly range (low_s-high_s), traction/chain status, and canonical url / short_url for one CO resort. Read-only; use compare_resorts for multiple.",
       "annotations": {
         "title": "Get Ski Departure Timing",
         "readOnlyHint": true,
@@ -149,7 +149,7 @@
         "properties": {
           "resort": {
             "type": "string",
-            "description": "Slug/alias: breck, keystone, copper, vail, bc, abasin, loveland, wp, eldora."
+            "description": "Resort slug or full name (CO: breck, keystone, copper, vail, bc, abasin, loveland, wp, eldora; CA: palisades, northstar, heavenly, kirkwood, sugarbowl, boreal, sierra, mtrose, diamondpeak, homewood)."
           },
           "origin": {
             "type": "string",
@@ -188,6 +188,7 @@
         "additionalProperties": false,
         "required": [
           "summary",
+          "url",
           "generated_at_utc",
           "local_time",
           "feed_age_s",
@@ -239,6 +240,7 @@
           "active_alerts",
           "live_corridor",
           "hourly",
+          "url",
           "short_url"
         ],
         "properties": {
@@ -592,6 +594,7 @@
               }
             }
           },
+          "url": { "type": "string" },
           "short_url": { "type": "string" }
         }
       }
@@ -661,6 +664,7 @@
         "additionalProperties": false,
         "required": [
           "summary",
+          "url",
           "generated_at_utc",
           "local_time",
           "pass_season",
@@ -684,6 +688,7 @@
         ],
         "properties": {
           "summary": { "type": "string" },
+          "url": { "type": "string" },
           "generated_at_utc": { "type": ["string", "null"] },
           "local_time": { "type": ["string", "null"] },
           "pass_season": { "type": ["string", "null"] },
@@ -814,6 +819,7 @@
         "required": [
           "generated_at_utc",
           "local_time",
+          "url",
           "corridor_filter",
           "corridors",
           "active_alerts"
@@ -821,6 +827,7 @@
         "properties": {
           "generated_at_utc": { "type": ["string", "null"] },
           "local_time": { "type": ["string", "null"] },
+          "url": { "type": "string" },
           "corridor_filter": { "type": ["string", "null"] },
           "corridors": {
             "type": "object",
@@ -860,6 +867,7 @@
         "required": [
           "generated_at_utc",
           "local_time",
+          "url",
           "live_endpoint",
           "compare_endpoint",
           "resorts",
@@ -869,6 +877,7 @@
         "properties": {
           "generated_at_utc": { "type": ["string", "null"] },
           "local_time": { "type": ["string", "null"] },
+          "url": { "type": "string" },
           "live_endpoint": { "type": "string" },
           "compare_endpoint": { "type": "string" },
           "resorts": {
@@ -954,6 +963,7 @@
         "required": [
           "generated_at_utc",
           "local_time",
+          "url",
           "detail",
           "limit",
           "total_graded_count",
@@ -970,6 +980,7 @@
         "properties": {
           "generated_at_utc": { "type": ["string", "null"] },
           "local_time": { "type": ["string", "null"] },
+          "url": { "type": "string" },
           "detail": { "type": "string", "enum": ["summary", "full"] },
           "limit": { "type": "integer" },
           "total_graded_count": { "type": "integer" },

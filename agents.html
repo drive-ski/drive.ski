@@ -23,9 +23,9 @@
   <meta name="twitter:description" content="Zero-auth, CDN-cached Colorado ski corridor telemetry, hosted MCP server, OpenAPI 3.1, llms.txt, and A2A Agent Card for AI agents and developers." />
   <meta name="twitter:image" content="https://drive.ski/icons/og-card.png" />
   <meta name="twitter:image:alt" content="drive.ski corridor departure wave card showing an early morning clear window before the peak rush, powered by CDOT Wavetronix radar and NOAA/NWS forecasts." />
-  <link rel="icon" type="image/svg+xml" href="icons/icon.svg?v=46" />
-  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=46" />
-  <link rel="stylesheet" href="styles/app.css?v=46" />
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg?v=47" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=47" />
+  <link rel="stylesheet" href="styles/app.css?v=47" />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -173,7 +173,7 @@
       <section class="ds-doc-sec">
         <h2>Standard machine-discovery contracts</h2>
         <ul class="ds-doc-list">
-          <li><a href="mcp" class="ds-link">/mcp</a>: Live remote Streamable HTTP MCP server (<span class="ds-code">https://drive.ski/mcp</span>) with zero auth or local install. See full setup at <a href="mcp-server/" class="ds-link">/mcp-server/</a>.</li>
+          <li><a href="mcp" class="ds-link">/mcp</a> and <a href="mcp/readonly" class="ds-link">/mcp/readonly</a>: Live remote Streamable HTTP MCP server (<span class="ds-code">https://drive.ski/mcp</span> for all 6 tools; <span class="ds-code">https://drive.ski/mcp/readonly</span> for 5 read-only tools in Claude, ChatGPT, and Gemini) with zero auth or local install. See full setup at <a href="mcp-server/" class="ds-link">/mcp-server/</a>.</li>
           <li><a href="SKILL.md" class="ds-link">/SKILL.md</a>: Drop-in Agent Skill file for Claude Code, Cursor, Codex, OpenClaw, and Antigravity.</li>
           <li><a href="llms.txt" class="ds-link">/llms.txt</a> and <a href="llms-full.txt" class="ds-link">/llms-full.txt</a>: Plain-text agent handbook and expanded single-fetch reference with all canonical resort and corridor URLs.</li>
           <li><a href="openapi.json" class="ds-link">/openapi.json</a>: OpenAPI 3.1.0 specification ready for tool-use import (ChatGPT Actions, LangChain, Gemini).</li>
@@ -265,7 +265,7 @@
     </main>
   </div>
   <script type="module">
-    import { analytics } from './js/analytics.js?v=46';
+    import { analytics } from './js/analytics.js?v=47';
 
     analytics.track('page_viewed', { page_kind: 'agents' });
   </script>

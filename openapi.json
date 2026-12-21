@@ -3,7 +3,7 @@
   "info": {
     "title": "Drive.Ski Colorado Mountain Corridor Data API",
     "version": "2.1.0",
-    "description": "Zero-auth, data-only, CDN-cached Colorado ski corridor live telemetry, compact multi-resort ski-day comparison matrix, precomputed departure curves with forecast travel-time range (low_s to high_s), season pass metadata, county-scoped NWS winter alerts, and self-graded CDOT radar accuracy receipts. Updated every 15 minutes. Hosted MCP v2.1 (protocol 2025-06-18, pure snake_case structuredContent) is available at https://drive.ski/mcp.",
+    "description": "Zero-auth, data-only, CDN-cached Colorado ski corridor live telemetry, compact multi-resort ski-day comparison matrix, precomputed departure curves with forecast travel-time range (low_s to high_s), season pass metadata, county-scoped NWS winter alerts, and self-graded CDOT radar accuracy receipts for ChatGPT Actions, Gemini, Claude, and developers. Updated every 15 minutes. Hosted Streamable HTTP MCP is available at https://drive.ski/mcp (full 6 tools) and https://drive.ski/mcp/readonly (5 read-only tools).",
     "contact": {
       "name": "Drive.Ski",
       "url": "https://drive.ski"

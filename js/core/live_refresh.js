@@ -6,7 +6,7 @@
  * preserving last-known data through canyon cell dead zones.
  */
 
-import { getRegionTimezone } from './region.js';
+import { getRegionTimezone, isToMountain } from './region.js';
 
 export const RESORT_CACHE_TTL_MS = 60_000;
 export const RECEIPTS_CACHE_TTL_MS = 300_000;
@@ -143,6 +143,57 @@ export function wireDeferredErrorAndLifecycle({
   });
 }
 
+function formatShareClock(hr) {
+  if (!Number.isFinite(hr)) return '';
+  const totalMin = Math.round(hr * 60);
+  const h24 = ((Math.floor(totalMin / 60) % 24) + 24) % 24;
+  const mins = ((totalMin % 60) + 60) % 60;
+  const suffix = h24 >= 12 ? 'PM' : 'AM';
+  const h12 = h24 % 12 || 12;
+  return `${h12}:${String(mins).padStart(2, '0')} ${suffix}`;
+}
+
+export function buildShareMessage(vm, activePt = null, fallbackHost = 'drive.ski') {
+  if (!vm) return fallbackHost || 'drive.ski';
+  const day = String(vm.date?.shortLabel || vm.date?.date || 'Today').trim();
+  const origin = String(vm.origin?.displayLabel || 'Denver').trim();
+  const resort = String(vm.resort?.short || vm.resort?.name || 'Resort').trim();
+  const routeLabel = isToMountain(vm.dir)
+    ? `${resort} ${day} from ${origin}`
+    : `${resort} -> ${origin} (${day})`;
+  if (vm.pastWindow) return `${routeLabel}: departure window passed`;
+  if (activePt?.closed || vm.verdict === 'DONT_GO') {
+    const cor = vm.resort?.corridorId || 'corridor';
+    return `${routeLabel}: ${cor} closure active`;
+  }
+  if (!activePt) return routeLabel;
+  const leaveClock = formatShareClock(activePt.hour);
+  const dur = String(activePt.durationHuman || '').trim();
+  const delayMin = Number.isFinite(activePt.delayMin) ? Math.round(activePt.delayMin) : 0;
+  const cond = delayMin >= 5 ? `+${delayMin}m delay` : 'clear roads';
+  const detail = dur ? ` (${dur}, ${cond})` : '';
+  return leaveClock ? `${routeLabel}: leave ${leaveClock}${detail}` : `${routeLabel}${detail}`;
+}
+
+function legacyCopyText(doc, text) {
+  if (!doc?.body || typeof doc.createElement !== 'function' || typeof doc.execCommand !== 'function') return false;
+  const prev = doc.activeElement;
+  const field = doc.createElement('textarea');
+  field.value = text;
+  field.setAttribute('readonly', '');
+  field.style.cssText = 'position:fixed;inset-block-start:0;opacity:0';
+  doc.body.append(field);
+  field.select();
+  try {
+    return Boolean(doc.execCommand('copy'));
+  } catch {
+    return false;
+  } finally {
+    field.remove();
+    prev?.focus?.({ preventScroll: true });
+  }
+}
+
 export function bindShareAndInstallControls({
   win,
   doc,
@@ -164,11 +215,22 @@ export function bindShareAndInstallControls({
       } catch { /* cancelled */ }
     }
     onShared('clipboard_share');
+    const hostFallback = win?.location?.host || 'drive.ski';
+    const hasSummary = Boolean(text && text !== hostFallback && text !== url);
+    const clipPayload = hasSummary ? `${text} ${url}` : url;
     try {
-      await nav.clipboard.writeText(url);
-      showToast('Copied share link');
+      if (nav?.clipboard?.writeText) {
+        await nav.clipboard.writeText(clipPayload);
+      } else if (!legacyCopyText(doc, clipPayload)) {
+        throw new Error('clipboard_unavailable');
+      }
+      showToast(hasSummary ? 'Copied timing + link' : 'Copied share link');
     } catch {
-      showToast(url);
+      if (legacyCopyText(doc, clipPayload)) {
+        showToast(hasSummary ? 'Copied timing + link' : 'Copied share link');
+      } else {
+        showToast(url);
+      }
     }
   });
 

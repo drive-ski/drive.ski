@@ -16,7 +16,7 @@
       "id": "resort-departure-guidance",
       "name": "Colorado Ski-Day Departure Timing + Arrive-By",
       "description": "Compute going-up and going-home departure recommendations, 15-min interpolated arrive-by leave times (typical and conservative upper forecast travel-time range, high_s), hourly travel-time ranges, strategy options, and explicit sensor provenance across 9 Colorado resorts.",
-      "tags": ["colorado", "i70", "ski", "traffic", "arrive-by", "nws", "cdot"]
+      "tags": ["colorado", "i70", "ski", "skiing", "snow", "traffic", "travel", "weather", "commute", "denver", "boulder", "breckenridge", "vail", "copper", "keystone", "winter-park", "arapahoe-basin", "beaver-creek", "eldora", "loveland", "arrive-by", "nws", "cdot"]
     },
     {
       "id": "multi-resort-comparison",
@@ -50,6 +50,8 @@
     "skill_md": "https://drive.ski/SKILL.md",
     "openapi": "https://drive.ski/openapi.json",
     "mcp_streamable_http": "https://drive.ski/mcp",
+    "mcp_readonly_http": "https://drive.ski/mcp/readonly",
+    "mcp_guide": "https://drive.ski/mcp-server/",
     "mcp_server_card": "https://drive.ski/.well-known/mcp/server-card.json",
     "mcp_json": "https://drive.ski/.well-known/mcp.json",
     "ai_catalog": "https://drive.ski/.well-known/ai-catalog.json",

@@ -23,11 +23,11 @@
   <meta name="twitter:description" content="Public zero-auth Model Context Protocol (MCP) server and OpenAPI JSON feeds for Colorado ski traffic, I-70 departure timing, US-6 Loveland Pass, US-40 Berthoud Pass, and CDOT radar accuracy receipts." />
   <meta name="twitter:image" content="https://drive.ski/icons/og-card.png" />
   <meta name="twitter:image:alt" content="drive.ski Colorado ski corridor departure wave card powered by live CDOT radar speeds and NOAA/NWS forecasts." />
-  <link rel="icon" type="image/svg+xml" href="../icons/icon.svg?v=46" />
-  <link rel="apple-touch-icon" href="../icons/apple-touch-icon.png?v=46" />
+  <link rel="icon" type="image/svg+xml" href="../icons/icon.svg?v=47" />
+  <link rel="apple-touch-icon" href="../icons/apple-touch-icon.png?v=47" />
   <link rel="alternate" type="application/json" title="Drive.Ski Master Catalog" href="https://drive.ski/api/v1/index.json" />
   <link rel="describedby" type="text/plain" title="Agent Handbook (llms.txt)" href="https://drive.ski/llms.txt" />
-  <link rel="stylesheet" href="../styles/app.css?v=46" />
+  <link rel="stylesheet" href="../styles/app.css?v=47" />
   <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -126,6 +126,7 @@
     .ds-live-box { background: var(--sheet); border: 1px solid var(--line); border-left: 3px solid var(--green); border-radius: 12px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; }
     .ds-live-kicker { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--green); }
     .ds-live-headline { font-size: 18px; font-weight: 700; color: var(--ink); line-height: 1.3; }
+    .ds-live-verdict { font-size: 15px; color: var(--ink); line-height: 1.55; }
     .ds-live-meta { font-size: 14px; color: var(--ink-soft); line-height: 1.5; }
     .ds-cta-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
     .ds-cta { display: inline-flex; align-items: center; gap: 6px; padding: 10px 16px; border-radius: 999px; background: var(--ink); color: var(--paper); font-size: 14px; font-weight: 600; text-decoration: none; }
@@ -140,13 +141,24 @@
     .ds-dl { display: grid; grid-template-columns: minmax(120px, 165px) 1fr; gap: 8px 16px; font-size: 14.5px; }
     .ds-dl dt { font-weight: 600; color: var(--ink); } .ds-dl dd { color: var(--ink-soft); margin: 0; line-height: 1.5; }
     .ds-code { font-family: var(--font-mono); font-size: 13px; background: var(--line); color: var(--ink); padding: 2px 6px; border-radius: 5px; word-break: break-word; }
-    .ds-pre { font-family: var(--font-mono); font-size: 12.5px; line-height: 1.5; background: #141824; color: #f4f3ef; padding: 14px 16px; border-radius: 12px; overflow-x: auto; }
+    .ds-pre { font-family: var(--font-mono); font-size: 12.5px; line-height: 1.5; background: #141824; color: #f4f3ef; padding: 14px 16px; border-radius: 12px; overflow-x: auto; margin: 0; }
+    .ds-copyable { display: flex; flex-direction: column; gap: 6px; }
+    .ds-copy-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .ds-copy-ctl { display: inline-flex; align-items: center; gap: 8px; }
+    .ds-copy-btn { min-inline-size: 28px; min-block-size: 28px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--stone); background: var(--sheet); color: var(--ink); font-size: 12px; font-weight: 600; cursor: pointer; transition: border-color 0.15s, color 0.15s; }
+    .ds-copy-btn:hover, .ds-copy-btn:focus-visible { border-color: var(--green); color: var(--green); }
+    .ds-copy-btn[data-copied] { border-color: var(--green); color: var(--green); }
+    .ds-copy-btn[data-failed] { border-color: var(--red, #b91c1c); color: var(--red, #b91c1c); }
+    .ds-copy-tip { font-size: 12px; font-weight: 600; color: var(--green); opacity: 0; transition: opacity 0.15s; }
+    .ds-copy-btn[data-copied] + .ds-copy-tip { opacity: 1; }
+    .ds-copy-btn[data-failed] + .ds-copy-tip { opacity: 1; color: var(--red, #b91c1c); }
     .ds-callout { border-left: 2px solid var(--gold); padding: 4px 0 4px 14px; font-size: 14.5px; line-height: 1.55; color: var(--ink); }
     .ds-pill-nav { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; padding: 0; }
     .ds-pill-nav a { display: inline-block; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--sheet); color: var(--ink); font-size: 13.5px; font-weight: 600; text-decoration: none; }
     .ds-pill-nav a:hover { border-color: var(--green); color: var(--green); }
     .ds-doc-foot { margin-top: 32px; border-top: 1px solid var(--line); padding-top: 18px; font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 8px 14px; }
     .ds-doc-foot a { color: var(--muted); text-decoration: none; font-weight: 600; }
+    @media (prefers-reduced-motion: reduce) { .ds-copy-btn, .ds-copy-tip { transition: none; } }
     @media (max-width: 520px) { .ds-dl { grid-template-columns: 1fr; gap: 4px; } }
   </style>
 </head>
@@ -178,8 +190,10 @@
       <section class="ds-live-box" aria-label="Canonical endpoint directory">
         <span class="ds-live-kicker">Verified Canonical URLs · Zero Auth</span>
         <dl class="ds-dl">
-          <dt>Hosted MCP (HTTP)</dt>
-          <dd><span class="ds-code">https://drive.ski/mcp</span> (Streamable HTTP, Official MCP Registry <span class="ds-code">ski.drive/drive-ski</span>)</dd>
+          <dt>Hosted MCP (Full)</dt>
+          <dd><span class="ds-code">https://drive.ski/mcp</span> (Streamable HTTP, 6 tools, Official MCP Registry <span class="ds-code">ski.drive/drive-ski</span>)</dd>
+          <dt>Read-Only MCP</dt>
+          <dd><span class="ds-code">https://drive.ski/mcp/readonly</span> (5 read-only tools for Claude, ChatGPT, and Gemini connectors)</dd>
           <dt>Local MCP (stdio)</dt>
           <dd><span class="ds-code">npx -y drive-ski-mcp</span> (<a href="https://www.npmjs.com/package/drive-ski-mcp" class="ds-link">npm</a> · <a href="https://github.com/drive-ski/drive.ski" class="ds-link">GitHub</a>)</dd>
           <dt>Master API Index</dt>
@@ -198,16 +212,56 @@
       </section>
 
       <section class="ds-doc-sec">
-        <h2>Connect in Claude Desktop, Claude Code, or Cursor</h2>
-        <pre class="ds-pre" tabindex="0" role="region" aria-label="Remote MCP configuration JSON">{
+        <h2>Connect in Claude, ChatGPT, Gemini, Cursor &amp; Codex</h2>
+        <p>Use <span class="ds-code">https://drive.ski/mcp/readonly</span> for zero-prompt read-only assistants (5 read-only tools) or <span class="ds-code">https://drive.ski/mcp</span> for all 6 tools including free agent feedback.</p>
+        <div class="ds-copyable">
+          <div class="ds-copy-head">
+            <h3>Claude (Official Directory, Claude Desktop &amp; Claude Code)</h3>
+            <span class="ds-copy-ctl">
+              <button type="button" class="ds-copy-btn" command="--copy" commandfor="ds-snip-claude" aria-label="Copy Claude remote MCP configuration">Copy</button>
+              <span class="ds-copy-tip" role="status"></span>
+            </span>
+          </div>
+          <pre id="ds-snip-claude" class="ds-pre" tabindex="0" role="region" aria-label="Claude (Official Directory, Claude Desktop &amp; Claude Code)">{
   "mcpServers": {
     "drive-ski": {
-      "url": "https://drive.ski/mcp"
+      "url": "https://drive.ski/mcp/readonly"
     }
   }
 }</pre>
-        <p>Or via local stdio with Node 20+:</p>
-        <pre class="ds-pre" tabindex="0" role="region" aria-label="Local stdio MCP configuration JSON">{
+        </div>
+        <p>In claude.ai, Claude Desktop, or Cowork, search <strong>Drive.Ski</strong> in the Official Claude Directory or add <span class="ds-code">https://drive.ski/mcp/readonly</span> as a custom connector.</p>
+        <div class="ds-copyable">
+          <div class="ds-copy-head">
+            <h3>ChatGPT, OpenAI Apps &amp; Codex</h3>
+            <span class="ds-copy-ctl">
+              <button type="button" class="ds-copy-btn" command="--copy" commandfor="ds-snip-openai" aria-label="Copy OpenAI Codex MCP command">Copy</button>
+              <span class="ds-copy-tip" role="status"></span>
+            </span>
+          </div>
+          <pre id="ds-snip-openai" class="ds-pre" tabindex="0" role="region" aria-label="ChatGPT, OpenAI Apps &amp; Codex">codex mcp add drive-ski --url https://drive.ski/mcp</pre>
+        </div>
+        <p>In ChatGPT Connectors / Apps, connect remote MCP URL <span class="ds-code">https://drive.ski/mcp/readonly</span> (zero auth) or import the OpenAPI 3.1 spec at <a href="https://drive.ski/openapi.json" class="ds-link">https://drive.ski/openapi.json</a> for Custom GPT Actions.</p>
+        <div class="ds-copyable">
+          <div class="ds-copy-head">
+            <h3>Gemini CLI, Antigravity &amp; Google A2A</h3>
+            <span class="ds-copy-ctl">
+              <button type="button" class="ds-copy-btn" command="--copy" commandfor="ds-snip-gemini" aria-label="Copy Gemini CLI MCP command">Copy</button>
+              <span class="ds-copy-tip" role="status"></span>
+            </span>
+          </div>
+          <pre id="ds-snip-gemini" class="ds-pre" tabindex="0" role="region" aria-label="Gemini CLI, Antigravity &amp; Google A2A">gemini mcp add --transport http drive-ski https://drive.ski/mcp/readonly</pre>
+        </div>
+        <p>For Google A2A discovery and Antigravity agents, inspect <a href="https://drive.ski/.well-known/agent-card.json" class="ds-link">https://drive.ski/.well-known/agent-card.json</a> or connect directly to <span class="ds-code">https://drive.ski/mcp/readonly</span>.</p>
+        <div class="ds-copyable">
+          <div class="ds-copy-head">
+            <h3>Cursor, Windsurf &amp; Local stdio (Node 20+)</h3>
+            <span class="ds-copy-ctl">
+              <button type="button" class="ds-copy-btn" command="--copy" commandfor="ds-snip-stdio" aria-label="Copy local stdio MCP configuration">Copy</button>
+              <span class="ds-copy-tip" role="status"></span>
+            </span>
+          </div>
+          <pre id="ds-snip-stdio" class="ds-pre" tabindex="0" role="region" aria-label="Cursor, Windsurf &amp; Local stdio (Node 20+)">{
   "mcpServers": {
     "drive-ski": {
       "command": "npx",
@@ -215,6 +269,7 @@
     }
   }
 }</pre>
+        </div>
       </section>
 
       <section class="ds-doc-sec">
@@ -249,7 +304,7 @@
 
       <section class="ds-doc-sec">
         <h2>Frequently Asked Questions</h2>
-        <div><h3>What is the canonical URL for the Drive.Ski public MCP server?</h3><p>The hosted zero-auth Streamable HTTP MCP endpoint is https://drive.ski/mcp (listed in the Official MCP Registry as ski.drive/drive-ski). For local stdio use, run npx -y drive-ski-mcp.</p></div>
+        <div><h3>What is the canonical URL for the Drive.Ski public MCP server?</h3><p><!-- DS_LIVE_FAQ -->The hosted zero-auth Streamable HTTP MCP endpoint is https://drive.ski/mcp (listed in the Official MCP Registry as ski.drive/drive-ski). For local stdio use, run npx -y drive-ski-mcp.<!-- /DS_LIVE_FAQ --></p></div>
         <div><h3>Does the Drive.Ski API or MCP server require an API key?</h3><p>No. Both https://drive.ski/mcp and all REST endpoints under https://drive.ski/api/v1/ are completely public, free, zero-auth, and CDN-cached.</p></div>
         <div><h3>Which Colorado corridors and resorts are supported?</h3><p>Nine resorts (Breckenridge, Keystone, Copper Mountain, Vail, Beaver Creek, Arapahoe Basin, Loveland, Winter Park, Eldora) across 7 mountain corridors (I-70, US-6, US-40, US-285, CO-119, CO-72, US-24).</p></div>
       </section>
@@ -267,9 +322,64 @@
     </footer>
   </div>
   <script type="module">
-    import { analytics } from '../js/analytics.js?v=46';
+    import { analytics } from '../js/analytics.js?v=47';
 
     analytics.track('page_viewed', { page_kind: 'mcp_server' });
+    (() => {
+      const timers = new WeakMap();
+      let lastMsg = '';
+      function legacyCopy(text) {
+        const prev = document.activeElement;
+        const field = Object.assign(document.createElement('textarea'), { value: text });
+        field.setAttribute('readonly', '');
+        field.style.cssText = 'position:fixed;inset-block-start:0;opacity:0';
+        document.body.append(field);
+        field.select();
+        try { return document.execCommand('copy'); }
+        finally { field.remove(); prev?.focus?.({ preventScroll: true }); }
+      }
+      function report(btn, ok) {
+        const tip = btn.nextElementSibling;
+        clearTimeout(timers.get(btn));
+        btn.removeAttribute('data-copied');
+        btn.removeAttribute('data-failed');
+        let msg = ok ? 'Copied' : 'Copy failed';
+        if (msg === lastMsg) msg += '\u00A0';
+        lastMsg = msg;
+        if (tip) tip.textContent = '';
+        btn.setAttribute(ok ? 'data-copied' : 'data-failed', '');
+        requestAnimationFrame(() => { if (tip) tip.textContent = msg; });
+        timers.set(btn, setTimeout(() => {
+          btn.removeAttribute('data-copied');
+          btn.removeAttribute('data-failed');
+          if (tip) tip.textContent = '';
+        }, 2000));
+      }
+      async function runCopy(btn, target) {
+        const text = target ? target.innerText.trim() : '';
+        if (!text) return;
+        try {
+          if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text);
+          else if (!legacyCopy(text)) throw new Error('copy_failed');
+          report(btn, true);
+        } catch {
+          report(btn, legacyCopy(text));
+        }
+      }
+      if ('CommandEvent' in window) {
+        document.addEventListener('command', (e) => {
+          if (e.command === '--copy') void runCopy(e.source, e.target);
+        }, true);
+      } else {
+        document.addEventListener('click', (e) => {
+          if (e.defaultPrevented) return;
+          const btn = e.target.closest('button[command="--copy"]');
+          if (!btn) return;
+          const target = document.getElementById(btn.getAttribute('commandfor') || '');
+          if (target) void runCopy(btn, target);
+        });
+      }
+    })();
   </script>
 </body>
 </html>
