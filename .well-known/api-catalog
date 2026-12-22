@@ -28,7 +28,7 @@
       ],
       "status": [
         {
-          "href": "https://drive.ski/api/v1/corridor.json",
+          "href": "https://drive.ski/api/v1/live.json",
           "type": "application/json"
         }
       ]

@@ -120,8 +120,8 @@ export function formatSnowLabel(snowMmH, unitSystem = null) {
 
 function compactPlaceName(label) {
   if (!label) return 'Front Range';
-  if (/Denver Airport/i.test(label)) return 'DIA';
-  if (/Colorado Springs/i.test(label)) return 'Colo Springs';
+  if (/Denver Airport/i.test(label)) return 'DEN';
+  if (/Colorado Springs/i.test(label)) return 'Colo Spgs';
   return String(label).split(' / ')[0].trim();
 }
 

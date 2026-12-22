@@ -1,9 +1,9 @@
 {
-  "name": "drive-ski-mcp-worker",
+  "name": "drive-ski-mcp-core",
   "private": true,
   "version": "2.2.2",
   "mcpName": "ski.drive/drive-ski",
-  "description": "Cloudflare Worker wrapper for the Drive.Ski zero-auth MCP server (published npm package lives at repo root package.json as drive-ski-mcp).",
+  "description": "Shared zero-auth MCP core tools and HTTP transport helpers for Drive.Ski (published npm package lives at repo root package.json as drive-ski-mcp).",
   "type": "module",
   "license": "MIT",
   "author": "Drive.Ski <dan@drive.ski> (https://drive.ski)",

@@ -1658,7 +1658,6 @@ test('public repository files contain zero em-dashes, PII, or banned vendor/ML/C
     'js/app.js',
     'mcp/tools.mjs',
     'mcp/server.mjs',
-    'mcp/worker.mjs',
     'mcp/package.json',
     'package.json',
     'server.json',

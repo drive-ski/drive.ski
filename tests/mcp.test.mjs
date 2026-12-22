@@ -6,7 +6,6 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import worker from '../mcp/worker.mjs';
 import {
   buildDepartureSummaryMcp,
   buildDriveBreakdownMcp,
@@ -22,10 +21,15 @@ import {
   resolveServerBaseUrl,
 } from '../mcp/args.mjs';
 import {
+  protocolHeadersForPost,
+  readBoundedText,
+} from '../mcp/http.mjs';
+import {
   MAX_MCP_BATCH,
   MAX_MCP_BYTES,
   TOOL_DEFINITIONS,
   handleMcpRequest,
+  negotiateProtocolVersion,
   resolveMcpArriveBy,
   resolveMcpDate,
   resolveMcpDirection,
@@ -239,16 +243,6 @@ function makeFixtureServer({ omitLive = false, liveStatus = 200 } = {}) {
           },
           eb: { status: 'FLOWING', mean_mph: 58.0, coverage_pct: 92.0, traction_law_summary: null, chain_law_summary: null, mexl_status: 'MEXL Open' },
         },
-        'CO-119': { wb: { status: 'NO_DATA', coverage_pct: 0.0 }, eb: { status: 'NO_DATA', coverage_pct: 0.0 } },
-      },
-      active_alerts: [{ event: 'Winter Storm Warning', headline: 'Warning until 11 AM' }],
-    },
-    '/api/v1/corridor.json': {
-      schema_version: '2.0',
-      generated_at_utc: '2026-12-06T05:15:00Z',
-      local_time: '2026-12-05 22:15 MST',
-      corridors: {
-        'I-70': { wb: { status: 'SLOW', mean_mph: 44.0, coverage_pct: 96.0 }, eb: { status: 'FLOWING', mean_mph: 58.0, coverage_pct: 92.0 } },
         'CO-119': { wb: { status: 'NO_DATA', coverage_pct: 0.0 }, eb: { status: 'NO_DATA', coverage_pct: 0.0 } },
       },
       active_alerts: [{ event: 'Winter Storm Warning', headline: 'Warning until 11 AM' }],
@@ -583,83 +577,39 @@ test('stdio MCP server handles 2025-06-18 negotiation, tools/list, and all 5 too
   }
 });
 
-test('Cloudflare Worker Streamable HTTP MCP endpoint handles GET, OPTIONS, MCP-Protocol-Version header negotiation, and 405', async () => {
+test('MCP protocol handler negotiates MCP-Protocol-Version and solves live get_ski_departure cleanly', async () => {
   const { server, baseUrl } = await makeFixtureServer();
   try {
-    const env = { DRIVE_SKI_BASE_URL: baseUrl };
-
-    const optRes = await worker.fetch(new Request('https://mcp.drive.ski/mcp', { method: 'OPTIONS' }), env);
-    assert.equal(optRes.status, 204);
-    assert.equal(optRes.headers.get('Access-Control-Allow-Origin'), '*');
-    assert.match(optRes.headers.get('Access-Control-Allow-Headers'), /MCP-Protocol-Version/);
-    assert.match(optRes.headers.get('Access-Control-Expose-Headers'), /MCP-Protocol-Version/);
-
-    const getRes = await worker.fetch(new Request('https://mcp.drive.ski/mcp', { method: 'GET' }), env);
-    assert.equal(getRes.status, 200);
-    const meta = await getRes.json();
-    assert.equal(meta.transport, 'streamable-http');
-    assert.equal(meta.tools.length, 6);
-    assert.ok(meta.tools.includes('compare_resorts'));
-    assert.ok(meta.tools.includes('submit_feedback'));
-
-    // Initialize negotiating 2025-03-26 echoes 2025-03-26 in both JSON and HTTP header
-    const initLegacy = await worker.fetch(
-      new Request('https://mcp.drive.ski/mcp', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26' } }),
-      }),
-      env,
+    const initLegacy = await handleMcpRequest(
+      { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26' } },
+      { baseUrl },
     );
-    assert.equal(initLegacy.headers.get('MCP-Protocol-Version'), '2025-03-26');
-    assert.equal((await initLegacy.json()).result.protocolVersion, '2025-03-26');
+    assert.equal(initLegacy.result.protocolVersion, '2025-03-26');
 
-    // Unsupported version defaults to 2025-11-25
-    const initUnknown = await worker.fetch(
-      new Request('https://mcp.drive.ski/mcp', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'initialize', params: { protocolVersion: '2024-11-05' } }),
-      }),
-      env,
+    const initUnknown = await handleMcpRequest(
+      { jsonrpc: '2.0', id: 2, method: 'initialize', params: { protocolVersion: '2024-11-05' } },
+      { baseUrl },
     );
-    assert.equal(initUnknown.headers.get('MCP-Protocol-Version'), '2025-11-25');
-    assert.equal((await initUnknown.json()).result.protocolVersion, '2025-11-25');
+    assert.equal(initUnknown.result.protocolVersion, '2025-11-25');
 
-    // Negotiating 2025-11-25 echoes 2025-11-25
-    const initLatest = await worker.fetch(
-      new Request('https://mcp.drive.ski/mcp', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'initialize', params: { protocolVersion: '2025-11-25' } }),
-      }),
-      env,
+    const initLatest = await handleMcpRequest(
+      { jsonrpc: '2.0', id: 3, method: 'initialize', params: { protocolVersion: '2025-11-25' } },
+      { baseUrl },
     );
-    assert.equal(initLatest.headers.get('MCP-Protocol-Version'), '2025-11-25');
-    assert.equal((await initLatest.json()).result.protocolVersion, '2025-11-25');
+    assert.equal(initLatest.result.protocolVersion, '2025-11-25');
 
-    const postRes = await worker.fetch(
-      new Request('https://mcp.drive.ski/mcp', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'MCP-Protocol-Version': '2025-06-18' },
-        body: JSON.stringify({
-          jsonrpc: '2.0',
-          id: 9,
-          method: 'tools/call',
-          params: { name: 'get_ski_departure', arguments: { resort: 'breck', origin: 'Golden' } },
-        }),
-      }),
-      env,
+    const rpc = await handleMcpRequest(
+      {
+        jsonrpc: '2.0',
+        id: 9,
+        method: 'tools/call',
+        params: { name: 'get_ski_departure', arguments: { resort: 'breck', origin: 'Golden' } },
+      },
+      { baseUrl },
     );
-    assert.equal(postRes.status, 200);
-    assert.equal(postRes.headers.get('MCP-Protocol-Version'), '2025-06-18');
-    const rpc = await postRes.json();
     const sc = assertToolResultContract('get_ski_departure', rpc);
     assert.equal(sc.origin.zone_geohash, '9xj4jt');
     assert.equal(sc.adaptive_mode, 'osrm_multi_gateway');
-
-    const badRes = await worker.fetch(new Request('https://mcp.drive.ski/mcp', { method: 'DELETE' }), env);
-    assert.equal(badRes.status, 405);
   } finally {
     server.close();
   }
@@ -983,23 +933,21 @@ test('compare_resorts supports pass filter, sorting, arrive_by, lazy places fetc
   }
 });
 
-test('get_corridor_status reads live.json with HTTP 404 rollout fallback to corridor.json and rejects invalid corridors', async () => {
-  // 1. Rollout fallback when live.json is 404
-  const fallbackSrv = await makeFixtureServer({ omitLive: true });
+test('get_corridor_status reads live.json directly without corridor.json fallback and surfaces HTTP errors', async () => {
+  // 1. HTTP 404 on live.json returns upstream error directly without requesting retired corridor.json
+  const missingSrv = await makeFixtureServer({ omitLive: true });
   try {
     const res = await handleMcpRequest(
       { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'get_corridor_status', arguments: { corridor: 'i70' } } },
-      { baseUrl: fallbackSrv.baseUrl },
+      { baseUrl: missingSrv.baseUrl },
     );
-    const sc = assertToolResultContract('get_corridor_status', res);
-    assert.deepEqual(Object.keys(sc.corridors), ['I-70']);
-    assert.equal('parking_vms' in sc, false);
-    assert.deepEqual(fallbackSrv.requestsSeen, ['/api/v1/live.json', '/api/v1/corridor.json']);
+    assertToolErrorContract(res, /^Upstream HTTP 404 for api\/v1\/live\.json$/);
+    assert.deepEqual(missingSrv.requestsSeen, ['/api/v1/live.json']);
   } finally {
-    fallbackSrv.server.close();
+    missingSrv.server.close();
   }
 
-  // 2. Non-404 error (500) on live.json must NOT fall back silently
+  // 2. Non-404 error (500) on live.json surfaces cleanly
   const errSrv = await makeFixtureServer({ liveStatus: 500 });
   try {
     const res = await handleMcpRequest(
@@ -1194,7 +1142,7 @@ test('MCP protocol handler returns clean JSON-RPC 2.0 errors, strict parameter v
   }
 });
 
-test('MCP handles upstream timeouts, corrupt JSON, empty feeds, and worker payload/batch limits gracefully', async () => {
+test('MCP handles upstream timeouts, corrupt JSON, empty feeds, and HTTP transport guards gracefully', async () => {
   // 1. Upstream timeout returns clean isError message
   const slowFetch = (_url, init) =>
     new Promise((_resolve, reject) => {
@@ -1227,48 +1175,68 @@ test('MCP handles upstream timeouts, corrupt JSON, empty feeds, and worker paylo
   );
   assertToolErrorContract(emptyFeedReply, /^Unable to build departure model for breck$/);
 
-  // 4. Standalone mcp/worker.mjs enforces empty-batch, max-batch, and streaming byte limits
-  const emptyBatch = await worker.fetch(
-    new Request('https://mcp.drive.ski/mcp', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: '[]',
-    }),
-  );
-  assert.equal(emptyBatch.status, 400);
-  assert.equal((await emptyBatch.json()).error.code, -32600);
-
-  const bigBatch = Array.from({ length: MAX_MCP_BATCH + 1 }, (_, i) => ({ jsonrpc: '2.0', id: i + 1, method: 'ping' }));
-  const overBatch = await worker.fetch(
-    new Request('https://mcp.drive.ski/mcp', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(bigBatch),
-    }),
-  );
-  assert.equal(overBatch.status, 400);
-  assert.equal((await overBatch.json()).error.code, -32600);
-
-  const oversizedStream = new ReadableStream({
-    start(controller) {
-      const chunk = new Uint8Array(16 * 1024).fill(65);
-      for (let i = 0; i < Math.ceil((MAX_MCP_BYTES + 1024) / chunk.byteLength); i += 1) {
-        controller.enqueue(chunk);
-      }
-      controller.close();
-    },
-  });
-  const overBytes = await worker.fetch(
-    new Request('https://mcp.drive.ski/mcp', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: oversizedStream,
-      duplex: 'half',
-    }),
-  );
-  assert.equal(overBytes.status, 413);
-  assert.equal((await overBytes.json()).error.code, -32600);
+  assert.equal(MAX_MCP_BATCH, 10);
+  assert.equal(MAX_MCP_BYTES, 64 * 1024);
   assert.equal(TOOL_DEFINITIONS.length, 6);
+
+  // 4. Shared HTTP transport guards (readBoundedText + protocolHeadersForPost)
+  const overHeaderReq = new Request('https://drive.ski/mcp', {
+    method: 'POST',
+    headers: { 'Content-Length': String(MAX_MCP_BYTES + 1) },
+    body: '{}',
+  });
+  const overHeaderRes = await readBoundedText(overHeaderReq, MAX_MCP_BYTES);
+  assert.equal(overHeaderRes.ok, false);
+  assert.equal(overHeaderRes.status, 413);
+
+  const bigChunk = new Uint8Array(64).fill(97);
+  const chunkedReq = new Request('https://drive.ski/mcp', {
+    method: 'POST',
+    body: new ReadableStream({
+      start(ctrl) {
+        ctrl.enqueue(bigChunk);
+        ctrl.enqueue(bigChunk);
+        ctrl.close();
+      },
+    }),
+    duplex: 'half',
+  });
+  const chunkedRes = await readBoundedText(chunkedReq, 100);
+  assert.equal(chunkedRes.ok, false);
+  assert.equal(chunkedRes.status, 413);
+
+  const okReq = new Request('https://drive.ski/mcp', {
+    method: 'POST',
+    headers: { 'MCP-Protocol-Version': '2025-11-25' },
+    body: '{"jsonrpc":"2.0"}',
+  });
+  const okBody = await readBoundedText(okReq, MAX_MCP_BYTES);
+  assert.equal(okBody.ok, true);
+  assert.equal(okBody.text, '{"jsonrpc":"2.0"}');
+  assert.deepEqual(
+    protocolHeadersForPost(okReq, { jsonrpc: '2.0', id: 1, result: { protocolVersion: '2025-11-25' } }, negotiateProtocolVersion),
+    { 'MCP-Protocol-Version': '2025-11-25' },
+  );
+  assert.deepEqual(
+    protocolHeadersForPost(okReq, { jsonrpc: '2.0', id: 2, result: {} }, negotiateProtocolVersion),
+    { 'MCP-Protocol-Version': '2025-11-25' },
+  );
+
+  // 5. Discovery & doc files must never point at retired corridor.json
+  for (const relPath of [
+    '.well-known/agent-card.json',
+    '.well-known/api-catalog',
+    'openapi.json',
+    'llms.txt',
+    'llms-full.txt',
+    'README.md',
+    'index.html',
+    'agents.html',
+    'mcp/tools.mjs',
+  ]) {
+    const content = fs.readFileSync(path.join(ROOT, relPath), 'utf8');
+    assert.doesNotMatch(content, /corridor\.json/, `${relPath} must not reference retired corridor.json`);
+  }
 });
 
 test('MCP plan_ski_return prompt and :15 summary/breakdown/miss_explanation contracts', async () => {
@@ -2166,10 +2134,6 @@ test('Phase 3.5 C6 & H1: CA compass polarity, cross-region MCP auto-inference, a
   );
   assert.equal(JSON.parse(regCa.result.contents[0].text).active_region, 'ca');
 
-  const workerGet = await worker.fetch(new Request('https://drive.ski/mcp', { method: 'GET' }), {});
-  const workerMeta = await workerGet.json();
-  assert.ok(workerMeta.resources.includes('drive://regions'));
-  assert.deepEqual(workerMeta.regions, ['co', 'ca']);
   assert.ok(fetchedUrls.every((u) => u.startsWith('https://ca.drive.ski/')));
 
   // 5. Non-subdomain baseUrl + defaultRegion="ca" honors CA uniformly across tools, prompts, and resources
@@ -2216,7 +2180,6 @@ test('Phase 3.5 C6 & H1: CA compass polarity, cross-region MCP auto-inference, a
 
 test('MCP read-only profile (/mcp/readonly & ?mode=readonly), canonical top-level url, summary links, aliases, and CO/CA byte caps', async () => {
   const { READONLY_TOOL_DEFINITIONS, isReadOnlyMcpUrl, resolveMcpResortSlug } = await import('../mcp/tools.mjs');
-  const { default: mcpWorker } = await import('../mcp/worker.mjs');
 
   assert.equal(READONLY_TOOL_DEFINITIONS.length, 5);
   assert.ok(READONLY_TOOL_DEFINITIONS.every((t) => t.annotations?.readOnlyHint === true));
@@ -2253,44 +2216,21 @@ test('MCP read-only profile (/mcp/readonly & ?mode=readonly), canonical top-leve
     assert.equal(resolveMcpResortSlug(alias), expected, `Alias "${alias}" should resolve to ${expected}`);
   }
 
-  // Standalone worker GET /mcp/readonly returns 5 read-only tools; POST rejects submit_feedback with -32602
-  const getRo = await mcpWorker.fetch(new Request('https://drive.ski/mcp/readonly', { method: 'GET' }));
-  assert.equal(getRo.status, 200);
-  const roMeta = await getRo.json();
-  assert.equal(roMeta.profile, 'readonly');
-  assert.equal(roMeta.endpoint, '/mcp/readonly');
-  assert.equal(roMeta.tools.length, 5);
-  assert.equal(roMeta.tools.includes('submit_feedback'), false);
-
-  const postRoBatch = await mcpWorker.fetch(
-    new Request('https://drive.ski/mcp/readonly', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify([
-        { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25' } },
-        { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} },
-        { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'submit_feedback', arguments: { category: 'other', summary: 'Blocked in readonly' } } },
-      ]),
-    }),
+  // Read-only handleMcpRequest exposes 5 read-only tools and rejects submit_feedback with -32602
+  const roInit = await handleMcpRequest(
+    { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25' } },
+    { readOnly: true },
   );
-  assert.equal(postRoBatch.status, 200);
-  const roReplies = await postRoBatch.json();
-  const byId = Object.fromEntries(roReplies.map((r) => [r.id, r]));
-  assert.equal(/submit_feedback/i.test(byId[1].result.instructions), false);
-  assert.equal(byId[2].result.tools.length, 5);
-  assert.ok(byId[2].result.tools.every((t) => t.annotations?.readOnlyHint === true));
-  assert.equal(byId[3].error.code, -32602);
-  assert.match(byId[3].error.message, /read-only/i);
-
-  // Query-string alias (?mode=readonly) matches path-based readonly
-  const postQsRo = await mcpWorker.fetch(
-    new Request('https://drive.ski/mcp?mode=readonly', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
-    }),
+  const roTools = await handleMcpRequest({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} }, { readOnly: true });
+  const roBlocked = await handleMcpRequest(
+    { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'submit_feedback', arguments: { category: 'other', summary: 'Blocked in readonly' } } },
+    { readOnly: true },
   );
-  assert.equal((await postQsRo.json()).result.tools.length, 5);
+  assert.equal(/submit_feedback/i.test(roInit.result.instructions), false);
+  assert.equal(roTools.result.tools.length, 5);
+  assert.ok(roTools.result.tools.every((t) => t.annotations?.readOnlyHint === true));
+  assert.equal(roBlocked.error.code, -32602);
+  assert.match(roBlocked.error.message, /read-only/i);
 
   // Live local fixtures: verify top-level `url`, embedded `summary` link, and strict byte bounds
   const coFetch = async (u) => {

@@ -73,25 +73,6 @@
         }
       }
     },
-    "/api/v1/corridor.json": {
-      "get": {
-        "operationId": "getCorridorTelemetry",
-        "summary": "Live CDOT corridor speeds/incidents, active CO winter NWS alerts, and 8-day hourly corridor outlook",
-        "responses": {
-          "200": {
-            "description": "Live corridor snapshot and 8-day hourly resort corridor curves",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": ["schema_version", "generated_at_utc", "corridors", "active_alerts", "resorts", "days"]
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/resorts/{slug}.json": {
       "get": {
         "operationId": "getResortDepartureFeed",

@@ -28,8 +28,7 @@
    - Loveland: `https://drive.ski/api/v1/resorts/loveland.json`
    - Winter Park: `https://drive.ski/api/v1/resorts/wp.json`
    - Eldora: `https://drive.ski/api/v1/resorts/eldora.json`
-4. **Legacy Combined Corridor Feed, Feeder Mesh, Places & Receipts:**
-   - Full corridor snapshot + 8-day matrix: `https://drive.ski/api/v1/corridor.json`
+4. **Feeder Mesh, Places & Receipts:**
    - 960-node OSRM feeder matrix (6 canyon mouths): `https://drive.ski/api/v1/feeders.json`
    - US Census Colorado cities, areas & ZIPs (geohash-6): `https://drive.ski/api/v1/places.json`
    - Forecast verification scorecard: `https://drive.ski/api/v1/receipts.json`

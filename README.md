@@ -23,7 +23,6 @@ Requires Node 18.20+ with zero external npm dependencies. Exposes 5 read-only to
 
 * **Hosted Remote MCP (recommended):** `https://drive.ski/mcp` (Streamable HTTP, MCP `2025-11-25`, zero auth)
 * **Local Stdio MCP (Claude Desktop, Cursor, Antigravity, Claude Code):** `npx -y drive-ski-mcp` (or `node mcp/server.mjs` from a clone)
-* **Self-Hosted Worker:** `cd mcp && wrangler deploy` (`mcp/worker.mjs`)
 
 ## License & Security
 
@@ -36,7 +35,8 @@ Requires Node 18.20+ with zero external npm dependencies. Exposes 5 read-only to
 * Per-resort departure timing + 8-day per-gateway mountain legs (`route_days`): `https://drive.ski/api/v1/resorts/{slug}.json` (`breck`, `keystone`, `copper`, `vail`, `bc`, `abasin`, `loveland`, `wp`, `eldora`)
 * Front Range 960-node OSRM canyon feeder table: `https://drive.ski/api/v1/feeders.json`
 * US Census 2024 Colorado places & ZIP lookup: `https://drive.ski/api/v1/places.json`
-* Full corridor live snapshot & 8-day outlook: `https://drive.ski/api/v1/corridor.json`
+* Live corridor status snapshot: `https://drive.ski/api/v1/live.json`
+* Multi-resort 8-day comparison matrix: `https://drive.ski/api/v1/compare.json`
 * Self-graded radar accuracy receipts: `https://drive.ski/api/v1/receipts.json`
 
 ## Attribution & Disclaimer

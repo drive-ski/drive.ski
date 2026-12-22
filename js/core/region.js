@@ -25,9 +25,9 @@ export const DEFAULT_CO_HUBS = Object.freeze([
   Object.freeze({ id: 'denver', label: 'Denver', short: 'Denver', lat: 39.7392, lon: -104.9903, geohash: '9xj64f' }),
   Object.freeze({ id: 'boulder', label: 'Boulder', short: 'Boulder', lat: 40.015, lon: -105.2705, geohash: '9xj5ss' }),
   Object.freeze({ id: 'golden', label: 'Golden', short: 'Golden', lat: 39.7555, lon: -105.2211, geohash: '9xj4jt' }),
-  Object.freeze({ id: 'dia', label: 'Denver Airport (DEN)', short: 'DIA', lat: 39.8561, lon: -104.6737, geohash: '9xjddp' }),
-  Object.freeze({ id: 'colorado-springs', label: 'Colorado Springs', short: 'Colo Springs', lat: 38.8339, lon: -104.8214, geohash: '9wvkyt' }),
-  Object.freeze({ id: 'fort-collins', label: 'Fort Collins', short: 'Fort Collins', lat: 40.5853, lon: -105.0844, geohash: '9xjqbs' }),
+  Object.freeze({ id: 'dia', label: 'Denver Airport (DEN)', short: 'DEN', lat: 39.8561, lon: -104.6737, geohash: '9xjddp' }),
+  Object.freeze({ id: 'colorado-springs', label: 'Colorado Springs', short: 'Colo Spgs', lat: 38.8339, lon: -104.8214, geohash: '9wvkyt' }),
+  Object.freeze({ id: 'fort-collins', label: 'Fort Collins', short: 'Ft Collins', lat: 40.5853, lon: -105.0844, geohash: '9xjqbs' }),
 ]);
 
 export const DEFAULT_CO_RESORT_SLUGS = Object.freeze([
@@ -83,7 +83,7 @@ export const DEFAULT_CO_REGION = Object.freeze({
   state_names: Object.freeze(['co', 'colorado']), timezone: 'America/Denver', unit_system: 'imperial',
   coverage_bounds: DEFAULT_CO_COVERAGE_BOUNDS,
   bounds: Object.freeze({ lat_min: 38.76, lat_max: 40.64, lon_min: -105.36, lon_max: -104.6 }),
-  zip_regex: '\\b(80\\d{3}|81\\d{3})\\b', zip_ranges: Object.freeze([Object.freeze([80000, 81699])]),
+  zip_regex: '\\b(80\\d{3}|81\\d{3})\\b', zip_ranges: Object.freeze([Object.freeze([80001, 81658])]),
   default_resort: 'breck', default_hub: 'denver', default_hub_label: 'Denver', default_geohash: '9xj64f',
   primary_corridor: 'I-70', corridors: Object.freeze(['I-70', 'US-6', 'US-285', 'US-40', 'CO-119', 'CO-72', 'US-24']),
   resort_slugs: DEFAULT_CO_RESORT_SLUGS, resort_aliases: DEFAULT_CO_RESORT_ALIASES,

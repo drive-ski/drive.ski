@@ -1,7 +1,7 @@
 /**
  * drive.ski - Shared MCP HTTP Transport & Upstream Fetch Primitives
  *
- * Shared by mcp/tools.mjs, mcp/compare.mjs, mcp/worker.mjs, and edge/worker.mjs
+ * Shared by mcp/tools.mjs, mcp/compare.mjs, and SkiLLM edge/worker.mjs
  * so bounded body reads, protocol header negotiation, and timed JSON fetches
  * exist in a single canonical module.
  */

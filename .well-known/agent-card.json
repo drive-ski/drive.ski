@@ -41,7 +41,6 @@
     "index_json": "https://drive.ski/api/v1/index.json",
     "live_json": "https://drive.ski/api/v1/live.json",
     "compare_json": "https://drive.ski/api/v1/compare.json",
-    "corridor_json": "https://drive.ski/api/v1/corridor.json",
     "feeders_json": "https://drive.ski/api/v1/feeders.json",
     "places_json": "https://drive.ski/api/v1/places.json",
     "receipts_json": "https://drive.ski/api/v1/receipts.json",

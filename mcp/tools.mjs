@@ -2,7 +2,7 @@
  * drive.ski - Pure Zero-Dependency MCP Tool Core (v2.2 / Protocol 2025-11-25)
  *
  * Shared by both local stdio MCP (mcp/server.mjs) and remote Streamable HTTP
- * Cloudflare Worker MCP (mcp/worker.mjs & edge/worker.mjs). Reuses
+ * Cloudflare Edge Worker MCP (edge/worker.mjs). Reuses
  * ../js/{geohash,view_model,places_search}.js directly so agents and humans
  * receive identical adaptive multi-gateway answers.
  */
@@ -116,7 +116,7 @@ export const MAX_MCP_BATCH = 10;
 
 const STATIC_RESOURCE_FEED_MAP = {
   'drive://resorts': 'api/v1/index.json',
-  'drive://corridor/live': 'api/v1/corridor.json',
+  'drive://corridor/live': 'api/v1/live.json',
   'drive://compare/today': 'api/v1/compare.json',
   'drive://receipts': 'api/v1/receipts.json',
 };
@@ -224,16 +224,7 @@ async function executeCorridorStatus(safeArgs, { baseUrl, publicBaseUrl = 'https
   if (!regionCfg) {
     filter = resolveMcpCorridor(safeArgs.corridor);
   }
-  let live;
-  try {
-    live = await fetchJson(baseUrl, 'api/v1/live.json', fetchImpl, { timeoutMs, cacheTtlS: 120 });
-  } catch (err) {
-    if (err?.httpStatus === 404) {
-      live = await fetchJson(baseUrl, 'api/v1/corridor.json', fetchImpl, { timeoutMs, cacheTtlS: 120 });
-    } else {
-      throw err;
-    }
-  }
+  const live = await fetchJson(baseUrl, 'api/v1/live.json', fetchImpl, { timeoutMs, cacheTtlS: 120 });
   const allCorridors = isPlainObject(live?.corridors) ? live.corridors : {};
   if (regionCfg) {
     const liveKeys = Object.keys(allCorridors);

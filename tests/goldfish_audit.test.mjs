@@ -44,7 +44,6 @@ import { bindAppLinkAndErrorTracking } from '../js/analytics.js';
 import { executeCompareResorts, solveCompareResortOnDay } from '../mcp/compare.mjs';
 import { handleMcpRequest } from '../mcp/tools.mjs';
 import { resolveToolBaseUrls } from '../mcp/args.mjs';
-import worker from '../mcp/worker.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -732,7 +731,7 @@ test('HIGH #11 & LOW #20: CA detours, dynamic liveRoutes display meta, chain_con
   }
 });
 
-test('MEDIUM #14, #15, #16 & LOW #17, #18: analytics unhandledrejection, worker 405 SSE/headers/feedback loop guard, index.html a11y, receipts direction', async () => {
+test('MEDIUM #14, #15, #16 & LOW #17, #18: analytics unhandledrejection, feedback loop guard, index.html a11y, receipts direction', async () => {
   // 1. analytics bindAppLinkAndErrorTracking binds unhandledrejection
   const winListeners = {};
   const prevWin = globalThis.window;
@@ -758,21 +757,7 @@ test('MEDIUM #14, #15, #16 & LOW #17, #18: analytics unhandledrejection, worker 
     else globalThis.document = prevDoc;
   }
 
-  // 2. worker.mjs returns 405 on GET /mcp with Accept: text/event-stream + sets X-Frame-Options & HSTS
-  const sseRes = await worker.fetch(
-    new Request('https://drive.ski/mcp', { method: 'GET', headers: { Accept: 'text/event-stream' } }),
-    {},
-  );
-  assert.equal(sseRes.status, 405);
-  assert.equal(sseRes.headers.get('X-Frame-Options'), 'DENY');
-  assert.match(sseRes.headers.get('Strict-Transport-Security'), /max-age=31536000/);
-
-  const okGet = await worker.fetch(new Request('https://drive.ski/mcp', { method: 'GET' }), {});
-  assert.equal(okGet.status, 200);
-  assert.equal(okGet.headers.get('X-Frame-Options'), 'DENY');
-  assert.match(okGet.headers.get('Strict-Transport-Security'), /max-age=31536000/);
-
-  // 3. submit_feedback refuses self-POST loop when onSubmitFeedback is absent
+  // 2. submit_feedback refuses self-POST loop when onSubmitFeedback is absent
   let relayCalled = false;
   const selfLoopRep = await handleMcpRequest(
     {
@@ -788,21 +773,7 @@ test('MEDIUM #14, #15, #16 & LOW #17, #18: analytics unhandledrejection, worker 
   assert.equal(relayCalled, false, 'submit_feedback must never self-POST to same /mcp endpoint');
   assert.equal(selfLoopRep.result.isError, true);
 
-  const workerFeedbackRes = await worker.fetch(
-    new Request('https://drive.ski/mcp', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        jsonrpc: '2.0', id: 78, method: 'tools/call',
-        params: { name: 'submit_feedback', arguments: { category: 'tool_bug', summary: 'Worker loop check' } },
-      }),
-    }),
-    {},
-  );
-  const workerFeedbackJson = await workerFeedbackRes.json();
-  assert.equal(workerFeedbackJson.result.isError, true);
-
-  // 4. index.html a11y: all 6 .ds-sheet popovers have role="dialog" + aria-labelledby pointing to real h2 IDs; #ds-address-input is a combobox
+  // 3. index.html a11y: all 6 .ds-sheet popovers have role="dialog" + aria-labelledby pointing to real h2 IDs; #ds-address-input is a combobox
   const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const sheets = [...indexHtml.matchAll(/<div id="(ds-[a-z-]+-pop)" class="ds-sheet" popover([^>]*)>/g)];
   assert.equal(sheets.length, 6, 'index.html must contain all 6 .ds-sheet popovers');
