@@ -74,7 +74,7 @@ function buildTripProps(m, vm, activePt = null) {
   return m.buildTripEventProps({
     vm, activePt: pt, feeders: state.feeders, resortFeed: state.resortCache.get(state.resort),
     fallbackResort: state.resort, fallbackDir: state.dir, fallbackGeohash: state.geohash,
-    detourActive: Boolean(pt && resolveDetourNotice(vm, pt)), hasAlert: Boolean(resolveHourAlert(vm, pt).headline),
+    detourActive: Boolean(pt && resolveDetourNotice(vm, pt)), hasAlert: Boolean(resolveWindowAlertCue(vm, pt).headline),
   });
 }
 
