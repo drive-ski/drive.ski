@@ -1,8 +1,8 @@
 {
   "name": "drive-ski",
   "displayName": "Drive.Ski",
-  "version": "2.1.2",
-  "description": "Live Colorado ski-corridor traffic, optimal departure windows, resort comparisons, and radar accuracy receipts across 9 Front Range resorts.",
+  "version": "2.2.2",
+  "description": "Live Colorado ski traffic, optimal departure and return times, I-70 chain laws and pass closures, Epic/Ikon resort comparisons, and radar accuracy receipts across 9 Front Range resorts.",
   "author": {
     "name": "Drive.Ski",
     "email": "dan@drive.ski",
@@ -26,6 +26,11 @@
     "i-70",
     "cdot",
     "chain-law",
+    "first-chair",
+    "road-conditions",
+    "return-traffic",
+    "winter-driving",
+    "front-range",
     "denver",
     "boulder",
     "epic",

@@ -2,6 +2,13 @@
 
 Live Colorado ski-corridor traffic, departure timing, arrive-by planning, multi-resort drive comparisons, and radar accuracy receipts across 9 Front Range resorts.
 
+## Try Asking Claude
+
+* "When should I leave Denver for Breckenridge tomorrow to make first chair?"
+* "Compare Epic resorts from Boulder this Saturday morning."
+* "How is I-70 traffic, Loveland Pass, and chain law right now?"
+* "What time should I leave Vail today to beat eastbound return traffic?"
+
 ## Included Components
 
 * **Remote MCP Server:** Connects directly to the public read-only Drive.Ski MCP service (no authentication required) with 5 tools:

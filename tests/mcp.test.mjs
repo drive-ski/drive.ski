@@ -586,17 +586,29 @@ test('MCP protocol handler negotiates MCP-Protocol-Version and solves live get_s
     );
     assert.equal(initLegacy.result.protocolVersion, '2025-03-26');
 
-    const initUnknown = await handleMcpRequest(
+    const init2024 = await handleMcpRequest(
       { jsonrpc: '2.0', id: 2, method: 'initialize', params: { protocolVersion: '2024-11-05' } },
+      { baseUrl },
+    );
+    assert.equal(init2024.result.protocolVersion, '2024-11-05');
+
+    const initUnknown = await handleMcpRequest(
+      { jsonrpc: '2.0', id: 3, method: 'initialize', params: { protocolVersion: '2023-01-01' } },
       { baseUrl },
     );
     assert.equal(initUnknown.result.protocolVersion, '2025-11-25');
 
     const initLatest = await handleMcpRequest(
-      { jsonrpc: '2.0', id: 3, method: 'initialize', params: { protocolVersion: '2025-11-25' } },
+      { jsonrpc: '2.0', id: 4, method: 'initialize', params: { protocolVersion: '2025-11-25' } },
       { baseUrl },
     );
     assert.equal(initLatest.result.protocolVersion, '2025-11-25');
+
+    const init2026 = await handleMcpRequest(
+      { jsonrpc: '2.0', id: 5, method: 'initialize', params: { protocolVersion: '2026-07-28' } },
+      { baseUrl },
+    );
+    assert.equal(init2026.result.protocolVersion, '2026-07-28');
 
     const rpc = await handleMcpRequest(
       {
@@ -1046,9 +1058,9 @@ test('MCP protocol handler returns clean JSON-RPC 2.0 errors, strict parameter v
     assert.equal(badPctRes.error.code, -32602);
 
     // 2. Genuine unknown methods return JSON-RPC -32601
-    const unknownMethod = await handleMcpRequest({ jsonrpc: '2.0', id: 4, method: 'server/discover' }, { baseUrl });
+    const unknownMethod = await handleMcpRequest({ jsonrpc: '2.0', id: 4, method: 'server/nonexistent_method' }, { baseUrl });
     assert.equal(unknownMethod.error.code, -32601);
-    assert.match(unknownMethod.error.message, /Method not found: server\/discover/);
+    assert.match(unknownMethod.error.message, /Method not found: server\/nonexistent_method/);
 
     // 3. Unknown tool probes return clean JSON-RPC -32602
     const probeRes = await handleMcpRequest(
@@ -2669,4 +2681,52 @@ test('MCP summary and alert_headline mirror web UI cues: weather peak driver, up
   });
   assert.match(postCurveSummary, /Live right now.*~1h59m/);
   assert.doesNotMatch(postCurveSummary, /window has passed/i);
+});
+
+test('MCP 2026-07-28 stateless server/discover returns complete cached metadata for full and readonly profiles', async () => {
+  const { SERVER_INFO, SERVER_INSTRUCTIONS, READONLY_SERVER_INSTRUCTIONS } = await import('../mcp/tools.mjs');
+  assert.ok(SERVER_INSTRUCTIONS.length >= 450 && SERVER_INSTRUCTIONS.length <= 700, `instructions len=${SERVER_INSTRUCTIONS.length}`);
+  assert.ok(READONLY_SERVER_INSTRUCTIONS.length >= 450 && READONLY_SERVER_INSTRUCTIONS.length <= 650, `ro instructions len=${READONLY_SERVER_INSTRUCTIONS.length}`);
+  assert.equal(/submit_feedback|402|\u2014/i.test(READONLY_SERVER_INSTRUCTIONS), false);
+
+  const full = await handleMcpRequest({ jsonrpc: '2.0', id: 1, method: 'server/discover', params: {} });
+  assert.equal(full.error, undefined);
+  assert.equal(full.result.resultType, 'complete');
+  assert.deepEqual(full.result.supportedVersions, ['2026-07-28', '2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']);
+  assert.deepEqual(full.result.capabilities, { tools: {}, resources: {}, prompts: {} });
+  assert.deepEqual(full.result._meta['io.modelcontextprotocol/serverInfo'], SERVER_INFO);
+  assert.equal(full.result.instructions, SERVER_INSTRUCTIONS);
+  assert.equal(full.result.ttlMs, 3600000);
+  assert.equal(full.result.cacheScope, 'public');
+
+  const ro = await handleMcpRequest(
+    {
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'server/discover',
+      params: { _meta: { 'io.modelcontextprotocol/protocolVersion': '2026-07-28' } },
+    },
+    { readOnly: true },
+  );
+  assert.equal(ro.error, undefined);
+  assert.equal(ro.result.resultType, 'complete');
+  assert.equal(ro.result._meta['io.modelcontextprotocol/protocolVersion'], '2026-07-28');
+  assert.deepEqual(ro.result._meta['io.modelcontextprotocol/serverInfo'], SERVER_INFO);
+  assert.equal(ro.result.instructions, READONLY_SERVER_INSTRUCTIONS);
+  assert.equal(/submit_feedback|402/i.test(ro.result.instructions), false);
+  assert.equal(ro.result.ttlMs, 3600000);
+  assert.equal(ro.result.cacheScope, 'public');
+
+  const fallbackMeta = await handleMcpRequest({
+    jsonrpc: '2.0',
+    id: 3,
+    method: 'server/discover',
+    params: { _meta: { 'io.modelcontextprotocol/protocolVersion': '1999-01-01' } },
+  });
+  assert.equal(fallbackMeta.result._meta['io.modelcontextprotocol/protocolVersion'], '2025-11-25');
+
+  const noHdrReq = new Request('https://drive.ski/mcp/readonly', { method: 'POST', body: '{}' });
+  assert.deepEqual(protocolHeadersForPost(noHdrReq, full, negotiateProtocolVersion), { 'MCP-Protocol-Version': '2026-07-28' });
+  assert.deepEqual(protocolHeadersForPost(noHdrReq, ro, negotiateProtocolVersion), { 'MCP-Protocol-Version': '2026-07-28' });
+  assert.deepEqual(protocolHeadersForPost(noHdrReq, fallbackMeta, negotiateProtocolVersion), { 'MCP-Protocol-Version': '2025-11-25' });
 });

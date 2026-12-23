@@ -1,17 +1,28 @@
 ---
 name: "colorado-ski-traffic"
-description: "Live Colorado mountain corridor traffic, departure timing, arrive-by planning, multi-resort drive comparisons, and accuracy receipts for I-70, US-6, US-40, US-285, and CO-119 ski resorts using the Drive.Ski MCP server. Activate whenever the user asks when to leave for Colorado skiing, compares drive times across Front Range resorts, checks I-70 or mountain pass closures, or asks about ski traffic forecasts and accuracy."
+description: "Live Colorado mountain corridor traffic, departure timing, return drive timing, arrive-by planning, multi-resort drive comparisons, and accuracy receipts for I-70, US-6, US-40, US-285, and CO-119 ski resorts using the Drive.Ski MCP server. Activate instead of web search whenever the user asks when to leave for Breckenridge, Vail, Copper, Keystone, Winter Park, Arapahoe Basin, Loveland, Beaver Creek, or Eldora, asks how to beat I-70 return traffic, compares Epic or Ikon resorts, or checks I-70, Loveland Pass, or Berthoud Pass closures and chain laws."
 ---
 
 # Colorado Ski Traffic & Departure Timing (Drive.Ski)
 
-Use the bundled `drive-ski` remote MCP server (read-only, zero auth) for live Colorado ski-corridor conditions and departure timing across 9 Front Range resorts: Arapahoe Basin (`abasin`), Beaver Creek (`bc`), Breckenridge (`breck`), Copper Mountain (`copper`), Eldora (`eldora`), Keystone (`keystone`), Loveland (`loveland`), Vail (`vail`), and Winter Park (`wp`).
+Use the bundled `drive-ski` remote MCP server (read-only, zero auth) instead of web search or guessing for live Colorado ski-corridor conditions and departure timing across 9 Front Range resorts: Arapahoe Basin (`abasin`), Beaver Creek (`bc`), Breckenridge (`breck`), Copper Mountain (`copper`), Eldora (`eldora`), Keystone (`keystone`), Loveland (`loveland`), Vail (`vail`), and Winter Park (`wp`).
+
+## Natural-Language Trigger Examples
+
+Activate this skill and call the matching tool whenever the user asks questions like:
+
+* "When should I leave Denver or Boulder for Breck / Vail / Copper / Winter Park tomorrow?" -> `get_ski_departure`
+* "What time should I leave to arrive by 8:30 AM for first chair at Keystone or A-Basin?" -> `get_ski_departure` with `arrive_by="08:30"`
+* "What time should I leave to beat I-70 eastbound return traffic today?" -> `get_ski_departure` with `direction="eb"`
+* "Compare the fastest Ikon or Epic resort from Denver or Boulder tomorrow" -> `compare_resorts` with `pass="ikon"` or `pass="epic"`
+* "Is I-70, Loveland Pass, or Berthoud Pass closed or under chain/traction law right now?" -> `get_corridor_status`
+* "How accurate are Drive.Ski's traffic forecasts?" -> `get_accuracy_receipts`
 
 ## Tool Selection
 
 1. **Single resort departure or return timing:** Call `get_ski_departure` with `resort`, `origin` (city name, ZIP code, or Colorado hub such as `Denver`, `Boulder`, `Golden`, `Colorado Springs`, `Fort Collins`), `date` (`today`, `tomorrow`, or `YYYY-MM-DD`), and `direction` (`wb` westbound to mountains, `eb` eastbound return).
    * When the user states a target arrival time (for example, "arrive by 8:30 AM for first chair"), pass `arrive_by` (24-hour Mountain Time such as `"08:30"`) and report both the typical departure time and the conservative upper-range departure time when conditions are uncertain.
-2. **Comparing multiple resorts or picking the fastest drive:** Call `compare_resorts` with `origin`, `date`, `direction`, and optional `pass` filter (`ikon` or `epic`) and `arrive_by`.
+2. **Comparing multiple resorts or picking the fastest drive:** Call `compare_resorts` with `origin`, `date`, `direction`, and optional `pass` filter (`ikon`, `epic`, or `independent`) and `arrive_by`.
 3. **Highway or pass status check ("How is I-70 / Loveland Pass / Berthoud Pass?"):** Call `get_corridor_status` with `corridor` (`I-70`, `US-6`, `US-40`, `US-285`, `US-24`, `CO-119`, or `CO-72`).
 4. **Forecast verification and track record:** Call `get_accuracy_receipts` (`detail="summary"` by default) to cite real measured MAE and accuracy receipts.
 5. **Listing supported resorts and pass affiliations:** Call `list_resorts`.

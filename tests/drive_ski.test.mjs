@@ -2936,10 +2936,17 @@ test('Claude plugin bundle in plugins/drive-ski satisfies directory validation, 
     type: 'http',
     url: 'https://drive.ski/mcp/readonly',
   });
-  assert.ok(Array.isArray(pluginJson.keywords) && pluginJson.keywords.includes('skiing') && pluginJson.keywords.includes('beaver-creek'));
+  for (const kw of ['skiing', 'beaver-creek', 'first-chair', 'road-conditions', 'return-traffic', 'winter-driving', 'front-range']) {
+    assert.ok(Array.isArray(pluginJson.keywords) && pluginJson.keywords.includes(kw), `plugin.json missing keyword ${kw}`);
+  }
 
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  const mcpManifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'mcp/manifest.json'), 'utf8'));
   const marketplace = JSON.parse(fs.readFileSync(path.join(ROOT, '.claude-plugin/marketplace.json'), 'utf8'));
   assert.equal(marketplace.plugins[0].source, './plugins/drive-ski');
+  assert.equal(pluginJson.version, pkg.version, 'Claude plugin.json version must match package.json');
+  assert.equal(pluginJson.version, mcpManifest.serverInfo.version, 'Claude plugin.json version must match mcp/manifest.json');
+  assert.equal(marketplace.plugins[0].version, pkg.version, 'marketplace.json plugin version must match package.json');
 
   const textFiles = [
     '.claude-plugin/plugin.json',

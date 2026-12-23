@@ -73,21 +73,18 @@ import {
 import manifest from './manifest.json' with { type: 'json' };
 
 export {
-  DEFAULT_UPSTREAM_TIMEOUT_MS,
-  VALID_CORRIDORS,
-  isReadOnlyMcpUrl,
-  resolveMcpArriveBy,
-  resolveMcpDate,
-  resolveMcpDirection,
-  resolveMcpResortSlug,
+  DEFAULT_UPSTREAM_TIMEOUT_MS, VALID_CORRIDORS, isReadOnlyMcpUrl,
+  resolveMcpArriveBy, resolveMcpDate, resolveMcpDirection, resolveMcpResortSlug,
 };
 
 export const MCP_PROTOCOL_VERSION = manifest.protocolVersion;
-export const SUPPORTED_PROTOCOL_VERSIONS = new Set(
+export const SUPPORTED_PROTOCOL_VERSION_LIST = Object.freeze(
   Array.isArray(manifest.supportedProtocolVersions) && manifest.supportedProtocolVersions.length > 0
     ? manifest.supportedProtocolVersions
     : [manifest.protocolVersion],
 );
+export const SUPPORTED_PROTOCOL_VERSIONS = new Set(SUPPORTED_PROTOCOL_VERSION_LIST);
+export const DISCOVERY_TTL_MS = 3600000;
 export const SERVER_INFO = manifest.serverInfo;
 export const SERVER_INSTRUCTIONS = typeof manifest.instructions === 'string' ? manifest.instructions : '';
 export const TOOL_DEFINITIONS = manifest.tools;
@@ -831,6 +828,27 @@ export async function handleMcpRequest(msg, opts = {}) {
       const instructions = readOnly ? READONLY_SERVER_INSTRUCTIONS : SERVER_INSTRUCTIONS;
       if (instructions) initResult.instructions = instructions;
       return { jsonrpc: '2.0', id, result: initResult };
+    }
+    if (method === 'server/discover') {
+      const reqVer = isPlainObject(params._meta) && typeof params._meta['io.modelcontextprotocol/protocolVersion'] === 'string'
+        ? params._meta['io.modelcontextprotocol/protocolVersion']
+        : typeof params.protocolVersion === 'string' ? params.protocolVersion : '';
+      const meta = { 'io.modelcontextprotocol/serverInfo': SERVER_INFO };
+      if (reqVer.trim()) meta['io.modelcontextprotocol/protocolVersion'] = negotiateProtocolVersion(reqVer);
+      const instructions = readOnly ? READONLY_SERVER_INSTRUCTIONS : SERVER_INSTRUCTIONS;
+      return {
+        jsonrpc: '2.0',
+        id,
+        result: {
+          resultType: 'complete',
+          supportedVersions: [...SUPPORTED_PROTOCOL_VERSION_LIST],
+          capabilities: { tools: {}, resources: {}, prompts: {} },
+          _meta: meta,
+          ...(instructions ? { instructions } : {}),
+          ttlMs: DISCOVERY_TTL_MS,
+          cacheScope: 'public',
+        },
+      };
     }
     if (method === 'ping') return { jsonrpc: '2.0', id, result: {} };
     if (method === 'tools/list') {

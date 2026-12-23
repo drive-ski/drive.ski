@@ -60,9 +60,24 @@ export function protocolHeadersForPost(request, replyOrReplies, negotiateFn) {
   if (initReply) {
     return { 'MCP-Protocol-Version': initReply.result.protocolVersion };
   }
+  const discoverVerReply = list.find(
+    (r) => typeof r?.result?._meta?.['io.modelcontextprotocol/protocolVersion'] === 'string',
+  );
+  if (discoverVerReply) {
+    return { 'MCP-Protocol-Version': discoverVerReply.result._meta['io.modelcontextprotocol/protocolVersion'] };
+  }
   const reqVer = request.headers.get('MCP-Protocol-Version');
   if (reqVer && reqVer.trim()) {
     return { 'MCP-Protocol-Version': negotiateFn(reqVer) };
+  }
+  const discoverReply = list.find(
+    (r) =>
+      r?.result?.resultType === 'complete' &&
+      Array.isArray(r?.result?.supportedVersions) &&
+      r.result.supportedVersions.length > 0,
+  );
+  if (discoverReply) {
+    return { 'MCP-Protocol-Version': negotiateFn(discoverReply.result.supportedVersions[0]) };
   }
   return {};
 }

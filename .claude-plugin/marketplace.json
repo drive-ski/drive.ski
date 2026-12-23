@@ -12,8 +12,8 @@
     {
       "name": "drive-ski",
       "source": "./plugins/drive-ski",
-      "description": "Live Colorado ski-corridor traffic, optimal departure windows, resort comparisons, and radar accuracy receipts across 9 Front Range resorts.",
-      "version": "2.1.2",
+      "description": "Live Colorado ski traffic, optimal departure and return times, I-70 chain laws and pass closures, Epic/Ikon resort comparisons, and radar accuracy receipts across 9 Front Range resorts.",
+      "version": "2.2.2",
       "homepage": "https://drive.ski/mcp-server/",
       "repository": "https://github.com/drive-ski/drive.ski",
       "license": "MIT",
@@ -28,6 +28,12 @@
         "denver",
         "boulder",
         "i-70",
+        "chain-law",
+        "first-chair",
+        "road-conditions",
+        "return-traffic",
+        "winter-driving",
+        "front-range",
         "epic",
         "ikon",
         "mcp"
