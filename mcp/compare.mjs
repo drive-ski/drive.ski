@@ -6,10 +6,15 @@
  * door-to-door multi-gateway rankings using `/api/v1/feeders.json`.
  */
 
+import {
+  APPROACH_CONF_SHORT_RANGE_BASE,
+  APPROACH_SLOW_DELAY_MIN,
+} from '../js/core/approach_composition.js';
 import { isFullResortClosure } from '../js/core/parking_ops.js';
 import {
   getRegionResortSlugs,
   isToMountain,
+  resolveDirKey,
   resolveLiveCompass,
 } from '../js/core/region.js';
 import {
@@ -48,6 +53,90 @@ import { DEFAULT_UPSTREAM_TIMEOUT_MS, fetchJson } from './http.mjs';
 import { buildCompareSummaryMcp } from './summary.mjs';
 
 const DEFAULT_WB_MAX_HOUR = 14;
+const DEFAULT_APPROACH_WB_START_HOUR = 4;
+const DEFAULT_APPROACH_EB_START_HOUR = 12;
+const APPROACH_SPREAD_FRAC_NOWCAST = 0.05;
+const APPROACH_SPREAD_FRAC_SHORT_RANGE = 0.08;
+const APPROACH_SPREAD_FRAC_SYNOPTIC = 0.12;
+const APPROACH_SPREAD_DELAY_FRAC = 0.25;
+const APPROACH_LO_SPREAD_MULT = 0.55;
+const APPROACH_LO_FLOOR_FF_FRAC = 0.92;
+const APPROACH_MIN_SPREAD_S = 120;
+const APPROACH_CONF_NOWCAST_BASE = 86;
+const APPROACH_CONF_SYNOPTIC_BASE = 72;
+const APPROACH_CONF_CLOSED_CAP = 45;
+const APPROACH_ATTRIBUTION_STEP_MIN = 5;
+const APPROACH_RUSH_AM_START_H = 6;
+const APPROACH_RUSH_AM_END_H = 10;
+const APPROACH_RUSH_PM_START_H = 14;
+const APPROACH_RUSH_PM_END_H = 19;
+const BAY_APPROACH_CORRIDORS = new Set(['I-80-BAY', 'I-680']);
+
+function approachPublicHighway(cid) {
+  const up = String(cid || '').trim().toUpperCase();
+  if (up.endsWith('-BAY')) return up.slice(0, -4);
+  if (up.endsWith('-VALLEY')) return up.slice(0, -7);
+  return up || 'Approach';
+}
+
+function unpackApproachSeries(tuples, startHour, conn, { horizonDays, dayKind, isHoliday }) {
+  if (!Array.isArray(tuples) || tuples.length === 0) return [];
+  const spreadFrac =
+    horizonDays <= 0
+      ? APPROACH_SPREAD_FRAC_NOWCAST
+      : horizonDays <= 2
+        ? APPROACH_SPREAD_FRAC_SHORT_RANGE
+        : APPROACH_SPREAD_FRAC_SYNOPTIC;
+  const baseCf =
+    horizonDays <= 0
+      ? APPROACH_CONF_NOWCAST_BASE
+      : horizonDays <= 2
+        ? APPROACH_CONF_SHORT_RANGE_BASE
+        : APPROACH_CONF_SYNOPTIC_BASE;
+  const baseRel = horizonDays >= 3 ? 'low' : horizonDays >= 1 ? 'moderate' : 'high';
+  const isBay = BAY_APPROACH_CORRIDORS.has(String(conn?.approach_corridor_id || '').toUpperCase());
+  const isWknd = String(dayKind || '').toLowerCase() === 'weekend' || Boolean(isHoliday);
+  const hwy = approachPublicHighway(conn?.approach_corridor_id);
+  const out = [];
+  for (let i = 0; i < tuples.length; i += 1) {
+    const t = tuples[i];
+    if (!Array.isArray(t) || t.length < 2 || !Number.isFinite(t[0])) continue;
+    const h = startHour + i;
+    const durS = Math.round(t[0]);
+    const delayM = Number.isFinite(t[1]) ? Math.round(t[1]) : 0;
+    const cl = Boolean(t[2]);
+    const delayS = Math.max(0, delayM * 60);
+    const baseS = Number.isFinite(conn?.base_s) ? Number(conn.base_s) : Math.max(0, durS - delayS);
+    const spreadS = Math.max(APPROACH_MIN_SPREAD_S, durS * spreadFrac + delayS * APPROACH_SPREAD_DELAY_FRAC);
+    const loS = Math.min(durS, Math.round(Math.max(baseS * APPROACH_LO_FLOOR_FF_FRAC, durS - spreadS * APPROACH_LO_SPREAD_MULT)));
+    const hiS = Math.round(durS + spreadS);
+    const inRush =
+      (h >= APPROACH_RUSH_AM_START_H && h <= APPROACH_RUSH_AM_END_H) ||
+      (h >= APPROACH_RUSH_PM_START_H && h <= APPROACH_RUSH_PM_END_H);
+    const reason = cl
+      ? `${hwy} closure`
+      : delayM >= APPROACH_SLOW_DELAY_MIN
+        ? isWknd
+          ? (isBay ? 'Bay Area weekend traffic' : 'Valley weekend traffic')
+          : inRush
+            ? (isBay ? 'Bay Area rush hour' : 'Sacramento rush hour')
+            : (isBay ? 'Bay Area congestion' : 'Sacramento Valley congestion')
+        : 'clear approach';
+    out.push({
+      h,
+      dur_s: durS,
+      lo_s: loS,
+      hi_s: hiS,
+      delay_m: delayM,
+      cl,
+      cf: cl ? APPROACH_CONF_CLOSED_CAP : baseCf,
+      rel: cl ? 'low' : baseRel,
+      attr: { t: Math.round(delayM / APPROACH_ATTRIBUTION_STEP_MIN) * APPROACH_ATTRIBUTION_STEP_MIN, l: 0 },
+      r: reason,
+    });
+  }
+  return out;
+}
 
 function tupleToHourRow(row) {
   const dMin = Number.isFinite(row[4]) ? row[4] : 0;
@@ -99,7 +188,12 @@ function unpackCompareDirBlock(rawBlock, routesMap, wbMaxHour = null) {
   return Object.keys(out).length > 0 ? out : null;
 }
 
-export function unpackCompareResortDay(dayObj, resortDayRaw, resortMeta = {}, { wbMaxHour = null } = {}) {
+export function unpackCompareResortDay(
+  dayObj,
+  resortDayRaw,
+  resortMeta = {},
+  { wbMaxHour = null, approachConnectors = null, approachDay = null, approachHours = null } = {},
+) {
   if (!isPlainObject(resortDayRaw)) return null;
   const routesMap = resortMeta?.routes || {};
   const effWbMax = Number.isFinite(resortMeta?.wb_max_hour)
@@ -120,6 +214,39 @@ export function unpackCompareResortDay(dayObj, resortDayRaw, resortMeta = {}, { 
   };
   if (resortDayRaw.to_mountain) unpacked.to_mountain = unpackCompareDirBlock(resortDayRaw.to_mountain, routesMap, effWbMax);
   if (resortDayRaw.from_mountain) unpacked.from_mountain = unpackCompareDirBlock(resortDayRaw.from_mountain, routesMap);
+  if (Array.isArray(approachConnectors) && approachConnectors.length > 0 && isPlainObject(approachDay)) {
+    const resortGws = new Set([
+      ...Object.keys(unpacked.wb || {}),
+      ...Object.keys(unpacked.eb || {}),
+      ...Object.keys(unpacked.to_mountain || {}),
+      ...Object.keys(unpacked.from_mountain || {}),
+    ]);
+    const relevant = approachConnectors.filter((c) => c && resortGws.has(c.target_gateway_id));
+    if (relevant.length > 0) {
+      const wbHourRaw = resolveDirKey(approachHours, 'wb');
+      const ebHourRaw = resolveDirKey(approachHours, 'eb');
+      const wbStart = Number.isFinite(wbHourRaw) ? Number(wbHourRaw) : DEFAULT_APPROACH_WB_START_HOUR;
+      const ebStart = Number.isFinite(ebHourRaw) ? Number(ebHourRaw) : DEFAULT_APPROACH_EB_START_HOUR;
+      const wbDayMap = resolveDirKey(approachDay, 'wb') || {};
+      const ebDayMap = resolveDirKey(approachDay, 'eb') || {};
+      const ctx = {
+        horizonDays: unpacked.horizon_days,
+        dayKind: unpacked.day_kind,
+        isHoliday: unpacked.is_holiday,
+      };
+      const approaches = { wb: {}, eb: {} };
+      for (const conn of relevant) {
+        const wbRows = unpackApproachSeries(wbDayMap[conn.id], wbStart, conn, ctx);
+        const ebRows = unpackApproachSeries(ebDayMap[conn.id], ebStart, conn, ctx);
+        if (wbRows.length > 0) approaches.wb[conn.id] = wbRows;
+        if (ebRows.length > 0) approaches.eb[conn.id] = ebRows;
+      }
+      if (Object.keys(approaches.wb).length > 0 || Object.keys(approaches.eb).length > 0) {
+        unpacked.approach_connectors = relevant;
+        unpacked.approaches = approaches;
+      }
+    }
+  }
   return unpacked;
 }
 
@@ -130,14 +257,19 @@ export function solveCompareResortOnDay(
   resortDayRaw,
   feederMap,
   localTime,
-  { dir, arriveByHour, confidenceLevel, activeAlerts = null, wbMaxHour = null },
+  { dir, arriveByHour, confidenceLevel, activeAlerts = null, wbMaxHour = null, approachConnectors = null, approachDay = null, approachHours = null },
 ) {
   const opsCtx = meta.ops_context || meta.ops_summary || null;
   const effectiveAlerts = meta.active_alerts || dayObj.active_alerts || activeAlerts || null;
   const metaWithOps = meta.ops_context ? meta : (opsCtx ? { ...meta, ops_context: opsCtx } : meta);
-  const unpacked = unpackCompareResortDay(dayObj, resortDayRaw, metaWithOps, { wbMaxHour });
+  const unpacked = unpackCompareResortDay(dayObj, resortDayRaw, metaWithOps, {
+    wbMaxHour,
+    approachConnectors,
+    approachDay,
+    approachHours,
+  });
   const solved = unpacked
-    ? solveAdaptiveRouteDay(unpacked, dir, feederMap, metaWithOps, localTime, effectiveAlerts)
+    ? solveAdaptiveRouteDay(unpacked, dir, feederMap, metaWithOps, localTime, effectiveAlerts, unpacked.approach_connectors || null)
     : null;
   if (!solved) {
     return { slug, meta, solved: null, hourly: [], bestPt: null, arriveByRec: null, pastWindow: true };
@@ -405,7 +537,22 @@ export async function executeCompareResorts(
     return null;
   };
   const feedWbMaxHour = Number.isFinite(compareFeed?.wb_max_hour) ? Number(compareFeed.wb_max_hour) : DEFAULT_WB_MAX_HOUR;
-  const baseSolveOpts = { dir: dirResolved.dir, arriveByHour, confidenceLevel, wbMaxHour: feedWbMaxHour };
+  const approachConnectors = Array.isArray(compareFeed?.approach_connectors) ? compareFeed.approach_connectors : null;
+  const approachHours = isPlainObject(compareFeed?.approach_hours) ? compareFeed.approach_hours : null;
+  const approachDaysByDate = new Map(
+    (Array.isArray(compareFeed?.approach_days) ? compareFeed.approach_days : [])
+      .filter((d) => d && d.date)
+      .map((d) => [String(d.date), d]),
+  );
+  const approachDayFor = (d) => (d?.date ? approachDaysByDate.get(String(d.date)) || null : null);
+  const baseSolveOpts = {
+    dir: dirResolved.dir,
+    arriveByHour,
+    confidenceLevel,
+    wbMaxHour: feedWbMaxHour,
+    approachConnectors,
+    approachHours,
+  };
   const day0Cache = new Map();
   let dayObj;
   if (dateResolved.dateIso) {
@@ -422,7 +569,7 @@ export async function executeCompareResorts(
           days[0].resorts?.[s],
           feederMap,
           compareFeed.local_time || '',
-          { ...baseSolveOpts, activeAlerts: resolveCompareAlerts(s) },
+          { ...baseSolveOpts, approachDay: approachDayFor(days[0]), activeAlerts: resolveCompareAlerts(s) },
         );
         day0Cache.set(s, probed);
         if (!probed.pastWindow) allPastToday = false;
@@ -443,7 +590,7 @@ export async function executeCompareResorts(
           dayObj.resorts?.[slug],
           feederMap,
           compareFeed.local_time || '',
-          { ...baseSolveOpts, activeAlerts: resolveCompareAlerts(slug) },
+          { ...baseSolveOpts, approachDay: approachDayFor(dayObj), activeAlerts: resolveCompareAlerts(slug) },
         );
     const {
       solved, hourly, bestPt, optHour, optPt, liftTiming, goldenWindows, goldenWindowStatus, arriveByRec, opsInfo, resortClosed,

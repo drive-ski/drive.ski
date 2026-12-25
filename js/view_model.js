@@ -8,7 +8,14 @@
  */
 
 import {
-  formatActualScopeNote, formatActualScopeSuffix, parseFeedNowMin, resolveObservedActual, sampleGatewayRowAtHour,
+  buildGatewayHourCandidates,
+  combineApproachAndMountainReason,
+  composeTwoStageCandidate,
+  sampleApproachRowAtHour,
+  selectApproachConnectors,
+} from './core/approach_composition.js';
+import {
+  formatActualScopeNote, formatActualScopeSuffix, parseFeedNowMin, sampleGatewayRowAtHour,
 } from './core/observed_actuals.js';
 import { isFullResortClosure, resolveOpsCueForDate } from './core/parking_ops.js';
 import { decodeGeohash, encodeGeohash, haversineKm, isInRegionGeohash } from './geohash.js';
@@ -24,9 +31,10 @@ import {
 } from './uncertainty.js';
 
 export {
-  formatSpeed, computeAsymmetricUncertaintyBands, computeGoldenWindows, formatDurationHuman, formatHeroBounds,
-  formatHourParts, isAlertActiveAtHour, resolveEffectiveLiftTiming, resolveGoldenWindowStatus, resolveMinDepartHour,
-  resolveReliabilityTier, sampleGatewayRowAtHour,
+  combineApproachAndMountainReason, composeTwoStageCandidate, formatSpeed, computeAsymmetricUncertaintyBands,
+  computeGoldenWindows, formatDurationHuman, formatHeroBounds, formatHourParts, isAlertActiveAtHour,
+  resolveEffectiveLiftTiming, resolveGoldenWindowStatus, resolveMinDepartHour, resolveReliabilityTier,
+  sampleApproachRowAtHour, sampleGatewayRowAtHour, selectApproachConnectors,
 };
 export {
   STORM_SPREAD_THRESHOLD_S, buildGoldenWindowSummary, buildHeroJourney, computeWbRemainingSlopeH, ebCost,
@@ -69,7 +77,6 @@ const DETOUR_NAME_MAP = {
 
 const OUTER_ROAD_SPEED_MPS = 20.1168;
 const OUTER_ROAD_CIRCUITY = 1.28;
-const METERS_TO_MILES = 1 / 1609.344;
 const PLACE_EXACT_KM = 5.5;
 const PLACE_NEAR_KM = 16.0;
 
@@ -347,75 +354,33 @@ function resolveTodayNowHour(routeDay, hourly, localTime) {
   return hourly.some((e) => e.past) ? (hourly.find((e) => !e.past)?.hour ?? null) : null;
 }
 
-const SECONDS_PER_HOUR = 3600;
-
-export function solveAdaptiveRouteDay(routeDay, dir, feederMap, resortMeta, localTime = '', activeAlerts = null) {
+export function solveAdaptiveRouteDay(
+  routeDay,
+  dir,
+  feederMap,
+  resortMeta,
+  localTime = '',
+  activeAlerts = null,
+  approachConnectors = null,
+) {
   const dirRoutes = resolveDirKey(routeDay, dir);
   if (!dirRoutes || !feederMap) return null;
-  const gwIds = Object.keys(dirRoutes);
-  if (gwIds.length === 0) return null;
+  if (Object.keys(dirRoutes).length === 0) return null;
 
-  const goingUp = isToMountain(dir);
   const feedNowMin = parseFeedNowMin(localTime, routeDay?.date || null);
-  const byHour = new Map();
-  for (const gwId of gwIds) {
-    const gwBlock = dirRoutes[gwId];
-    const f = feederMap[gwId];
-    if (!f || !Array.isArray(gwBlock?.hours)) continue;
-    const gwCompass = typeof gwBlock.compass === 'string' && gwBlock.compass.trim()
-      ? gwBlock.compass.trim().toLowerCase()
-      : null;
-    const evalRows =
-      Array.isArray(gwBlock.tail_hours) && gwBlock.tail_hours.length > 0
-        ? [...gwBlock.hours, ...gwBlock.tail_hours]
-        : gwBlock.hours;
-    for (const departRow of gwBlock.hours) {
-      const departPast = Boolean(departRow.past);
-      const row = goingUp
-        ? sampleGatewayRowAtHour(gwBlock, departRow.h + f.feederS / SECONDS_PER_HOUR, departPast)
-        : departRow;
-      if (!row) continue;
-      if (!byHour.has(departRow.h)) byHour.set(departRow.h, []);
-      const totalS = Math.round(f.feederS + row.m_s);
-      const obs = resolveObservedActual({
-        dir,
-        hour: departRow.h,
-        feederS: f.feederS,
-        row: departRow,
-        obsBins: gwBlock.obs_bins || null,
-        evalRows: goingUp ? evalRows : null,
-        feedNowMin,
-      });
-      byHour.get(departRow.h).push({
-        gateway: gwId,
-        compass: gwCompass,
-        route: gwBlock.route,
-        routeShort: shortRouteLabel(gwBlock.route),
-        totalS,
-        durationHuman: formatDurationHuman(totalS),
-        loS: Math.round(f.feederS + row.lo_s),
-        hiS: Math.round(f.feederS + row.hi_s),
-        distMi: Number(((f.feederM + (gwBlock.dist_m || 0)) * METERS_TO_MILES).toFixed(1)),
-        delayMin: row.d_m ?? 0,
-        status: row.st || 'OPEN',
-        closed: Boolean(row.cl),
-        confidence: row.cf ?? 50,
-        rel: typeof row.rel === 'string' ? row.rel : null,
-        attr: normalizeAttr(row.attr),
-        snowMmH: row.sn ?? 0,
-        tempC: Number.isFinite(row.tc) ? row.tc : null,
-        reason: row.r || '',
-        past: departPast,
-        actualS: obs.actualS,
-        actualState: obs.actualState,
-        actualCovPct: obs.actualCovPct,
-        actualMeanMph: obs.actualMeanMph,
-        actualClosed: obs.actualClosed,
-        actualScope: obs.actualScope,
-        actualSpurPct: obs.actualSpurPct,
-      });
-    }
-  }
+  const effConnectors =
+    approachConnectors || routeDay?.approach_connectors || resortMeta?.approach_connectors || null;
+  const byHour = buildGatewayHourCandidates({
+    dirRoutes,
+    routeDay,
+    dir,
+    feederMap,
+    approachConnectors: effConnectors,
+    feedNowMin,
+    shortRouteLabelFn: shortRouteLabel,
+    normalizeAttrFn: normalizeAttr,
+    formatDurationHumanFn: formatDurationHuman,
+  });
 
   const hoursSorted = [...byHour.keys()].sort((a, b) => a - b);
   const hourly = hoursSorted.map((hr) => {
@@ -471,6 +436,8 @@ export function solveAdaptiveRouteDay(routeDay, dir, feederMap, resortMeta, loca
       hiS: win.hiS,
       distMi: win.distMi,
       gateway: win.gateway,
+      targetGateway: win.targetGateway || null,
+      gatewayRoute: win.gatewayRoute || null,
       compass: win.compass || null,
       route: win.route,
       routeShort: win.routeShort,
@@ -681,6 +648,7 @@ export function resolveDefaultDate(resortFeed, dir = 'wb', geohash = null, feede
       resortFeed.resort,
       resortFeed.local_time || '',
       resortFeed.active_alerts || null,
+      resortFeed.approach_connectors || null,
     );
     if (solved?.pastWindow && days[1]) return days[1].date;
     return days[0].date;
@@ -696,7 +664,9 @@ export function resolveDefaultDate(resortFeed, dir = 'wb', geohash = null, feede
 
 function matchesCorridorId(cand, cid) {
   if (!cand || !cid) return false;
-  return cand.routeShort === cid || String(cand.route || '').startsWith(cid);
+  if (cand.routeShort === cid || String(cand.route || '').startsWith(cid)) return true;
+  if (cand.gatewayRoute && String(cand.gatewayRoute).startsWith(cid)) return true;
+  return false;
 }
 
 function isPrimaryCorridorCandidate(cand, corridorId, { candidates = null, region = null } = {}) {
@@ -726,6 +696,7 @@ export function hasPrimaryClosureAtHour(vm, activePt) {
   if (!vm || !activePt) return false;
   if (activePt.closed) return true;
   const opts = { candidates: activePt.candidates, region: vm.region || null };
+  if (isPrimaryCorridorCandidate(activePt, vm.resort?.corridorId, opts)) return false;
   return (activePt.candidates || []).some(
     (c) => c.closed && isPrimaryCorridorCandidate(c, vm.resort?.corridorId, opts),
   );
@@ -820,6 +791,7 @@ export function buildTripViewModel({ resortFeed, feeders = null, geohash = null,
           resortFeed.resort,
           resortFeed.local_time || '',
           resortFeed.active_alerts || null,
+          resortFeed.approach_connectors || null,
         )
       : null) ||
     solveFallbackFromHubSummary(resortFeed, dayMeta, dir, origin.hubId);

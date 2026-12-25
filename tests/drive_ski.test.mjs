@@ -2856,6 +2856,7 @@ test('instant-load critical path: inline critical CSS parity, modulepreload orde
     `js/core/region.js?v=${ver}`,
     `js/geohash.js?v=${ver}`,
     `js/view_model.js?v=${ver}`,
+    `js/core/approach_composition.js?v=${ver}`,
     `js/curve.js?v=${ver}`,
     `js/uncertainty.js?v=${ver}`,
     `js/core/golden.js?v=${ver}`,

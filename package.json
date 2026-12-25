@@ -29,6 +29,7 @@
     "mcp/summary.mjs",
     "mcp/manifest.json",
     "js/geohash.js",
+    "js/core/approach_composition.js",
     "js/core/region.js",
     "js/core/golden.js",
     "js/core/parking_ops.js",

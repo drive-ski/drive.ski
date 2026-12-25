@@ -140,7 +140,7 @@ export const KNOWN_REGIONS = Object.freeze({
     host: 'https://ca.drive.ski', subdomain: 'ca.drive.ski', timezone: 'America/Los_Angeles',
     default_resort: 'palisades', default_hub: 'sacramento', primary_corridor: 'I-80',
     state_codes: Object.freeze(['CA', 'NV']), state_names: Object.freeze(['ca', 'california', 'nv', 'nevada']),
-    corridors: Object.freeze(['I-80', 'SR-89', 'SR-267', 'US-50', 'SR-28', 'NV-431', 'NV-28', 'NV-50', 'NV-207']),
+    corridors: Object.freeze(['I-80', 'SR-89', 'SR-267', 'US-50', 'SR-28', 'NV-431', 'NV-28', 'NV-50', 'NV-207', 'I-80-BAY', 'US-50-VALLEY', 'I-680']),
     resorts: CA_KNOWN_RESORT_SLUGS, resort_aliases: CA_KNOWN_RESORT_ALIASES,
     hubs: Object.freeze([
       'sacramento', 'san-francisco', 'oakland', 'san-jose', 'roseville', 'reno', 'carson-city', 'truckee', 'south-lake-tahoe',

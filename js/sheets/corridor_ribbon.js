@@ -190,7 +190,8 @@ function formatRouteSpeedText(status, meanMph, minMph) {
 
 export function resolveExplicitRouteKey(activePt) {
   if (!activePt) return null;
-  const gw = String(activePt.gateway || '');
+  const rawGw = String(activePt.targetGateway || activePt.gateway || '');
+  const gw = rawGw.includes(':') ? rawGw.split(':')[0] : rawGw;
   if (gw === 'g_us40_berthoud') return 'corridor_us40';
   if (gw) return gw;
   const route = String(activePt.route || '');

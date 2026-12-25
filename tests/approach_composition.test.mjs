@@ -1,0 +1,194 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  combineApproachAndMountainReason,
+  sampleApproachRowAtHour,
+  selectApproachConnectors,
+} from '../js/core/approach_composition.js';
+import { resolveExplicitRouteKey } from '../js/sheets/corridor_ribbon.js';
+import { solveAdaptiveRouteDay } from '../js/view_model.js';
+import { solveCompareResortOnDay, unpackCompareResortDay } from '../mcp/compare.mjs';
+
+const CA_CONNECTORS = [
+  { id: 'c_sf_i80', entry_id: 'e_sf_bay_bridge', target_gateway_id: 'g_i80_applegate', approach_corridor_id: 'I-80-BAY', short: 'I-80 via Bay Bridge', dist_m: 197929, base_s: 6812 },
+  { id: 'c_oak_i80', entry_id: 'e_oakland_maze', target_gateway_id: 'g_i80_applegate', approach_corridor_id: 'I-80-BAY', short: 'I-80 via Oakland Maze', dist_m: 192293, base_s: 6618 },
+  { id: 'c_rich_i80', entry_id: 'e_richmond_i80', target_gateway_id: 'g_i80_applegate', approach_corridor_id: 'I-80-BAY', short: 'I-80 via Richmond', dist_m: 178747, base_s: 6152 },
+  { id: 'c_rsvl_i80', entry_id: 'e_roseville_i80', target_gateway_id: 'g_i80_applegate', approach_corridor_id: 'I-80-BAY', short: 'I-80 via Roseville', dist_m: 38210, base_s: 1315 },
+  { id: 'c_sj_i680_i80', entry_id: 'e_sj_i680', target_gateway_id: 'g_i80_applegate', approach_corridor_id: 'I-680', short: 'I-680 to I-80 (San Jose)', dist_m: 251111, base_s: 8643 },
+  { id: 'c_wc_i680_i80', entry_id: 'e_wc_i680', target_gateway_id: 'g_i80_applegate', approach_corridor_id: 'I-680', short: 'I-680 to I-80 (Walnut Creek)', dist_m: 177212, base_s: 6099 },
+];
+
+function makeMtnRows(hours, durFn, optsFn = () => ({})) {
+  return hours.map((h) => {
+    const mS = durFn(h);
+    const o = optsFn(h);
+    return {
+      h, m_s: mS, lo_s: Math.round(mS * 0.92), hi_s: Math.round(mS * 1.12),
+      d_m: o.d_m ?? 0, st: o.st ?? 'OPEN', cl: Boolean(o.cl), cf: o.cf ?? 84,
+      sn: o.sn ?? 0, tc: o.tc ?? -3, r: o.r ?? 'clear window', rel: o.rel ?? 'high',
+      attr: o.attr ?? { t: o.d_m ?? 0, w: o.w ?? 0, l: 0 }, past: Boolean(o.past),
+      ...(o.act_s ? { act_s: o.act_s, act_st: o.act_st ?? 'settled', act_cov: o.act_cov ?? 92, act_mph: 54 } : {}),
+    };
+  });
+}
+
+function makeAppRows(hours, baseS, delayFn, optsFn = () => ({})) {
+  return hours.map((h) => {
+    const dm = delayFn(h);
+    const durS = baseS + dm * 60;
+    const o = optsFn(h);
+    return {
+      h, dur_s: durS, lo_s: Math.round(durS * 0.95), hi_s: Math.round(durS * 1.1),
+      delay_m: dm, cl: Boolean(o.cl), cf: o.cf ?? 86, rel: o.rel ?? 'high',
+      attr: o.attr ?? { t: Math.round(dm / 5) * 5, l: o.l ?? 0 },
+      r: o.r ?? (dm >= 10 ? 'Bay Area rush hour' : 'clear approach'),
+    };
+  });
+}
+
+test('selectApproachConnectors enforces no-backtrack (Marin), material-coverage (Reno/Auburn), and most-upstream per corridor (San Jose duel)', () => {
+  // Marin (Mill Valley): Oakland Maze is 36 km south (total 228.3 km > 205*1.06 + 4 = 221.3 km -> rejected); Richmond is 20 km -> admitted!
+  const marinFeeders = {
+    g_i80_applegate: { feederS: 7400, feederM: 205000 },
+    e_sf_bay_bridge: { feederS: 1200, feederM: 25000 },
+    e_oakland_maze: { feederS: 1800, feederM: 36000 },
+    e_richmond_i80: { feederS: 1050, feederM: 20000 },
+    e_roseville_i80: { feederS: 6100, feederM: 170000 },
+  };
+  const marinSel = selectApproachConnectors('g_i80_applegate', CA_CONNECTORS, marinFeeders);
+  assert.deepEqual(marinSel.map((c) => c.id), ['c_rich_i80']);
+
+  // San Jose: both I-680 (e_sj_i680, 4 km) and I-80-BAY (e_oakland_maze, 68 km) survive; most-upstream kept per corridor!
+  const sjFeeders = {
+    g_i80_applegate: { feederS: 9200, feederM: 255000 },
+    e_sj_i680: { feederS: 240, feederM: 4000 },
+    e_wc_i680: { feederS: 3200, feederM: 79000 },
+    e_oakland_maze: { feederS: 2600, feederM: 68000 },
+    e_richmond_i80: { feederS: 3100, feederM: 82000 },
+  };
+  const sjSel = selectApproachConnectors('g_i80_applegate', CA_CONNECTORS, sjFeeders);
+  assert.deepEqual(sjSel.map((c) => c.id), ['c_sj_i680_i80', 'c_oak_i80']);
+
+  // Auburn (14 km from Applegate) & Reno (95 km east of Applegate) reject all west-slope connectors
+  const auburnFeeders = {
+    g_i80_applegate: { feederS: 600, feederM: 14000 },
+    e_roseville_i80: { feederS: 1100, feederM: 25000 },
+  };
+  assert.deepEqual(selectApproachConnectors('g_i80_applegate', CA_CONNECTORS, auburnFeeders), []);
+
+  const renoFeeders = {
+    g_i80_applegate: { feederS: 4200, feederM: 120000 },
+    e_roseville_i80: { feederS: 5400, feederM: 158000 },
+  };
+  assert.deepEqual(selectApproachConnectors('g_i80_applegate', CA_CONNECTORS, renoFeeders), []);
+});
+
+test('2-stage outbound/return causal composition replaces static gateway so Bay Bridge jam cannot be bypassed, and shifts observed actuals', () => {
+  // Bay Bridge has a massive 60-min jam at 6 AM WB (making total 6812 + 3600 = 10412s = 2h54m vs static feeder 7200s!)
+  // Static g_i80_applegate feeder is 7200s -> MUST NOT bypass jammed c_sf_i80!
+  const wbApps = {
+    c_sf_i80: makeAppRows([4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18], 6812, (h) => (h === 6 ? 60 : h >= 14 ? 40 : 0)),
+  };
+  // Return EB: big Vacaville/Bay Bridge jam at h=16 (45m), clear at h=15 (0m) and h=19 (0m)
+  const ebApps = {
+    c_sf_i80: makeAppRows([12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23], 6812, (h) => (h === 16 ? 45 : 0)),
+  };
+
+  // Outbound mountain leg has a peak at h=9 (+30m), clear at h=8 (0m).
+  // At 6 AM departure: local 600s + app(6.167h -> 50m jam -> 9812s) => arrives Applegate at 8.89h (~9 AM mountain peak!).
+  const routeDay = {
+    date: '2026-12-18', day_label: 'Fri Dec 18', day_kind: 'friday', horizon_days: 0, is_holiday: false,
+    wb: {
+      g_i80_applegate: {
+        route: 'I-80 Applegate', dist_m: 108000, compass: 'eb',
+        hours: makeMtnRows([4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14], (h) => (h === 9 ? 5400 : 3600), (h) => ({
+          d_m: h === 9 ? 30 : 0, w: h === 9 ? 20 : 0, r: h === 9 ? 'heavy snow, chain control check' : 'clear window',
+          past: h < 10, act_s: h < 10 ? 4000 : null,
+        })),
+        tail_hours: makeMtnRows([15, 16, 17], () => 3600),
+      },
+    },
+    eb: {
+      g_i80_applegate: {
+        route: 'I-80 Applegate', dist_m: 108000, compass: 'wb',
+        hours: makeMtnRows([12, 13, 14, 15, 16, 17, 18, 19], () => 3600), // exact 1.0h mountain leg!
+      },
+    },
+    approaches: { wb: wbApps, eb: ebApps },
+  };
+  const sfFeeders = {
+    g_i80_applegate: { feederS: 7200, feederM: 206000 },
+    e_sf_bay_bridge: { feederS: 600, feederM: 8000 },
+  };
+  const meta = { lift_open: '09:00', lift_close: '16:00', has_evening_town: true, resort_type: 'destination_town' };
+
+  // Current clock = 09:00 PST:
+  // For 6:00 AM SF departure, compositeFeederS = 600 + appRow(6.167).dur_s (~9812s = 163.5m -> arrives Applegate at 08:43 PST).
+  // Arrival at resort = 08:43 + 67m = 09:50 PST > 09:00 PST -> observed actual MUST be `inflight`, NOT `settled`!
+  const solvedWb = solveAdaptiveRouteDay(routeDay, 'wb', sfFeeders, meta, '2026-12-18 09:00 PST', null, CA_CONNECTORS);
+  const h6 = solvedWb.hourly.find((p) => p.hour === 6);
+  assert.equal(h6.route, 'I-80 via Bay Bridge -> I-80 Applegate');
+  assert.equal(h6.routeShort, 'I-80 via Bay Bridge -> I-80');
+  assert.equal(h6.targetGateway, 'g_i80_applegate');
+  assert.equal(resolveExplicitRouteKey(h6), 'g_i80_applegate');
+  // Static feeder would give 7200 + 3600 = 10800s; composed jam MUST exceed 14500s (no static-feeder cheat!)
+  assert.ok(h6.durationS >= 14500, `Expected jammed Bay Bridge duration >= 14500s, got ${h6.durationS}`);
+  assert.ok(h6.reason.includes('Bay Area rush hour') && h6.reason.includes('heavy snow'));
+  assert.equal(h6.attr.w, 18); // mountain weather preserved cleanly alongside urban traffic
+  assert.equal(h6.actualState, 'inflight', 'Composite feederS must delay arrival past 09:00 clock into inflight');
+
+  // Return EB: leaving resort at 15:00 with 1.0h mountain leg arrives Applegate at 16:00 -> hits the 45-min Vacaville/Bay Bridge jam!
+  const solvedEb = solveAdaptiveRouteDay(routeDay, 'eb', sfFeeders, meta, '2026-12-18 09:00 PST', null, CA_CONNECTORS);
+  const eb15 = solvedEb.hourly.find((p) => p.hour === 15);
+  const eb18 = solvedEb.hourly.find((p) => p.hour === 18);
+  assert.equal(eb15.durationS - eb18.durationS, 45 * 60);
+  assert.equal(eb15.delayMin, 45);
+});
+
+test('sampleApproachRowAtHour enforces closure-boundary guard and compare.mjs unpacks compact 3-int approach_days', () => {
+  const rows = [
+    { h: 8, dur_s: 6800, lo_s: 6400, hi_s: 7200, delay_m: 0, cl: false, cf: 86, rel: 'high', r: 'clear approach' },
+    { h: 9, dur_s: 11200, lo_s: 10500, hi_s: 12000, delay_m: 73, cl: true, cf: 45, rel: 'low', r: 'I-80 closure' },
+  ];
+  assert.equal(sampleApproachRowAtHour(rows, 8.3).cl, false);
+  assert.equal(sampleApproachRowAtHour(rows, 8.3).dur_s, 6800);
+  assert.equal(sampleApproachRowAtHour(rows, 8.7).cl, true);
+  assert.equal(sampleApproachRowAtHour(rows, 8.7).dur_s, 11200);
+  assert.equal(combineApproachAndMountainReason({ delay_m: 5, cl: false, r: 'clear approach' }, { r: 'snow showers' }), 'snow showers');
+
+  // Compact compare.json unpack with 3-int tuples [dur_s, delay_m, cl]
+  const dayObj = { date: '2026-12-18', day_label: 'Fri Dec 18', day_kind: 'friday', horizon_days: 1, is_holiday: false };
+  const resortDayRaw = {
+    wb: { g_i80_applegate: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17].map((h) => [h, 3600, 3300, 4000, 0, 0, 82, 0]) },
+    eb: { g_i80_applegate: [12, 13, 14, 15, 16, 17, 18, 19].map((h) => [h, 3600, 3300, 4000, 0, 0, 82, 0]) },
+  };
+  const approachDay = {
+    date: '2026-12-18',
+    wb: { c_sf_i80: Array.from({ length: 15 }, (_, i) => [6812 + (i + 4 === 14 ? 2400 : 0), i + 4 === 14 ? 40 : 0, 0]) },
+    eb: { c_sf_i80: Array.from({ length: 12 }, (_, i) => [6812 + (i + 12 === 16 ? 1800 : 0), i + 12 === 16 ? 30 : 0, 0]) },
+  };
+  const meta = {
+    name: 'Palisades Tahoe', corridor_id: 'I-80', routes: { g_i80_applegate: 'I-80 Applegate' },
+    lift_open: '09:00', lift_close: '16:00', has_evening_town: true, resort_type: 'destination_town',
+  };
+  const unpacked = unpackCompareResortDay(dayObj, resortDayRaw, meta, {
+    wbMaxHour: 14,
+    approachConnectors: CA_CONNECTORS,
+    approachDay,
+    approachHours: { wb: 4, eb: 12 },
+  });
+  assert.ok(unpacked.approaches?.wb?.c_sf_i80?.length === 15);
+  assert.ok(unpacked.approaches.wb.c_sf_i80[10].lo_s < unpacked.approaches.wb.c_sf_i80[10].dur_s);
+  assert.ok(unpacked.approaches.wb.c_sf_i80[10].hi_s > unpacked.approaches.wb.c_sf_i80[10].dur_s);
+
+  const sfFeeders = { g_i80_applegate: { feederS: 7200, feederM: 206000 }, e_sf_bay_bridge: { feederS: 600, feederM: 8000 } };
+  const solved = solveCompareResortOnDay('palisades', meta, dayObj, resortDayRaw, sfFeeders, '2026-12-18 05:00 PST', {
+    dir: 'wb', arriveByHour: null, confidenceLevel: 'typical', wbMaxHour: 14,
+    approachConnectors: CA_CONNECTORS, approachDay, approachHours: { wb: 4, eb: 12 },
+  });
+  const p6 = solved.hourly.find((h) => h.hour === 6);
+  const p14 = solved.hourly.find((h) => h.hour === 14);
+  assert.ok(p14.durationS - p6.durationS >= 1800, 'compare.mjs unpacked approach rush hour must propagate to 2 PM SF departure');
+  assert.equal(p14.route, 'I-80 via Bay Bridge -> I-80 Applegate');
+});
