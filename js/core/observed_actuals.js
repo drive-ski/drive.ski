@@ -9,6 +9,120 @@
 import { getRegionPrimaryCorridor, isToMountain } from './region.js';
 
 const SCOPE_RANK = Object.freeze({ trunk: 3, i70_trunk: 3, cv_cam: 2, transit: 1, full: 0 });
+const REL_TIER_RANK = Object.freeze({ low: 0, moderate: 1, high: 2 });
+const REL_TIER_ALIASES = Object.freeze({
+  low: 'low', moderate: 'moderate', mod: 'moderate', mid: 'moderate', medium: 'moderate', high: 'high',
+});
+const GATEWAY_SHIFT_NEAREST_MIDPOINT = 0.5;
+const GATEWAY_SHIFT_REL_INTERIOR_LO = 0.15;
+const GATEWAY_SHIFT_REL_INTERIOR_HI = 0.85;
+
+function normalizeRelTierRaw(raw) {
+  if (typeof raw !== 'string') return null;
+  return REL_TIER_ALIASES[raw.trim().toLowerCase()] || null;
+}
+
+function copySampledRow(row, resolvedPast) {
+  const out = { ...row, past: resolvedPast };
+  if (row.attr && typeof row.attr === 'object') out.attr = { ...row.attr };
+  return out;
+}
+
+function blendAttr(lo, hi, frac) {
+  const la = lo.attr && typeof lo.attr === 'object' ? lo.attr : null;
+  const ha = hi.attr && typeof hi.attr === 'object' ? hi.attr : null;
+  if (!la && !ha) return null;
+  const pick = (obj, k1, k2) => (obj && Number.isFinite(Number(obj[k1] ?? obj[k2])) ? Number(obj[k1] ?? obj[k2]) : 0);
+  const lerpR = (a, b) => Math.round(a + frac * (b - a));
+  return {
+    t: lerpR(pick(la, 't', 'traffic'), pick(ha, 't', 'traffic')),
+    w: lerpR(pick(la, 'w', 'weather'), pick(ha, 'w', 'weather')),
+    l: lerpR(pick(la, 'l', 'live'), pick(ha, 'l', 'live')),
+  };
+}
+
+/**
+ * Sample a gateway's hourly + tail_hours mountain-leg series at fractional
+ * gateway-arrival clock `targetHour` (`h + feederS / 3600`), matching Python
+ * `_sample_gateway_row_at_hour` with strict closure-boundary non-interpolation
+ * and departure-clock `past` preservation.
+ */
+export function sampleGatewayRowAtHour(gwBlock, targetHour, departPast) {
+  if (!gwBlock || !Number.isFinite(targetHour)) return null;
+  const rawList = [
+    ...(Array.isArray(gwBlock.hours) ? gwBlock.hours : []),
+    ...(Array.isArray(gwBlock.tail_hours) ? gwBlock.tail_hours : []),
+  ];
+  const byH = new Map();
+  for (const r of rawList) {
+    if (r && Number.isFinite(r.h) && !byH.has(r.h)) byH.set(r.h, r);
+  }
+  if (byH.size === 0) return null;
+  const ordered = [...byH.entries()].sort((a, b) => a[0] - b[0]).map((e) => e[1]);
+  const t = Math.max(ordered[0].h, Math.min(ordered[ordered.length - 1].h, Number(targetHour)));
+  let lo = ordered[0];
+  let hi = ordered[ordered.length - 1];
+  for (const r of ordered) {
+    if (r.h <= t) lo = r;
+    if (r.h >= t) {
+      hi = r;
+      break;
+    }
+  }
+  const span = hi.h - lo.h;
+  const frac = span > 0 ? (t - lo.h) / span : 0;
+  const nearest = frac <= GATEWAY_SHIFT_NEAREST_MIDPOINT ? lo : hi;
+  const resolvedPast = departPast === undefined ? Boolean(nearest.past) : Boolean(departPast);
+  if (span <= 0 || frac <= 1e-9 || frac >= 1 - 1e-9) {
+    return copySampledRow(nearest, resolvedPast);
+  }
+  if (Boolean(lo.cl) !== Boolean(hi.cl)) {
+    return copySampledRow(nearest, resolvedPast);
+  }
+  const lerpR = (a, b) => Math.round(a + frac * (b - a));
+  const loMs = Number(lo.m_s);
+  const hiMs = Number(hi.m_s);
+  const loLo = Number.isFinite(lo.lo_s) ? lo.lo_s : loMs;
+  const hiLo = Number.isFinite(hi.lo_s) ? hi.lo_s : hiMs;
+  const loHi = Number.isFinite(lo.hi_s) ? lo.hi_s : loMs;
+  const hiHi = Number.isFinite(hi.hi_s) ? hi.hi_s : hiMs;
+  const loSn = Number.isFinite(lo.sn) ? lo.sn : 0;
+  const hiSn = Number.isFinite(hi.sn) ? hi.sn : 0;
+  const tc =
+    Number.isFinite(lo.tc) && Number.isFinite(hi.tc)
+      ? Number((lo.tc + frac * (hi.tc - lo.tc)).toFixed(1))
+      : (Number.isFinite(nearest.tc) ? nearest.tc : (Number.isFinite(lo.tc) ? lo.tc : (Number.isFinite(hi.tc) ? hi.tc : null)));
+
+  const out = {
+    h: nearest.h,
+    m_s: lerpR(loMs, hiMs),
+    lo_s: lerpR(loLo, hiLo),
+    hi_s: lerpR(loHi, hiHi),
+    d_m: lerpR(Number.isFinite(lo.d_m) ? lo.d_m : 0, Number.isFinite(hi.d_m) ? hi.d_m : 0),
+    st: nearest.st || 'OPEN',
+    cl: Boolean(nearest.cl),
+    cf: lerpR(Number.isFinite(lo.cf) ? lo.cf : 50, Number.isFinite(hi.cf) ? hi.cf : 50),
+    sn: Number((loSn + frac * (hiSn - loSn)).toFixed(2)),
+    tc,
+    r: nearest.r || '',
+    past: resolvedPast,
+  };
+  const blendedAttr = blendAttr(lo, hi, frac);
+  if (blendedAttr) out.attr = blendedAttr;
+  let relVal = nearest.rel;
+  if (frac > GATEWAY_SHIFT_REL_INTERIOR_LO && frac < GATEWAY_SHIFT_REL_INTERIOR_HI) {
+    const loRel = normalizeRelTierRaw(lo.rel);
+    const hiRel = normalizeRelTierRaw(hi.rel);
+    if (loRel && hiRel) {
+      relVal = REL_TIER_RANK[loRel] <= REL_TIER_RANK[hiRel] ? loRel : hiRel;
+    }
+  }
+  if (relVal !== undefined) out.rel = relVal;
+  if ('alt_only' in nearest) out.alt_only = nearest.alt_only;
+  if ('x_s' in nearest) out.x_s = nearest.x_s;
+  if ('x_label' in nearest) out.x_label = nearest.x_label;
+  return out;
+}
 
 const EMPTY_OBSERVED = Object.freeze({
   actualS: null,
@@ -199,11 +313,122 @@ export function lookupObservedBin(obsBins, enterMin, feedNowMin = null) {
   };
 }
 
+function normalizeActState(raw) {
+  return raw === 'inflight' || raw === 'in_flight' ? 'inflight' : 'settled';
+}
+
+function isValidPastActualRow(r) {
+  if (!r || !r.past) return false;
+  return (Number.isFinite(r.act_s) && r.act_s > 0) || Boolean(r.act_cl);
+}
+
+function isClosedOnlyActualRow(r) {
+  return Boolean(r?.act_cl) && !(Number.isFinite(r?.act_s) && r.act_s > 0);
+}
+
+function formatSingleRowActual(r, { depMin, safeFeederS, feedNowMin, forceInflight = false }) {
+  const rowScope = normalizeActualScope(r.act_scope);
+  const rowSpurPct = Number.isFinite(r.act_spur_pct) ? Number(r.act_spur_pct) : null;
+  if (isClosedOnlyActualRow(r)) {
+    return {
+      actualS: null,
+      actualState: null,
+      actualCovPct: finiteRound(r.act_cov),
+      actualMeanMph: null,
+      actualClosed: true,
+      actualScope: rowScope,
+      actualSpurPct: rowSpurPct,
+    };
+  }
+  const actualS = Math.round(safeFeederS + r.act_s);
+  const arriveMin = depMin + actualS / 60;
+  const rawState = normalizeActState(r.act_st);
+  const actualState = forceInflight || (feedNowMin !== null && arriveMin > feedNowMin) ? 'inflight' : rawState;
+  return {
+    actualS,
+    actualState,
+    actualCovPct: finiteRound(r.act_cov),
+    actualMeanMph: finiteRound(r.act_mph),
+    actualClosed: Boolean(r.act_cl),
+    actualScope: rowScope,
+    actualSpurPct: rowSpurPct,
+  };
+}
+
+function resolveHourlyShiftedActual({ evalRows, depMin, safeFeederS, enterMin, feedNowMin }) {
+  const byHour = new Map();
+  for (const r of evalRows) {
+    if (r && Number.isFinite(r.h)) byHour.set(Math.round(r.h), r);
+  }
+  if (byHour.size === 0) return { ...EMPTY_OBSERVED };
+  const enterHr = enterMin / 60;
+  const loH = Math.floor(enterHr);
+  const hiH = Math.ceil(enterHr);
+  const frac = hiH > loH ? enterHr - loH : 0;
+
+  if (loH === hiH || frac < 1e-6) {
+    const exactRow = byHour.get(loH);
+    return isValidPastActualRow(exactRow)
+      ? formatSingleRowActual(exactRow, { depMin, safeFeederS, feedNowMin })
+      : { ...EMPTY_OBSERVED };
+  }
+
+  const loRow = byHour.get(loH);
+  const hiRow = byHour.get(hiH);
+  const loOk = isValidPastActualRow(loRow);
+  const hiOk = isValidPastActualRow(hiRow);
+
+  if (loOk && hiOk) {
+    if (Boolean(loRow.act_cl) !== Boolean(hiRow.act_cl) || isClosedOnlyActualRow(loRow) || isClosedOnlyActualRow(hiRow)) {
+      return formatSingleRowActual(frac <= GATEWAY_SHIFT_NEAREST_MIDPOINT ? loRow : hiRow, { depMin, safeFeederS, feedNowMin });
+    }
+    const mountainS = Math.round(loRow.act_s + frac * (hiRow.act_s - loRow.act_s));
+    const actualS = Math.round(safeFeederS + mountainS);
+    const arriveMin = depMin + actualS / 60;
+    const bothSettled = normalizeActState(loRow.act_st) === 'settled' && normalizeActState(hiRow.act_st) === 'settled';
+    const actualState =
+      feedNowMin !== null && arriveMin > feedNowMin
+        ? 'inflight'
+        : bothSettled
+          ? 'settled'
+          : 'inflight';
+    const loCov = finiteRound(loRow.act_cov);
+    const hiCov = finiteRound(hiRow.act_cov);
+    const covPct = loCov !== null && hiCov !== null ? Math.min(loCov, hiCov) : (loCov ?? hiCov ?? null);
+    const loMph = Number.isFinite(loRow.act_mph) ? Number(loRow.act_mph) : null;
+    const hiMph = Number.isFinite(hiRow.act_mph) ? Number(hiRow.act_mph) : null;
+    const meanMph =
+      loMph !== null && hiMph !== null
+        ? finiteRound(loMph + frac * (hiMph - loMph))
+        : finiteRound(loMph ?? hiMph);
+    const loSpur = Number.isFinite(loRow.act_spur_pct) ? Number(loRow.act_spur_pct) : null;
+    const hiSpur = Number.isFinite(hiRow.act_spur_pct) ? Number(hiRow.act_spur_pct) : null;
+    return {
+      actualS,
+      actualState,
+      actualCovPct: covPct,
+      actualMeanMph: meanMph,
+      actualClosed: false,
+      actualScope: mergeScopes(normalizeActualScope(loRow.act_scope), normalizeActualScope(hiRow.act_scope)),
+      actualSpurPct: loSpur !== null && hiSpur !== null ? Math.max(loSpur, hiSpur) : (loSpur ?? hiSpur ?? null),
+    };
+  }
+
+  if (loOk) {
+    const hiUnsettled = Boolean((hiRow && !hiRow.past) || (feedNowMin !== null && (hiH + 1) * 60 > feedNowMin));
+    return formatSingleRowActual(loRow, { depMin, safeFeederS, feedNowMin, forceInflight: hiUnsettled });
+  }
+  if (hiOk) {
+    return formatSingleRowActual(hiRow, { depMin, safeFeederS, feedNowMin });
+  }
+  return { ...EMPTY_OBSERVED };
+}
+
 /**
  * Resolve door-to-door observed actuals for one candidate gateway hour with
  * strict pre-gateway suppression (WB) and door-to-door arrival causality (WB & EB).
  */
-export function resolveObservedActual({ dir, hour, feederS, row, obsBins = null, feedNowMin = null }) {
+export function resolveObservedActual({ dir, hour, feederS, row, obsBins = null, evalRows = null, feedNowMin = null }) {
   if (!row?.past || !Number.isFinite(hour) || !Number.isFinite(feederS)) {
     return { ...EMPTY_OBSERVED };
   }
@@ -266,7 +491,12 @@ export function resolveObservedActual({ dir, hour, feederS, row, obsBins = null,
     };
   }
 
-  // EB (origin-independent I-70 entry) or legacy WB feed without obs_bins
+  // Outbound hourly actuals without obs_bins (e.g., CA PeMS hourly actuals): causally interpolate evalRows at enterMin
+  if (goingUp && Array.isArray(evalRows) && evalRows.length > 0) {
+    return resolveHourlyShiftedActual({ evalRows, depMin, safeFeederS, enterMin, feedNowMin });
+  }
+
+  // EB (origin-independent entry) or legacy single-row WB feed without obs_bins / evalRows
   const hasActS = Number.isFinite(row.act_s) && row.act_s > 0;
   if (Boolean(row.act_cl) && !hasActS) {
     return {
@@ -283,7 +513,7 @@ export function resolveObservedActual({ dir, hour, feederS, row, obsBins = null,
 
   const actualS = Math.round(safeFeederS + row.act_s);
   const arriveMin = depMin + actualS / 60;
-  const rawState = row.act_st === 'settled' || row.act_st === 'inflight' ? row.act_st : 'settled';
+  const rawState = normalizeActState(row.act_st);
   const actualState = feedNowMin !== null && arriveMin > feedNowMin ? 'inflight' : rawState;
 
   return {

@@ -187,13 +187,13 @@ function makeSyntheticResortFeed(overrides = {}) {
         day_kind: 'weekend',
         is_holiday: false,
         wb: {
-          // At 6 AM I-70 is jammed (+45m, 7200s); US-285 is 7300s (so Littleton flips to US-285!);
+          // At 6 AM I-70 is jammed (+45m, 7600s); US-285 is 7300s (so Littleton flips to US-285 even after 18m causal shift!);
           // At 7 AM I-70 clears to 5400s (so Littleton switches back to I-70!)
           g_i70_morrison: {
             route: 'I-70 Floyd Hill',
             dist_m: 100000,
             hours: [
-              { h: 6, m_s: 7200, lo_s: 6800, hi_s: 7800, d_m: 45, st: 'CONGESTED', cl: false, cf: 82, sn: 4.0, tc: -10.0, r: 'peak surge', past: false },
+              { h: 6, m_s: 7600, lo_s: 7200, hi_s: 8200, d_m: 45, st: 'CONGESTED', cl: false, cf: 82, sn: 4.0, tc: -10.0, r: 'peak surge', past: false },
               { h: 7, m_s: 5400, lo_s: 5100, hi_s: 5800, d_m: 15, st: 'SLOW', cl: false, cf: 82, sn: 1.0, tc: -9.0, r: 'snow', past: false },
             ],
           },
@@ -201,7 +201,7 @@ function makeSyntheticResortFeed(overrides = {}) {
             route: 'US-6 Clear Creek',
             dist_m: 98000,
             hours: [
-              { h: 6, m_s: 7260, lo_s: 6900, hi_s: 7850, d_m: 44, st: 'CONGESTED', cl: false, cf: 82, sn: 4.0, tc: -10.0, r: 'peak surge', past: false },
+              { h: 6, m_s: 7660, lo_s: 7300, hi_s: 8250, d_m: 44, st: 'CONGESTED', cl: false, cf: 82, sn: 4.0, tc: -10.0, r: 'peak surge', past: false },
               { h: 7, m_s: 5460, lo_s: 5150, hi_s: 5850, d_m: 14, st: 'SLOW', cl: false, cf: 82, sn: 1.0, tc: -9.0, r: 'snow', past: false },
             ],
           },
@@ -789,6 +789,7 @@ test('observed actuals resolve door-to-door per geohash and render Option 3 soli
             route: 'I-70 Floyd Hill',
             dist_m: 108400,
             hours: [
+              { h: 4, m_s: 5400, lo_s: 5000, hi_s: 5900, d_m: 18, st: 'SLOW', cl: false, cf: 90, sn: 1, tc: -10, r: 'early', past: true, act_s: 5250, act_st: 'settled', act_cov: 96 },
               { h: 5, m_s: 5800, lo_s: 5400, hi_s: 6300, d_m: 26, st: 'CONGESTED', cl: false, cf: 90, sn: 2, tc: -10, r: 'snow', past: true, act_s: 5200, act_st: 'settled', act_cov: 96 },
               { h: 6, m_s: 7200, lo_s: 6700, hi_s: 7800, d_m: 49, st: 'CONGESTED', cl: false, cf: 90, sn: 3, tc: -11, r: 'peak', past: true, act_s: 5100, act_st: 'settled', act_cov: 96 },
               { h: 7, m_s: 9000, lo_s: 8400, hi_s: 9800, d_m: 90, st: 'CLOSED', cl: true, cf: 45, sn: 4, tc: -11, r: 'closed', past: true, act_s: 6200, act_st: 'inflight', act_cov: 82 },
@@ -800,6 +801,7 @@ test('observed actuals resolve door-to-door per geohash and render Option 3 soli
             route: 'US-285 Hoosier',
             dist_m: 131200,
             hours: [
+              { h: 4, m_s: 6800, lo_s: 6400, hi_s: 7300, d_m: 8, st: 'OPEN', cl: false, cf: 75, sn: 1, tc: -10, r: 'early', past: true },
               { h: 5, m_s: 6900, lo_s: 6500, hi_s: 7400, d_m: 10, st: 'OPEN', cl: false, cf: 75, sn: 2, tc: -10, r: 'snow', past: true },
               { h: 6, m_s: 7500, lo_s: 7100, hi_s: 8000, d_m: 20, st: 'SLOW', cl: false, cf: 75, sn: 3, tc: -11, r: 'snow', past: true },
               { h: 7, m_s: 7800, lo_s: 7300, hi_s: 8400, d_m: 28, st: 'SLOW', cl: false, cf: 54, sn: 4, tc: -11, r: 'detour', past: true },
@@ -823,12 +825,17 @@ test('observed actuals resolve door-to-door per geohash and render Option 3 soli
   const h7 = vm.hourly.find((h) => h.hour === 7);
   const h8 = vm.hourly.find((h) => h.hour === 8);
 
-  // 5a & 6a: door-to-door actualS = feederS + act_s
-  assert.equal(h5.actualS, i70FeederS + 5200);
+  // 5a & 6a: causal outbound shift evaluates Morrison at h + i70FeederS / 3600 (~20.15m -> frac ~0.336)
+  const frac = i70FeederS / 3600;
+  const expH5ActS = i70FeederS + Math.round(5200 + frac * (5100 - 5200));
+  const expH6ActS = i70FeederS + Math.round(5100 + frac * (6200 - 5100));
+  assert.equal(h5.actualS, expH5ActS);
   assert.equal(h5.actualState, 'settled');
   assert.equal(h5.actualCovPct, 96);
-  assert.equal(h6.actualS, i70FeederS + 5100);
-  assert.equal(h6.actualDeltaMin, -35); // (feeder+5100) vs (feeder+7200) = -2100s = -35m
+  // 6a forecast stays open at 7200s via closure-boundary guard (6 open / 7 closed, frac <= 0.5 -> lo); actual interpolates 6 (settled) & 7 (inflight)
+  assert.equal(h6.actualS, expH6ActS);
+  assert.equal(h6.actualState, 'inflight');
+  assert.equal(h6.actualDeltaMin, Math.round((expH6ActS - (i70FeederS + 7200)) / 60));
   // 7a: winning forecast detoured to US-285, yet I-70 observed inflight actual is surfaced honestly without bogus cross-route delta
   assert.equal(h7.routeShort, 'US-285');
   assert.equal(h7.actualS, i70FeederS + 6200);
@@ -857,21 +864,21 @@ test('observed actuals resolve door-to-door per geohash and render Option 3 soli
   assert.match(defRes.svg, />Observed</);
   assert.match(defRes.svg, />Forecast</);
   assert.match(defRes.svg, /text-anchor="start"[^>]*>Free flow /);
-  assert.match(defRes.svg, new RegExp(`${formatDurationHuman(h6.actualS)} actual`));
+  assert.match(defRes.svg, new RegExp(`${formatDurationHuman(h5.actualS)} actual`));
   assert.doesNotMatch(defRes.svg, />Now</); // suppressed because selector sits on 8a boundary!
 
-  // Proportional Y-axis: a 35-min gap on a ~2h drive must NOT fill >65% of the plot height
+  // Proportional Y-axis: a ~30-min gap on a ~2h drive must NOT fill >65% of the plot height
   const h6Pt = defRes.pts.find((p) => p.hour === 6);
   const gapPx = Math.abs(h6Pt.actY - h6Pt.y);
   assert.ok(gapPx < 65, `Expected proportional gap < 65px, got ${gapPx.toFixed(1)}px`);
   assert.match(defRes.svg, /Free flow /);
 
-  // Scrubbed to past 6a: solid slate dot on observed + hollow reference ring on forecast + Now divider + no colliding 6a label
-  const scrubRes = buildWaveCurveSvg({ vm, activePt: h6, isScrubbed: true });
+  // Scrubbed to past settled 5a: solid slate dot on observed + hollow reference ring on forecast + Now divider + no colliding 5a label
+  const scrubRes = buildWaveCurveSvg({ vm, activePt: h5, isScrubbed: true });
   assert.match(scrubRes.svg, /r="7\.5" fill="#334155"/);
   assert.match(scrubRes.svg, /r="5\.5" fill="#faf9f6"/);
   assert.match(scrubRes.svg, />Now</);
-  assert.doesNotMatch(scrubRes.svg, new RegExp(`${formatDurationHuman(h6.actualS)} actual`));
+  assert.doesNotMatch(scrubRes.svg, new RegExp(`${formatDurationHuman(h5.actualS)} actual`));
   assert.doesNotMatch(scrubRes.svg, /\u2014/);
 
   // Unmeasured/Tomorrow curve (no actuals): compact 178px SVG with zero Observed key or clip split
@@ -921,10 +928,11 @@ test('observed actuals resolve door-to-door per geohash and render Option 3 soli
   const bFeeders = interpFeeders(feeders, vmBoulderObs.origin.lat, vmBoulderObs.origin.lon);
   const b6 = vmBoulderObs.hourly.find((h) => h.hour === 6);
   const b7 = vmBoulderObs.hourly.find((h) => h.hour === 7);
+  const bI70Frac = bFeeders.g_i70_morrison.feederS / 3600;
   assert.equal(b6.routeShort, 'US-6');
   assert.equal(b6.actualGateway, 'g_i70_morrison');
-  assert.equal(b6.curveForecastS, bFeeders.g_i70_morrison.feederS + 5600);
-  assert.equal(b6.curveDelayMin, 22);
+  assert.equal(b6.curveForecastS, bFeeders.g_i70_morrison.feederS + Math.round(5600 + bI70Frac * (5700 - 5600)));
+  assert.equal(b6.curveDelayMin, Math.round(22 + bI70Frac * (24 - 22)));
   assert.notEqual(b6.curveForecastS, b6.durationS);
   assert.equal(b7.routeShort, 'US-6');
   assert.equal(b7.curveForecastS, b7.durationS);

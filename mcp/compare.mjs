@@ -47,6 +47,8 @@ import {
 import { DEFAULT_UPSTREAM_TIMEOUT_MS, fetchJson } from './http.mjs';
 import { buildCompareSummaryMcp } from './summary.mjs';
 
+const DEFAULT_WB_MAX_HOUR = 14;
+
 function tupleToHourRow(row) {
   const dMin = Number.isFinite(row[4]) ? row[4] : 0;
   const closed = Boolean(row[5]);
@@ -63,8 +65,9 @@ function tupleToHourRow(row) {
   };
 }
 
-function unpackCompareDirBlock(rawBlock, routesMap) {
+function unpackCompareDirBlock(rawBlock, routesMap, wbMaxHour = null) {
   if (!isPlainObject(rawBlock)) return null;
+  const splitTail = Number.isFinite(wbMaxHour);
   const out = {};
   for (const [gwId, gwVal] of Object.entries(rawBlock)) {
     const rawTuples = Array.isArray(gwVal) ? gwVal : Array.isArray(gwVal?.h) ? gwVal.h : null;
@@ -77,14 +80,18 @@ function unpackCompareDirBlock(rawBlock, routesMap) {
     const distM = !Array.isArray(gwVal) && Number.isFinite(gwVal?.dist_m) ? gwVal.dist_m : 0;
     const compass = !Array.isArray(gwVal) && typeof gwVal?.compass === 'string' ? gwVal.compass.trim().toLowerCase() : null;
     const hours = [];
+    const tailHours = [];
     for (const tuple of rawTuples) {
       if (!Array.isArray(tuple) || tuple.length < 4 || !Number.isFinite(tuple[0]) || !Number.isFinite(tuple[1])) {
         continue;
       }
-      hours.push(tupleToHourRow(tuple));
+      const row = tupleToHourRow(tuple);
+      if (splitTail && row.h > wbMaxHour) tailHours.push(row);
+      else hours.push(row);
     }
     if (hours.length > 0) {
       const entry = { route, dist_m: distM, hours };
+      if (tailHours.length > 0) entry.tail_hours = tailHours;
       if (compass) entry.compass = compass;
       out[gwId] = entry;
     }
@@ -92,19 +99,26 @@ function unpackCompareDirBlock(rawBlock, routesMap) {
   return Object.keys(out).length > 0 ? out : null;
 }
 
-export function unpackCompareResortDay(dayObj, resortDayRaw, resortMeta = {}) {
+export function unpackCompareResortDay(dayObj, resortDayRaw, resortMeta = {}, { wbMaxHour = null } = {}) {
   if (!isPlainObject(resortDayRaw)) return null;
   const routesMap = resortMeta?.routes || {};
+  const effWbMax = Number.isFinite(resortMeta?.wb_max_hour)
+    ? Number(resortMeta.wb_max_hour)
+    : Number.isFinite(wbMaxHour)
+      ? Number(wbMaxHour)
+      : Number.isFinite(dayObj?.wb_max_hour)
+        ? Number(dayObj.wb_max_hour)
+        : DEFAULT_WB_MAX_HOUR;
   const unpacked = {
     date: dayObj.date,
     day_label: dayObj.day_label,
     day_kind: dayObj.day_kind,
     horizon_days: dayObj.horizon_days ?? 0,
     is_holiday: Boolean(dayObj.is_holiday),
-    wb: unpackCompareDirBlock(resortDayRaw.wb, routesMap),
+    wb: unpackCompareDirBlock(resortDayRaw.wb, routesMap, effWbMax),
     eb: unpackCompareDirBlock(resortDayRaw.eb, routesMap),
   };
-  if (resortDayRaw.to_mountain) unpacked.to_mountain = unpackCompareDirBlock(resortDayRaw.to_mountain, routesMap);
+  if (resortDayRaw.to_mountain) unpacked.to_mountain = unpackCompareDirBlock(resortDayRaw.to_mountain, routesMap, effWbMax);
   if (resortDayRaw.from_mountain) unpacked.from_mountain = unpackCompareDirBlock(resortDayRaw.from_mountain, routesMap);
   return unpacked;
 }
@@ -116,12 +130,12 @@ export function solveCompareResortOnDay(
   resortDayRaw,
   feederMap,
   localTime,
-  { dir, arriveByHour, confidenceLevel, activeAlerts = null },
+  { dir, arriveByHour, confidenceLevel, activeAlerts = null, wbMaxHour = null },
 ) {
   const opsCtx = meta.ops_context || meta.ops_summary || null;
   const effectiveAlerts = meta.active_alerts || dayObj.active_alerts || activeAlerts || null;
   const metaWithOps = meta.ops_context ? meta : (opsCtx ? { ...meta, ops_context: opsCtx } : meta);
-  const unpacked = unpackCompareResortDay(dayObj, resortDayRaw, metaWithOps);
+  const unpacked = unpackCompareResortDay(dayObj, resortDayRaw, metaWithOps, { wbMaxHour });
   const solved = unpacked
     ? solveAdaptiveRouteDay(unpacked, dir, feederMap, metaWithOps, localTime, effectiveAlerts)
     : null;
@@ -390,7 +404,8 @@ export async function executeCompareResorts(
     if (isPlainObject(raw) && Array.isArray(raw[slug])) return raw[slug];
     return null;
   };
-  const baseSolveOpts = { dir: dirResolved.dir, arriveByHour, confidenceLevel };
+  const feedWbMaxHour = Number.isFinite(compareFeed?.wb_max_hour) ? Number(compareFeed.wb_max_hour) : DEFAULT_WB_MAX_HOUR;
+  const baseSolveOpts = { dir: dirResolved.dir, arriveByHour, confidenceLevel, wbMaxHour: feedWbMaxHour };
   const day0Cache = new Map();
   let dayObj;
   if (dateResolved.dateIso) {

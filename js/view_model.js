@@ -7,7 +7,9 @@
  * 6-character geohash and departure hour. Zero proprietary physics in client JS.
  */
 
-import { formatActualScopeNote, formatActualScopeSuffix, parseFeedNowMin, resolveObservedActual } from './core/observed_actuals.js';
+import {
+  formatActualScopeNote, formatActualScopeSuffix, parseFeedNowMin, resolveObservedActual, sampleGatewayRowAtHour,
+} from './core/observed_actuals.js';
 import { isFullResortClosure, resolveOpsCueForDate } from './core/parking_ops.js';
 import { decodeGeohash, encodeGeohash, haversineKm, isInRegionGeohash } from './geohash.js';
 import {
@@ -24,7 +26,7 @@ import {
 export {
   formatSpeed, computeAsymmetricUncertaintyBands, computeGoldenWindows, formatDurationHuman, formatHeroBounds,
   formatHourParts, isAlertActiveAtHour, resolveEffectiveLiftTiming, resolveGoldenWindowStatus, resolveMinDepartHour,
-  resolveReliabilityTier,
+  resolveReliabilityTier, sampleGatewayRowAtHour,
 };
 export {
   STORM_SPREAD_THRESHOLD_S, buildGoldenWindowSummary, buildHeroJourney, computeWbRemainingSlopeH, ebCost,
@@ -345,12 +347,15 @@ function resolveTodayNowHour(routeDay, hourly, localTime) {
   return hourly.some((e) => e.past) ? (hourly.find((e) => !e.past)?.hour ?? null) : null;
 }
 
+const SECONDS_PER_HOUR = 3600;
+
 export function solveAdaptiveRouteDay(routeDay, dir, feederMap, resortMeta, localTime = '', activeAlerts = null) {
   const dirRoutes = resolveDirKey(routeDay, dir);
   if (!dirRoutes || !feederMap) return null;
   const gwIds = Object.keys(dirRoutes);
   if (gwIds.length === 0) return null;
 
+  const goingUp = isToMountain(dir);
   const feedNowMin = parseFeedNowMin(localTime, routeDay?.date || null);
   const byHour = new Map();
   for (const gwId of gwIds) {
@@ -360,18 +365,28 @@ export function solveAdaptiveRouteDay(routeDay, dir, feederMap, resortMeta, loca
     const gwCompass = typeof gwBlock.compass === 'string' && gwBlock.compass.trim()
       ? gwBlock.compass.trim().toLowerCase()
       : null;
-    for (const row of gwBlock.hours) {
-      if (!byHour.has(row.h)) byHour.set(row.h, []);
+    const evalRows =
+      Array.isArray(gwBlock.tail_hours) && gwBlock.tail_hours.length > 0
+        ? [...gwBlock.hours, ...gwBlock.tail_hours]
+        : gwBlock.hours;
+    for (const departRow of gwBlock.hours) {
+      const departPast = Boolean(departRow.past);
+      const row = goingUp
+        ? sampleGatewayRowAtHour(gwBlock, departRow.h + f.feederS / SECONDS_PER_HOUR, departPast)
+        : departRow;
+      if (!row) continue;
+      if (!byHour.has(departRow.h)) byHour.set(departRow.h, []);
       const totalS = Math.round(f.feederS + row.m_s);
       const obs = resolveObservedActual({
         dir,
-        hour: row.h,
+        hour: departRow.h,
         feederS: f.feederS,
-        row,
+        row: departRow,
         obsBins: gwBlock.obs_bins || null,
+        evalRows: goingUp ? evalRows : null,
         feedNowMin,
       });
-      byHour.get(row.h).push({
+      byHour.get(departRow.h).push({
         gateway: gwId,
         compass: gwCompass,
         route: gwBlock.route,
@@ -390,7 +405,7 @@ export function solveAdaptiveRouteDay(routeDay, dir, feederMap, resortMeta, loca
         snowMmH: row.sn ?? 0,
         tempC: Number.isFinite(row.tc) ? row.tc : null,
         reason: row.r || '',
-        past: Boolean(row.past),
+        past: departPast,
         actualS: obs.actualS,
         actualState: obs.actualState,
         actualCovPct: obs.actualCovPct,
