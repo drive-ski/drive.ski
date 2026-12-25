@@ -772,7 +772,14 @@ export const CORRIDOR_GUIDE_SLUGS = Object.freeze({
   'US-50': 'us-50',
   'SR-89': 'sr-89',
   'SR-267': 'sr-267',
+  'SR-28': 'sr-28',
   'NV-431': 'nv-431',
+  'NV-28': 'nv-28',
+  'NV-50': 'nv-50',
+  'NV-207': 'nv-207',
+  'I-80-BAY': 'i-80-bay',
+  'US-50-VALLEY': 'us-50-valley',
+  'I-680': 'i-680',
 });
 
 export const FEEDBACK_CATEGORIES = new Set([

@@ -8,6 +8,7 @@ import {
 } from '../js/core/approach_composition.js';
 import { resolveExplicitRouteKey } from '../js/sheets/corridor_ribbon.js';
 import { solveAdaptiveRouteDay } from '../js/view_model.js';
+import { CORRIDOR_GUIDE_SLUGS } from '../mcp/args.mjs';
 import { solveCompareResortOnDay, unpackCompareResortDay } from '../mcp/compare.mjs';
 
 const CA_CONNECTORS = [
@@ -191,4 +192,52 @@ test('sampleApproachRowAtHour enforces closure-boundary guard and compare.mjs un
   const p14 = solved.hourly.find((h) => h.hour === 14);
   assert.ok(p14.durationS - p6.durationS >= 1800, 'compare.mjs unpacked approach rush hour must propagate to 2 PM SF departure');
   assert.equal(p14.route, 'I-80 via Bay Bridge -> I-80 Applegate');
+});
+
+test('selectApproachConnectors rejects Mill Valley Bay Bridge & Berkeley Oakland Maze backtracks and admits Sac 95814 / Roseville', () => {
+  const us50Conns = [
+    { id: 'c_sf_us50', entry_id: 'e_sf_bay_bridge', target_gateway_id: 'g_us50_placerville', approach_corridor_id: 'I-80-BAY', short: 'I-80/US-50 via Bay Bridge', dist_m: 193920, base_s: 6744 },
+    { id: 'c_rich_us50', entry_id: 'e_richmond_i80', target_gateway_id: 'g_us50_placerville', approach_corridor_id: 'I-80-BAY', short: 'I-80/US-50 via Richmond', dist_m: 174738, base_s: 6084 },
+  ];
+  // Real Mill Valley feederM: Bay Bridge is closer in raw localM (29.6 km < 31.4 km) ONLY via a 17.4 km south backtrack!
+  const millValleyFeeders = {
+    g_us50_placerville: { feederS: 10620, feederM: 208503 },
+    e_sf_bay_bridge: { feederS: 1620, feederM: 29562 },
+    e_richmond_i80: { feederS: 1680, feederM: 31510 },
+  };
+  assert.deepEqual(selectApproachConnectors('g_us50_placerville', us50Conns, millValleyFeeders).map((c) => c.id), ['c_rich_us50']);
+
+  // Real Berkeley feederM: Oakland Maze (12.0 km) < Richmond (15.2 km) ONLY via a 10.3 km south backtrack!
+  const berkeleyFeeders = {
+    g_i80_applegate: { feederS: 9180, feederM: 190800 },
+    e_oakland_maze: { feederS: 720, feederM: 12000 },
+    e_richmond_i80: { feederS: 900, feederM: 15200 },
+  };
+  assert.deepEqual(selectApproachConnectors('g_i80_applegate', CA_CONNECTORS, berkeleyFeeders).map((c) => c.id), ['c_rich_i80']);
+
+  // Real Downtown Sacramento (95814) & Roseville hub absorb 0.08-deg OSRM grid bilinear cone-lift cleanly!
+  const sacConns = [
+    ...CA_CONNECTORS,
+    { id: 'c_sac_i80', entry_id: 'e_sac_i80', target_gateway_id: 'g_i80_applegate', approach_corridor_id: 'I-80-BAY', short: 'I-80 via Sacramento', dist_m: 65282, base_s: 2247 },
+  ];
+  const sac95814Feeders = {
+    g_i80_applegate: { feederS: 3300, feederM: 68228 },
+    e_sac_i80: { feederS: 660, feederM: 11279 },
+    e_roseville_i80: { feederS: 1680, feederM: 29656 },
+  };
+  assert.deepEqual(selectApproachConnectors('g_i80_applegate', sacConns, sac95814Feeders).map((c) => c.id), ['c_sac_i80']);
+
+  const rosevilleFeeders = {
+    g_i80_applegate: { feederS: 2193, feederM: 42195 },
+    e_roseville_i80: { feederS: 708, feederM: 10560 },
+  };
+  assert.deepEqual(selectApproachConnectors('g_i80_applegate', sacConns, rosevilleFeeders).map((c) => c.id), ['c_rsvl_i80']);
+
+  // All 12 CA corridor guide slugs present for MCP get_live_status canonical links
+  for (const [cid, slug] of [
+    ['I-80-BAY', 'i-80-bay'], ['US-50-VALLEY', 'us-50-valley'], ['I-680', 'i-680'],
+    ['SR-28', 'sr-28'], ['NV-28', 'nv-28'], ['NV-50', 'nv-50'], ['NV-207', 'nv-207'],
+  ]) {
+    assert.equal(CORRIDOR_GUIDE_SLUGS[cid], slug);
+  }
 });

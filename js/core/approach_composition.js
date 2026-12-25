@@ -12,7 +12,8 @@ import { resolveObservedActual, sampleGatewayRowAtHour } from './observed_actual
 import { isToMountain, resolveDirKey } from './region.js';
 
 export const APPROACH_NO_BACKTRACK_RATIO = 1.06;
-export const APPROACH_NO_BACKTRACK_SLACK_M = 4000;
+export const APPROACH_NO_BACKTRACK_SLACK_M = 4500;
+export const APPROACH_CORRIDOR_ENTRY_DIST_WEIGHT = 0.5;
 export const APPROACH_MATERIAL_COVERAGE_RATIO = 0.65;
 export const APPROACH_CONGESTED_DELAY_MIN = 30;
 export const APPROACH_SLOW_DELAY_MIN = 10;
@@ -52,9 +53,10 @@ function copyAppRow(row) {
 
 /**
  * Exact JS twin of Python `select_approach_connectors`.
- * Enforces no-backtrack (`localM + c.dist_m <= directM * 1.06 + 4000`),
+ * Enforces no-backtrack (`localM + c.dist_m <= directM * 1.06 + 4500`),
  * material-coverage (`localM < directM * 0.65`), and keeps only the single
- * most-upstream entry per `approach_corridor_id`.
+ * best non-backtracking upstream entry per `approach_corridor_id` ranked by
+ * `localM + 0.5 * c.dist_m`.
  */
 export function selectApproachConnectors(gwId, connectors, feederMap, availableIds = null) {
   if (!gwId || !Array.isArray(connectors) || connectors.length === 0 || !feederMap) return [];
@@ -77,13 +79,15 @@ export function selectApproachConnectors(gwId, connectors, feederMap, availableI
     if (localM + distM > maxTotalM || localM >= maxLocalM) continue;
 
     const corId = String(c.approach_corridor_id || cid);
+    const score = localM + APPROACH_CORRIDOR_ENTRY_DIST_WEIGHT * distM;
     const prev = bestByCorridor.get(corId);
     const beats =
       !prev ||
-      localM < prev.localM ||
-      (localM === prev.localM && distM > prev.distM) ||
-      (localM === prev.localM && distM === prev.distM && cid < prev.cid);
-    if (beats) bestByCorridor.set(corId, { localM, distM, cid, conn: c });
+      score < prev.score ||
+      (score === prev.score && localM < prev.localM) ||
+      (score === prev.score && localM === prev.localM && distM > prev.distM) ||
+      (score === prev.score && localM === prev.localM && distM === prev.distM && cid < prev.cid);
+    if (beats) bestByCorridor.set(corId, { score, localM, distM, cid, conn: c });
   }
 
   return [...bestByCorridor.keys()].sort().map((k) => bestByCorridor.get(k).conn);
