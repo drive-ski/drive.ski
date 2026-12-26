@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#faf9f6" />
+  <meta name="description" content="Commercial API keys and x402 Base USDC agentic access for high-volume automated callers on drive.ski. Human skiers and casual AI assistants stay free forever." />
+  <title>Commercial API &amp; Agent Access | drive.ski</title>
+  <link rel="canonical" href="https://drive.ski/pro.html" />
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg?v=54" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=54" />
+  <link rel="stylesheet" href="styles/app.css?v=54" />
+  <style>
+    html, body { height: auto; min-height: 100%; overflow-x: clip; }
+    .ds-pro-page {
+      max-width: 620px;
+      margin: 0 auto;
+      padding: calc(34px + env(safe-area-inset-top, 0px)) 24px calc(52px + env(safe-area-inset-bottom, 0px));
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+    .ds-pro-top { display: flex; justify-content: space-between; align-items: center; font-size: 14px; }
+    .ds-back { color: var(--ink); font-weight: 600; text-decoration: none; border-bottom: 1.5px solid var(--gold); padding-bottom: 1px; }
+    .ds-back:hover { border-bottom-color: var(--ink); }
+    .ds-pro-tag { color: var(--muted); font-size: 13px; }
+    .ds-pro-h1 { font-size: clamp(28px, 7.5vw, 38px); font-weight: 700; letter-spacing: -0.035em; line-height: 1.08; color: var(--ink); }
+    .ds-pro-lead { font-size: 16px; line-height: 1.55; color: var(--ink-soft); margin-top: 8px; }
+    .ds-tier-grid { display: grid; gap: 16px; }
+    .ds-tier-card {
+      background: #ffffff;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .ds-tier-card.ds-tier-featured { border-color: var(--gold); box-shadow: 0 2px 10px rgba(17, 19, 24, 0.04); }
+    .ds-tier-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+    .ds-tier-name { font-size: 18px; font-weight: 700; color: var(--ink); letter-spacing: -0.02em; }
+    .ds-tier-price { font-size: 17px; font-weight: 700; color: var(--green); font-variant-numeric: tabular-nums; }
+    .ds-tier-desc { font-size: 14.5px; line-height: 1.55; color: var(--ink-soft); }
+    .ds-tier-list { padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; line-height: 1.5; color: var(--ink-soft); }
+    .ds-cta-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-top: 6px;
+      padding: 11px 18px;
+      border-radius: 8px;
+      background: var(--ink);
+      color: #faf9f6;
+      font-size: 15px;
+      font-weight: 600;
+      text-decoration: none;
+      width: fit-content;
+    }
+    .ds-cta-btn:hover { background: var(--green); }
+    .ds-code {
+      background: #f4f1ea;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 12px 14px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12.5px;
+      line-height: 1.5;
+      color: var(--ink);
+      overflow-x: auto;
+    }
+    .ds-pro-sec { border-top: 1px solid var(--line); padding-top: 18px; display: flex; flex-direction: column; gap: 10px; }
+    .ds-pro-sec h2 { font-size: 17px; font-weight: 700; color: var(--ink); }
+    .ds-pro-sec p { font-size: 14.5px; line-height: 1.6; color: var(--ink-soft); }
+    .ds-inline-link { color: var(--green); text-decoration: none; }
+    .ds-inline-link:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <div class="ds-pro-page">
+    <header class="ds-pro-top">
+      <a class="ds-back" href="/">&larr; Back to drive.ski</a>
+      <span class="ds-pro-tag">API &amp; Agent Access</span>
+    </header>
+
+    <main>
+      <div>
+        <h1 class="ds-pro-h1">Commercial API &amp; Agent Access</h1>
+        <p class="ds-pro-lead">
+          The drive.ski web app is free for skiers forever with zero login. Automated apps, dispatch systems, and high-volume AI agents can pick the rail that fits.
+        </p>
+      </div>
+
+      <section class="ds-tier-grid" aria-label="Access tiers">
+        <article class="ds-tier-card">
+          <div class="ds-tier-head">
+            <h2 class="ds-tier-name">Free Public Utility</h2>
+            <span class="ds-tier-price">$0</span>
+          </div>
+          <p class="ds-tier-desc">
+            Zero-auth access for skiers, personal tools, and casual AI assistant lookups.
+          </p>
+          <ul class="ds-tier-list">
+            <li>Up to 60 metered calls per hour per caller across <code>/api/v1/*</code> and hosted <code>/mcp</code>.</li>
+            <li>Discovery, <code>tools/list</code>, <code>/llms.txt</code>, and human web browsing are always free.</li>
+            <li>Clean-room provenance built on public DOT radar, NOAA/NWS forecasts, and self-graded receipts.</li>
+          </ul>
+        </article>
+
+        <article class="ds-tier-card">
+          <div class="ds-tier-head">
+            <h2 class="ds-tier-name">Pay-Per-Call (x402 v2)</h2>
+            <span class="ds-tier-price">$0.01 / call</span>
+          </div>
+          <p class="ds-tier-desc">
+            Zero-account machine payments for autonomous agents exceeding the 60/hour free quota (and for AI training crawlers).
+          </p>
+          <ul class="ds-tier-list">
+            <li>Standard HTTP <code>402 Payment Required</code> with Base64 <code>PAYMENT-REQUIRED</code> header.</li>
+            <li>Settles USDC on Base Mainnet (<code>eip155:8453</code>); never charges on server errors.</li>
+            <li>Automatic protocol discovery via <code>GET https://drive.ski/mcp</code>.</li>
+          </ul>
+        </article>
+
+        <article class="ds-tier-card ds-tier-featured">
+          <div class="ds-tier-head">
+            <h2 class="ds-tier-name">Commercial API Key</h2>
+            <span class="ds-tier-price">$49 / month</span>
+          </div>
+          <p class="ds-tier-desc">
+            Flat monthly key for shuttle dispatchers, travel apps, property managers, and production AI agents that prefer standard card billing over crypto wallets.
+          </p>
+          <ul class="ds-tier-list">
+            <li>Instant zero-account API key minted immediately after Stripe checkout.</li>
+            <li>Bypasses the 60/hour free cap and HTTP 402 challenges via <code>X-DriveSki-Api-Key</code> or <code>Authorization: Bearer</code>.</li>
+            <li>Clean-room commercial data provenance with verbatim public-agency attribution.</li>
+          </ul>
+          <a class="ds-cta-btn" href="https://buy.stripe.com/dRm6oG2Cy16s9Vjejgb3q00" rel="noopener">Get Commercial API Key &rarr;</a>
+        </article>
+      </section>
+
+      <section class="ds-pro-sec">
+        <h2>Using Your Commercial API Key</h2>
+        <pre class="ds-code">curl -H "X-DriveSki-Api-Key: dsk_live_YOUR_KEY" \
+  https://drive.ski/api/v1/live.json</pre>
+        <p>
+          Full endpoint schemas and MCP tool documentation live at <a class="ds-inline-link" href="/agents.html">drive.ski/agents.html</a>. For custom multi-corridor enterprise feeds or invoicing, email <!--email_off--><a class="ds-inline-link" href="mailto:dan@drive.ski?subject=drive.ski%20commercial%20API">dan@drive.ski</a><!--/email_off-->.
+        </p>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

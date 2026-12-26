@@ -1,0 +1,76 @@
+# Drive.Ski (https://drive.ski) - Agent Data Handbook (v2.1.0)
+
+> Structured, zero-auth, data-only Colorado ski corridor telemetry and departure timing feeds updated every 15 minutes. No API keys, no client code required, zero PII.
+
+## Recommended Agent Workflow
+
+1. **Hosted Streamable HTTP MCP Endpoint (zero auth, protocol `2025-11-25`, backward-compatible with `2025-06-18` and `2025-03-26`):**
+   - Full Endpoint (6 tools including free `submit_feedback`): `https://drive.ski/mcp` (local stdio: `npx -y drive-ski-mcp`)
+   - Read-Only Connector Profile (5 read-only tools for Claude, ChatGPT, and Gemini connectors): `https://drive.ski/mcp/readonly` (or `https://drive.ski/mcp?mode=readonly`)
+   - Tools (all emit 100% `snake_case` `structuredContent` matching JSON Schema `outputSchema` with canonical clickable `url`):
+     - `get_ski_departure(resort, origin, direction, date, arrive_by, confidence_level)`: single-resort departure timing, 15-min interpolated `arrive_by_recommendation` (`typical` or `conservative` using upper forecast travel-time range `high_s`), hourly travel-time range (`low_s` to `high_s`), multi-gateway route, live CDOT corridor controls (`traction_law_summary`), and canonical `url` / `short_url`.
+     - `compare_resorts(origin, direction, date, pass, resorts, arrive_by, confidence_level, sort_by)`: rank up to all 9 Colorado resorts door-to-door in one call, filtered by `pass` (`epic`, `ikon`, `independent`) or resort list.
+     - `get_corridor_status(corridor)`: live directional CDOT radar speeds, C.R.S. 42-4-106 traction/chain summaries, MEXL status, closures, and NWS alerts (strict 7-corridor enum filter).
+     - `list_resorts()`: all 9 resorts with season pass affiliations (`passes`, `pass_season`), lift hours, `data_quality`, and live corridor summary.
+     - `get_accuracy_receipts(detail, limit)`: self-graded CDOT radar accuracy receipts (`detail: "summary"` default `<= 5 KB` omits `hourly_postmortems`; `detail: "full"` includes postmortems).
+     - `submit_feedback(category, summary, severity, details, tool_name, region, resort, corridor, observed_vs_expected, proposed_improvement, client_name, contact_email)`: always free and unmetered (never triggers HTTP `402`; spam-protected at 5/hr, 20/day). Sends structured bug reports, schema/doc gaps, missing town/resort data, and real-world drive-time deltas (`observed_vs_expected`) directly to Dan (`dan@drive.ski`) and Drive.Ski's recursive self-improvement warehouse. Never send user PII unless the user explicitly requests a reply.
+2. **Compact 1-GET REST Feeds (for non-MCP agents, `schema_version: "2.1"`):**
+   - Live corridors, operational controls, and NWS alerts (`<= 14 KB`): `https://drive.ski/api/v1/live.json`
+   - Multi-resort 8-day tuple-packed ski-day comparison matrix with pass metadata (`<= 160 KB`): `https://drive.ski/api/v1/compare.json`
+   - Master discovery catalog with passes and endpoints: `https://drive.ski/api/v1/index.json`
+3. **Per-Resort 1-GET Answer:**
+   - Breckenridge: `https://drive.ski/api/v1/resorts/breck.json`
+   - Keystone: `https://drive.ski/api/v1/resorts/keystone.json`
+   - Copper Mountain: `https://drive.ski/api/v1/resorts/copper.json`
+   - Vail: `https://drive.ski/api/v1/resorts/vail.json`
+   - Beaver Creek: `https://drive.ski/api/v1/resorts/bc.json`
+   - Arapahoe Basin: `https://drive.ski/api/v1/resorts/abasin.json`
+   - Loveland: `https://drive.ski/api/v1/resorts/loveland.json`
+   - Winter Park: `https://drive.ski/api/v1/resorts/wp.json`
+   - Eldora: `https://drive.ski/api/v1/resorts/eldora.json`
+4. **Feeder Mesh, Places & Receipts:**
+   - 960-node OSRM feeder matrix (6 canyon mouths): `https://drive.ski/api/v1/feeders.json`
+   - US Census Colorado cities, areas & ZIPs (geohash-6): `https://drive.ski/api/v1/places.json`
+   - Forecast verification scorecard: `https://drive.ski/api/v1/receipts.json`
+5. **Formal Schemas & Agent Specs:**
+   - Installable Agent Skill: `https://drive.ski/SKILL.md`
+   - Dedicated MCP Server & API Guide: `https://drive.ski/mcp-server/`
+   - Expanded Single-Fetch Context: `https://drive.ski/llms-full.txt`
+   - Human + Developer Agent Guide: `https://drive.ski/agents.html`
+   - OpenAPI 3.1: `https://drive.ski/openapi.json`
+   - A2A Agent Card: `https://drive.ski/.well-known/agent-card.json`
+   - MCP Registry Manifest: `https://drive.ski/server.json`
+
+## How to Interpret Resort & Comparison JSON (`schema_version: "2.1"`)
+
+Each `/api/v1/resorts/{slug}.json` file contains:
+
+- `resort`: metadata including `passes`, `pass_season`, `lift_open`, `lift_close`, `resort_type` (`day_area` vs `destination_town`), `has_evening_town`, `escape_note`, and `data_provenance`.
+- `live_corridor`: live directional CDOT status (`FLOWING`, `SLOW`, `STOPPED`, `CLOSED`, `NO_DATA`), `coverage_pct`, `mean_mph`, `traction_law_summary`, `chain_law_summary`, `mexl_status`, and active OpenTMS incidents/closures.
+- `active_alerts`: county-filtered NOAA/NWS winter alerts with exact `onset` and `ends` timestamps.
+- `summaries.today` and `summaries.tomorrow`: precomputed door-to-door recommendations for 6 Front Range hubs (`denver`, `boulder`, `golden`, `dia`, `colorado-springs`, `fort-collins`) in both directions (`wb` = Going Up, `eb` = Going Home).
+- `route_days`: 8-day per-gateway mountain legs (`wb` and `eb`) with lower/upper forecast travel-time range (`lo_s` / `hi_s`).
+
+## v2.1.0 MCP Migration Note
+
+- All MCP tool outputs use pure `snake_case` keys across every nested object (`resort`, `strategy_options`, `hourly`, `candidates_at_best_hour`, `golden_windows`, `arrive_by_recommendation`), matching each tool's declared JSON Schema `outputSchema`.
+- `content[0].text` is minified JSON; `isError: true` responses omit `structuredContent` per MCP `2025-06-18`.
+
+## Agent Guardrails & Honesty Rules
+
+- **Always check `resort.data_provenance.caveat` and `data_quality`:** Covered secondary canyons report `public_telemetry_sources` (`live_cam_cv`, `transit_probe`, `plow_probe`). Whenever `data_quality` is `medium`, `partial`, or `low_unmeasured`, surface `caveat` directly; if `data_quality` is `low_unmeasured`, state explicitly that durations reflect free-flow baselines plus active closures/alerts only.
+- **Check fallback flags:** Surface `origin_fallback`, `date_fallback`, or `direction_fallback` notes whenever true rather than presenting a defaulted answer as exact.
+- **Respect `verdict: "WINDOW_PASSED"`:** When today's ski-day departure window has passed, use tomorrow's forecast instead of suggesting past hours.
+- **Respect `has_evening_town: false`:** Day-only ski areas (`eldora`, `abasin`, `loveland`) close lifts at 4:00 PM with no evening village; never advise waiting until evening at those areas.
+- **Always advise verifying live road closures and traction laws before departing.**
+
+## Rate Limits, x402 & Commercial API
+
+- **Free Tier (`$0`):** 60 metered calls/hour per caller on `/api/v1/*` and `POST /mcp` (`tools/call`, `resources/read`). Discovery (`GET /mcp`, `tools/list`, `/llms.txt`, `/.well-known/*`), `submit_feedback`, and AI search/user-fetch indexing stay free and never trigger HTTP `402`.
+- **Pay-Per-Call (x402 v2):** Calls above 60/hour (and AI training crawlers) return HTTP `402 Payment Required` with a Base64 `PAYMENT-REQUIRED` header (`$0.01` USDC on Base Mainnet `eip155:8453`).
+- **Commercial API Key (`$49/mo`):** Zero-account Stripe checkout mints an `X-DriveSki-Api-Key` bypassing rate limits and HTTP 402 at https://drive.ski/pro.html.
+
+## Attribution & License
+
+- Sources: CDOT Wavetronix Radar / OpenTMS Incidents / OTIS 3-year counts; public camera computer vision & RTD/Bustang/CDOT plow telemetry; NOAA/NWS Forecasts & Active Alerts (17 U.S.C. 105 Public Domain); US Census 2024 Gazetteer (Public Domain); OpenStreetMap / OSRM road baselines (ODbL Produced Works).
+- Provided AS IS with zero SLA.

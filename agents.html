@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#faf9f6" />
+  <meta name="description" content="Zero-auth, CDN-cached Colorado ski corridor telemetry, hosted MCP server, OpenAPI 3.1, llms.txt, and A2A Agent Card for AI agents and developers." />
+  <title>For Agents &amp; Developers | drive.ski</title>
+  <link rel="canonical" href="https://drive.ski/agents.html" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="drive.ski" />
+  <meta property="og:locale" content="en_US" />
+  <meta property="og:url" content="https://drive.ski/agents.html" />
+  <meta property="og:title" content="For Agents &amp; Developers | drive.ski" />
+  <meta property="og:description" content="Zero-auth, CDN-cached Colorado ski corridor telemetry, hosted MCP server, OpenAPI 3.1, llms.txt, and A2A Agent Card for AI agents and developers." />
+  <meta property="og:image" content="https://drive.ski/icons/og-card.png" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="drive.ski corridor departure wave card showing an early morning clear window before the peak rush, powered by CDOT Wavetronix radar and NOAA/NWS forecasts." />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="For Agents &amp; Developers | drive.ski" />
+  <meta name="twitter:description" content="Zero-auth, CDN-cached Colorado ski corridor telemetry, hosted MCP server, OpenAPI 3.1, llms.txt, and A2A Agent Card for AI agents and developers." />
+  <meta name="twitter:image" content="https://drive.ski/icons/og-card.png" />
+  <meta name="twitter:image:alt" content="drive.ski corridor departure wave card showing an early morning clear window before the peak rush, powered by CDOT Wavetronix radar and NOAA/NWS forecasts." />
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg?v=54" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=54" />
+  <link rel="stylesheet" href="styles/app.css?v=54" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "TechArticle",
+        "headline": "For Agents & Developers | drive.ski",
+        "url": "https://drive.ski/agents.html",
+        "description": "Zero-auth, CDN-cached Colorado ski corridor telemetry, hosted MCP server, OpenAPI 3.1, llms.txt, and A2A Agent Card for AI agents and developers.",
+        "image": "https://drive.ski/icons/og-card.png",
+        "inLanguage": "en-US",
+        "isPartOf": {
+          "@type": "WebSite",
+          "name": "drive.ski",
+          "url": "https://drive.ski/"
+        }
+      },
+      {
+        "@type": "WebAPI",
+        "name": "Drive.Ski Colorado Mountain Corridor Data API",
+        "url": "https://drive.ski/api/v1/index.json",
+        "documentation": "https://drive.ski/llms.txt",
+        "termsOfService": "https://drive.ski/about.html",
+        "description": "Structured, zero-auth Colorado mountain corridor traffic telemetry, 8-day ski departure curves, NWS winter alerts, and CDOT radar accuracy receipts updated every 15 minutes.",
+        "provider": {
+          "@type": "Organization",
+          "name": "drive.ski",
+          "url": "https://drive.ski/"
+        }
+      }
+    ]
+  }
+  </script>
+  <style>
+    html, body {
+      height: auto;
+      min-height: 100%;
+      overflow-x: clip;
+    }
+    .ds-doc-page {
+      max-width: 580px;
+      margin: 0 auto;
+      padding: calc(34px + env(safe-area-inset-top, 0px)) 26px calc(48px + env(safe-area-inset-bottom, 0px));
+      display: flex;
+      flex-direction: column;
+      gap: 28px;
+    }
+    .ds-doc-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 14px;
+    }
+    .ds-doc-tag { color: var(--muted); font-size: 13px; }
+    .ds-doc-main { display: flex; flex-direction: column; gap: 28px; }
+    .ds-back {
+      color: var(--ink);
+      font-weight: 600;
+      text-decoration: none;
+      border-bottom: 1.5px solid var(--gold);
+      padding-bottom: 1px;
+    }
+    .ds-back:hover { border-bottom-color: var(--ink); }
+    .ds-doc-h1 {
+      font-size: clamp(32px, 9vw, 42px);
+      font-weight: 700;
+      letter-spacing: -0.035em;
+      line-height: 1.08;
+      color: var(--ink);
+    }
+    .ds-doc-lead {
+      font-size: 17px;
+      line-height: 1.55;
+      color: var(--ink-soft);
+      margin-top: 10px;
+    }
+    .ds-doc-sec {
+      border-top: 1px solid var(--line);
+      padding-top: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+    .ds-doc-sec h2 {
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--ink);
+    }
+    .ds-doc-sec p, .ds-doc-sec li {
+      font-size: 15px;
+      line-height: 1.6;
+      color: var(--ink-soft);
+    }
+    .ds-doc-list {
+      padding-left: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .ds-code {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      background: var(--line);
+      color: var(--ink);
+      padding: 2px 6px;
+      border-radius: 5px;
+    }
+    .ds-pre {
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      line-height: 1.5;
+      background: #141824;
+      color: #f4f3ef;
+      padding: 14px 16px;
+      border-radius: 12px;
+      overflow-x: auto;
+    }
+    .ds-link { color: var(--green); text-decoration: none; font-weight: 600; }
+    .ds-link:hover { text-decoration: underline; }
+    .ds-callout {
+      border-left: 2px solid var(--gold);
+      padding: 4px 0 4px 14px;
+      font-size: 14.5px;
+      line-height: 1.55;
+      color: var(--ink);
+    }
+  </style>
+</head>
+<body>
+  <div class="ds-doc-page">
+    <header class="ds-doc-top">
+      <a href="./" class="ds-back">← drive.ski</a>
+      <span class="ds-doc-tag">For AI Agents &amp; Developers</span>
+    </header>
+
+    <main class="ds-doc-main">
+      <section>
+        <h1 class="ds-doc-h1">Built to be read by AI agents in 1 GET.</h1>
+        <p class="ds-doc-lead">
+          No API keys, no OAuth dance, no HTML scraping. Every 15 minutes, drive.ski publishes structured Colorado mountain corridor telemetry, ski-day departure curves, and radar-graded accuracy receipts as static JSON.
+        </p>
+      </section>
+
+      <section class="ds-doc-sec">
+        <h2>Standard machine-discovery contracts</h2>
+        <ul class="ds-doc-list">
+          <li><a href="mcp" class="ds-link">/mcp</a> and <a href="mcp/readonly" class="ds-link">/mcp/readonly</a>: Live remote Streamable HTTP MCP server (<span class="ds-code">https://drive.ski/mcp</span> for all 6 tools; <span class="ds-code">https://drive.ski/mcp/readonly</span> for 5 read-only tools in Claude, ChatGPT, and Gemini) with zero auth or local install. See full setup at <a href="mcp-server/" class="ds-link">/mcp-server/</a>.</li>
+          <li><a href="SKILL.md" class="ds-link">/SKILL.md</a>: Drop-in Agent Skill file for Claude Code, Cursor, Codex, OpenClaw, and Antigravity.</li>
+          <li><a href="llms.txt" class="ds-link">/llms.txt</a> and <a href="llms-full.txt" class="ds-link">/llms-full.txt</a>: Plain-text agent handbook and expanded single-fetch reference with all canonical resort and corridor URLs.</li>
+          <li><a href="openapi.json" class="ds-link">/openapi.json</a>: OpenAPI 3.1.0 specification ready for tool-use import (ChatGPT Actions, LangChain, Gemini).</li>
+          <li><a href=".well-known/agent-card.json" class="ds-link">/.well-known/agent-card.json</a>: A2A (Agent-to-Agent) discovery card listing capabilities and endpoints.</li>
+          <li><a href="api/v1/index.json" class="ds-link">/api/v1/index.json</a>: 1-GET master catalog with live status across all 7 corridors, 9 resort quality flags, and 6 hubs.</li>
+        </ul>
+      </section>
+
+      <section class="ds-doc-sec">
+        <h2>Installable Skill &amp; Zero-Dependency MCP Server</h2>
+        <p>
+          Drop the public skill straight into any Agent Skills compatible assistant:
+        </p>
+        <pre class="ds-pre">curl -fsSL https://drive.ski/SKILL.md -o ~/.agents/skills/drive-ski/SKILL.md</pre>
+        <p>
+          Or connect directly to our hosted Streamable HTTP MCP v2.2 endpoint at <span class="ds-code">https://drive.ski/mcp</span> (protocol <span class="ds-code">2025-11-25</span>, zero auth, zero local install), or run the zero-dependency Node stdio package via <span class="ds-code">npx -y drive-ski-mcp</span> exposing six tools with pure <span class="ds-code">snake_case</span> <span class="ds-code">outputSchema</span> parity: <span class="ds-code">get_ski_departure</span>, <span class="ds-code">compare_resorts</span>, <span class="ds-code">get_corridor_status</span>, <span class="ds-code">list_resorts</span>, <span class="ds-code">get_accuracy_receipts</span>, and <span class="ds-code">submit_feedback</span> (always free, never triggers HTTP <span class="ds-code">402</span>, spam-limited at 5/hr):
+        </p>
+        <pre class="ds-pre">{
+  "mcpServers": {
+    "drive-ski": {
+      "url": "https://drive.ski/mcp"
+    }
+  }
+}</pre>
+        <p>
+          Listed in the Official MCP Registry as <span class="ds-code">ski.drive/drive-ski</span> and inspectable online via the <a href="https://glama.ai/mcp/connectors/ski.drive/drive-ski" class="ds-link">Drive.Ski Glama MCP connector</a>.
+        </p>
+      </section>
+
+      <section class="ds-doc-sec">
+        <h2>Core JSON feeds (updated every 15 minutes)</h2>
+        <ul class="ds-doc-list">
+          <li><strong>Live corridor snapshot:</strong> <a href="api/v1/live.json" class="ds-link">/api/v1/live.json</a> (&lt;= 14 KB). Compact live speeds, C.R.S. 42-4-106 traction/chain summaries, MEXL status, and active NWS alerts across all 7 corridors.</li>
+          <li><strong>Multi-resort comparison matrix:</strong> <a href="api/v1/compare.json" class="ds-link">/api/v1/compare.json</a> (&lt;= 160 KB). All 9 resorts x 8 days with pass affiliations, hoisted gateway routes, and ski-day tuple grids solvable for any Front Range origin.</li>
+          <li><strong>Per-resort 1-GET report:</strong> <a href="api/v1/resorts/breck.json" class="ds-link">/api/v1/resorts/{slug}.json</a> (<span class="ds-code">breck</span>, <span class="ds-code">keystone</span>, <span class="ds-code">copper</span>, <span class="ds-code">vail</span>, <span class="ds-code">bc</span>, <span class="ds-code">abasin</span>, <span class="ds-code">loveland</span>, <span class="ds-code">wp</span>, <span class="ds-code">eldora</span>). Includes passes, live CDOT speeds, county-filtered NWS winter alerts, 6-hub summaries, strategy options, and per-gateway 8-day mountain legs (<span class="ds-code">route_days</span>).</li>
+          <li><strong>Front Range feeder table:</strong> <a href="api/v1/feeders.json" class="ds-link">/api/v1/feeders.json</a> (41 KB). Offline OSRM road times from 960 Front Range nodes to all 6 canyon mouths for custom location solving.</li>
+          <li><strong>Colorado places &amp; ZIP lookup:</strong> <a href="api/v1/places.json" class="ds-link">/api/v1/places.json</a> (21 KB). Public-domain US Census Colorado cities, towns, areas, and ZIP codes mapped to 6-character geohashes.</li>
+          <li><strong>Self-graded accuracy receipts:</strong> <a href="api/v1/receipts.json" class="ds-link">/api/v1/receipts.json</a>. Frozen pre-departure calls graded automatically against CDOT Wavetronix radar speeds.</li>
+        </ul>
+      </section>
+
+      <section class="ds-doc-sec">
+        <h2>Quick start (1-GET)</h2>
+        <pre class="ds-pre">curl -s https://drive.ski/api/v1/resorts/breck.json | jq '.summaries.tomorrow.wb[] | select(.hub=="boulder") | {verdict, best_window, best_duration_human, recommended_route, confidence_pct}'</pre>
+        <p class="ds-callout">
+          For human handoff, link users directly to an anonymous short URL such as <span class="ds-code">https://drive.ski/?to=breck&amp;dir=wb&amp;at=9xj5ss</span> (destination, direction, and 6-char geohash; never embed street addresses).
+        </p>
+      </section>
+
+      <section class="ds-doc-sec">
+        <h2>Honesty guardrails for agents</h2>
+        <ul class="ds-doc-list">
+          <li><strong>Read <span class="ds-code">resort.data_provenance.caveat</span>:</strong> Covered secondary canyons expose <span class="ds-code">public_telemetry_sources</span> (<span class="ds-code">live_cam_cv</span>, <span class="ds-code">transit_probe</span>, <span class="ds-code">plow_probe</span>). Whenever <span class="ds-code">data_quality</span> is <span class="ds-code">medium</span>, <span class="ds-code">partial</span>, or <span class="ds-code">low_unmeasured</span>, surface the caveat verbatim; when <span class="ds-code">low_unmeasured</span>, state explicitly that live sensors and historical traffic counters are absent and times reflect free-flow baselines plus active alerts/closures.</li>
+          <li><strong>Use <span class="ds-code">arrive_by</span> intentionally:</strong> Pass <span class="ds-code">arrive_by</span> (with <span class="ds-code">confidence_level: "typical"</span> or <span class="ds-code">"conservative"</span> using the upper forecast travel-time range <span class="ds-code">high_s</span>) to compute deadline leave times via 15-minute interpolation rather than hand-estimating from hourly curves.</li>
+          <li><strong>Respect <span class="ds-code">verdict: "WINDOW_PASSED"</span>:</strong> When today's ski window has passed, read <span class="ds-code">summaries.tomorrow</span> instead of suggesting past hours.</li>
+          <li><strong>Respect <span class="ds-code">has_evening_town: false</span>:</strong> Day-only areas (<span class="ds-code">eldora</span>, <span class="ds-code">abasin</span>, <span class="ds-code">loveland</span>) close at 4:00 PM with no evening village; never suggest waiting until evening there.</li>
+          <li><strong>Safety verification:</strong> Always remind drivers to verify live road closures and traction laws before departing.</li>
+        </ul>
+      </section>
+
+      <section class="ds-doc-sec">
+        <h2>Crawlable Resort &amp; Corridor Guides (Static HTML + Live Edge Snapshots)</h2>
+        <p>
+          Every supported resort and mountain corridor also publishes a canonical static HTML guide with live server-injected corridor status and JSON-LD structured data:
+        </p>
+        <ul class="ds-doc-list">
+          <li><strong>MCP &amp; API Reference:</strong> <a href="mcp-server/" class="ds-link">/mcp-server/</a> · <a href="pro.html" class="ds-link">Commercial API &amp; x402 (/pro.html)</a></li>
+          <li><strong>Corridors:</strong> <a href="corridors/i-70/" class="ds-link">I-70</a> · <a href="corridors/us-6/" class="ds-link">US-6 Loveland Pass</a> · <a href="corridors/us-40/" class="ds-link">US-40 Berthoud Pass</a></li>
+          <li><strong>Resorts:</strong> <a href="resorts/vail/" class="ds-link">Vail</a> · <a href="resorts/breckenridge/" class="ds-link">Breckenridge</a> · <a href="resorts/keystone/" class="ds-link">Keystone</a> · <a href="resorts/copper/" class="ds-link">Copper</a> · <a href="resorts/beaver-creek/" class="ds-link">Beaver Creek</a> · <a href="resorts/arapahoe-basin/" class="ds-link">Arapahoe Basin</a> · <a href="resorts/loveland/" class="ds-link">Loveland</a> · <a href="resorts/winter-park/" class="ds-link">Winter Park</a> · <a href="resorts/eldora/" class="ds-link">Eldora</a></li>
+        </ul>
+      </section>
+
+      <section class="ds-doc-sec">
+        <h2>Rate Limits, x402 &amp; Commercial API</h2>
+        <ul class="ds-doc-list">
+          <li><strong>Free Public Tier (<span class="ds-code">$0</span>):</strong> Up to 60 metered calls per hour per caller across <span class="ds-code">/api/v1/*</span> and hosted <span class="ds-code">POST /mcp</span> (<span class="ds-code">tools/call</span>, <span class="ds-code">resources/read</span>). Discovery (<span class="ds-code">GET /mcp</span>, <span class="ds-code">tools/list</span>, <span class="ds-code">/llms.txt</span>), <span class="ds-code">submit_feedback</span>, and human web browsing stay free and never trigger HTTP <span class="ds-code">402</span>.</li>
+          <li><strong>Pay-Per-Call Agentic Rail (<span class="ds-code">$0.01/call</span>):</strong> Automated callers exceeding 60/hour (and AI model training crawlers) receive standard HTTP <span class="ds-code">402 Payment Required</span> with an x402 v2 Base Mainnet USDC <span class="ds-code">PAYMENT-REQUIRED</span> header.</li>
+          <li><strong>Commercial API Key (<span class="ds-code">$49/mo</span>):</strong> Bypass hourly quotas and x402 challenges with standard card billing via <span class="ds-code">X-DriveSki-Api-Key</span>. Instant zero-account checkout at <a href="pro.html" class="ds-link">drive.ski/pro.html</a>.</li>
+        </ul>
+      </section>
+
+      <section class="ds-doc-sec">
+        <h2>Attribution &amp; terms</h2>
+        <p>
+          Public &amp; live highway sources: CDOT Wavetronix / OpenTMS / OTIS; public camera computer vision &amp; RTD/Bustang/CDOT plow telemetry; NOAA / NWS (17 U.S.C. 105 Public Domain); US Census 2024 Gazetteer (Public Domain); OpenStreetMap / OSRM road baselines (ODbL Produced Works). Provided AS IS with zero SLA. See <a href="about.html" class="ds-link">About &amp; Privacy</a> for how location privacy works.
+        </p>
+      </section>
+    </main>
+  </div>
+  <script type="module">
+    import { analytics } from './js/analytics.js?v=54';
+
+    analytics.track('page_viewed', { page_kind: 'agents' });
+  </script>
+</body>
+</html>

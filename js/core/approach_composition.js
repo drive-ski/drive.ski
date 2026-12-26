@@ -1,0 +1,409 @@
+/**
+ * drive.ski - Pure Phase B 2-Stage Compositional Approach Routing Engine
+ *
+ * Exact JS twin of SkiLLM `scripts/drive_ski_approaches.py`:
+ * - Geometric connector selector (no-backtrack + material-coverage + most-upstream per corridor)
+ * - Fractional-hour approach sampler with closure-boundary non-interpolation guard
+ * - Causal 2-stage composition for outbound (wb/to_mountain) and return (eb/from_mountain)
+ * - Replaces static unmodeled gateway candidate whenever >=1 connector survives
+ */
+
+import { resolveObservedActual, sampleGatewayRowAtHour } from './observed_actuals.js';
+import { isToMountain, resolveDirKey } from './region.js';
+
+export const APPROACH_NO_BACKTRACK_RATIO = 1.06;
+export const APPROACH_NO_BACKTRACK_SLACK_M = 4500;
+export const APPROACH_CORRIDOR_ENTRY_DIST_WEIGHT = 0.5;
+export const APPROACH_MATERIAL_COVERAGE_RATIO = 0.65;
+export const APPROACH_CONGESTED_DELAY_MIN = 30;
+export const APPROACH_SLOW_DELAY_MIN = 10;
+export const APPROACH_REASON_MIN_DELAY_MIN = 10;
+export const APPROACH_CONF_SHORT_RANGE_BASE = 80;
+
+const GATEWAY_SHIFT_NEAREST_MIDPOINT = 0.5;
+const GATEWAY_SHIFT_REL_INTERIOR_LO = 0.15;
+const GATEWAY_SHIFT_REL_INTERIOR_HI = 0.85;
+const SECONDS_PER_HOUR = 3600;
+const METERS_TO_MILES = 1 / 1609.344;
+
+const REL_TIER_RANK = Object.freeze({ low: 0, moderate: 1, high: 2 });
+const REL_TIER_ALIASES = Object.freeze({
+  low: 'low', moderate: 'moderate', mod: 'moderate', mid: 'moderate', medium: 'moderate', high: 'high',
+});
+const CLEAR_APPROACH_REASONS = new Set(['', 'clear approach', 'clear window']);
+const CLEAR_MTN_REASONS = new Set(['', 'clear window', 'clear approach', 'live flow']);
+
+function normalizeRelTier(raw) {
+  if (typeof raw !== 'string') return null;
+  return REL_TIER_ALIASES[raw.trim().toLowerCase()] || null;
+}
+
+function worstRelTier(a, b) {
+  const ra = normalizeRelTier(a);
+  const rb = normalizeRelTier(b);
+  if (ra && rb) return REL_TIER_RANK[ra] <= REL_TIER_RANK[rb] ? ra : rb;
+  return ra || rb || null;
+}
+
+function copyAppRow(row) {
+  const out = { ...row };
+  if (row.attr && typeof row.attr === 'object') out.attr = { ...row.attr };
+  return out;
+}
+
+/**
+ * Exact JS twin of Python `select_approach_connectors`.
+ * Enforces no-backtrack (`localM + c.dist_m <= directM * 1.06 + 4500`),
+ * material-coverage (`localM < directM * 0.65`), and keeps only the single
+ * best non-backtracking upstream entry per `approach_corridor_id` ranked by
+ * `localM + 0.5 * c.dist_m`.
+ */
+export function selectApproachConnectors(gwId, connectors, feederMap, availableIds = null) {
+  if (!gwId || !Array.isArray(connectors) || connectors.length === 0 || !feederMap) return [];
+  const direct = feederMap[gwId];
+  if (!direct || !Number.isFinite(direct.feederM) || direct.feederM <= 0) return [];
+  const directM = direct.feederM;
+  const maxTotalM = directM * APPROACH_NO_BACKTRACK_RATIO + APPROACH_NO_BACKTRACK_SLACK_M;
+  const maxLocalM = directM * APPROACH_MATERIAL_COVERAGE_RATIO;
+
+  const bestByCorridor = new Map();
+  for (const c of connectors) {
+    if (!c || c.target_gateway_id !== gwId) continue;
+    const cid = String(c.id || '');
+    if (!cid || (availableIds && !availableIds.has(cid))) continue;
+    const local = feederMap[c.entry_id];
+    const distM = Number(c.dist_m);
+    if (!local || !Number.isFinite(local.feederS) || !Number.isFinite(local.feederM)) continue;
+    if (local.feederS < 0 || local.feederM < 0 || !Number.isFinite(distM) || distM <= 0) continue;
+    const localM = local.feederM;
+    if (localM + distM > maxTotalM || localM >= maxLocalM) continue;
+
+    const corId = String(c.approach_corridor_id || cid);
+    const score = localM + APPROACH_CORRIDOR_ENTRY_DIST_WEIGHT * distM;
+    const prev = bestByCorridor.get(corId);
+    const beats =
+      !prev ||
+      score < prev.score ||
+      (score === prev.score && localM < prev.localM) ||
+      (score === prev.score && localM === prev.localM && distM > prev.distM) ||
+      (score === prev.score && localM === prev.localM && distM === prev.distM && cid < prev.cid);
+    if (beats) bestByCorridor.set(corId, { score, localM, distM, cid, conn: c });
+  }
+
+  return [...bestByCorridor.keys()].sort().map((k) => bestByCorridor.get(k).conn);
+}
+
+/**
+ * Sample an approach connector's hourly series at fractional clock `targetHour`,
+ * preserving closure-boundary non-interpolation and conservative reliability.
+ */
+export function sampleApproachRowAtHour(appRows, targetHour) {
+  if (!Array.isArray(appRows) || appRows.length === 0 || !Number.isFinite(targetHour)) return null;
+  const byH = new Map();
+  for (const r of appRows) {
+    if (r && Number.isFinite(r.h) && !byH.has(r.h)) byH.set(r.h, r);
+  }
+  if (byH.size === 0) return null;
+  const ordered = [...byH.entries()].sort((a, b) => a[0] - b[0]).map((e) => e[1]);
+  const t = Math.max(ordered[0].h, Math.min(ordered[ordered.length - 1].h, Number(targetHour)));
+  let lo = ordered[0];
+  let hi = ordered[ordered.length - 1];
+  for (const r of ordered) {
+    if (r.h <= t) lo = r;
+    if (r.h >= t) {
+      hi = r;
+      break;
+    }
+  }
+  const span = hi.h - lo.h;
+  const frac = span > 0 ? (t - lo.h) / span : 0;
+  const nearest = frac <= GATEWAY_SHIFT_NEAREST_MIDPOINT ? lo : hi;
+  if (span <= 0 || frac <= 1e-9 || frac >= 1 - 1e-9 || Boolean(lo.cl) !== Boolean(hi.cl)) {
+    return copyAppRow(nearest);
+  }
+
+  const lerpR = (a, b) => Math.round(a + frac * (b - a));
+  const loDur = Number(lo.dur_s);
+  const hiDur = Number(hi.dur_s);
+  const loLo = Number.isFinite(lo.lo_s) ? lo.lo_s : loDur;
+  const hiLo = Number.isFinite(hi.lo_s) ? hi.lo_s : hiDur;
+  const loHi = Number.isFinite(lo.hi_s) ? lo.hi_s : loDur;
+  const hiHi = Number.isFinite(hi.hi_s) ? hi.hi_s : hiDur;
+  const out = {
+    h: nearest.h,
+    dur_s: lerpR(loDur, hiDur),
+    lo_s: lerpR(loLo, hiLo),
+    hi_s: lerpR(loHi, hiHi),
+    delay_m: lerpR(Number.isFinite(lo.delay_m) ? lo.delay_m : 0, Number.isFinite(hi.delay_m) ? hi.delay_m : 0),
+    cl: Boolean(nearest.cl),
+    cf: lerpR(
+      Number.isFinite(lo.cf) ? lo.cf : APPROACH_CONF_SHORT_RANGE_BASE,
+      Number.isFinite(hi.cf) ? hi.cf : APPROACH_CONF_SHORT_RANGE_BASE,
+    ),
+    r: nearest.r || '',
+  };
+  const la = lo.attr && typeof lo.attr === 'object' ? lo.attr : null;
+  const ha = hi.attr && typeof hi.attr === 'object' ? hi.attr : null;
+  if (la || ha) {
+    out.attr = {
+      t: lerpR(Number(la?.t || 0), Number(ha?.t || 0)),
+      l: lerpR(Number(la?.l || 0), Number(ha?.l || 0)),
+    };
+  }
+  let relVal = nearest.rel;
+  if (frac > GATEWAY_SHIFT_REL_INTERIOR_LO && frac < GATEWAY_SHIFT_REL_INTERIOR_HI) {
+    const worst = worstRelTier(lo.rel, hi.rel);
+    if (worst) relVal = worst;
+  }
+  if (relVal !== undefined) out.rel = relVal;
+  return out;
+}
+
+/**
+ * Combine urban approach congestion/closure reason with mountain snow/chain reason.
+ */
+export function combineApproachAndMountainReason(appRow, mtnRow) {
+  const appR = String(appRow?.r || '').trim();
+  const mtnR = String(mtnRow?.r || '').trim();
+  const appCl = Boolean(appRow?.cl);
+  const appDm = Number.isFinite(appRow?.delay_m) ? appRow.delay_m : 0;
+  if (!appCl && appDm < APPROACH_REASON_MIN_DELAY_MIN) return mtnR;
+
+  const appPart = appR && !CLEAR_APPROACH_REASONS.has(appR.toLowerCase())
+    ? appR
+    : (appCl ? 'approach closure' : 'urban congestion');
+  const mtnPart = mtnR && !CLEAR_MTN_REASONS.has(mtnR.toLowerCase()) ? mtnR : '';
+  if (appPart && mtnPart) {
+    if (mtnPart.toLowerCase().includes(appPart.toLowerCase())) return mtnPart;
+    if (appPart.toLowerCase().includes(mtnPart.toLowerCase())) return appPart;
+    return `${appPart}, ${mtnPart}`;
+  }
+  return appPart || mtnPart || 'clear window';
+}
+
+/**
+ * Compose one 2-stage door-to-door candidate (`local -> approach -> mountain` WB,
+ * `mountain -> approach -> local` EB) matching Python `compose_two_stage_candidate`.
+ */
+export function composeTwoStageCandidate({
+  hr,
+  departPast,
+  goingUp,
+  gwId,
+  gwBlock,
+  gwCompass,
+  departRow,
+  connector,
+  appRows,
+  localS,
+  localM,
+  shortRouteLabelFn,
+  normalizeAttrFn,
+  formatDurationHumanFn,
+  dir,
+  evalRows,
+  feedNowMin,
+}) {
+  let appRow;
+  let mtnRow;
+  if (goingUp) {
+    const tApp = hr + localS / SECONDS_PER_HOUR;
+    appRow = sampleApproachRowAtHour(appRows, tApp);
+    if (!appRow) return null;
+    const tMtn = tApp + appRow.dur_s / SECONDS_PER_HOUR;
+    mtnRow = sampleGatewayRowAtHour(gwBlock, tMtn, departPast);
+    if (!mtnRow) return null;
+  } else {
+    mtnRow = departRow;
+    if (!mtnRow) return null;
+    const tApp = hr + mtnRow.m_s / SECONDS_PER_HOUR;
+    appRow = sampleApproachRowAtHour(appRows, tApp);
+    if (!appRow) return null;
+  }
+
+  const appDurS = Number(appRow.dur_s);
+  const mtnDurS = Number(mtnRow.m_s);
+  const totalS = Math.round(localS + appDurS + mtnDurS);
+  const rawLoS = Math.round(localS + (Number.isFinite(appRow.lo_s) ? appRow.lo_s : appDurS) + (Number.isFinite(mtnRow.lo_s) ? mtnRow.lo_s : mtnDurS));
+  const rawHiS = Math.round(localS + (Number.isFinite(appRow.hi_s) ? appRow.hi_s : appDurS) + (Number.isFinite(mtnRow.hi_s) ? mtnRow.hi_s : mtnDurS));
+  const loS = Math.min(totalS, rawLoS);
+  const hiS = Math.max(totalS, rawHiS);
+
+  const delayMin = (Number.isFinite(appRow.delay_m) ? appRow.delay_m : 0) + (Number.isFinite(mtnRow.d_m) ? mtnRow.d_m : 0);
+  const closed = Boolean(appRow.cl || mtnRow.cl);
+  const mtnSt = String(mtnRow.st || 'OPEN').toUpperCase();
+  const status = closed
+    ? 'CLOSED'
+    : (delayMin >= APPROACH_CONGESTED_DELAY_MIN || mtnSt === 'CONGESTED')
+      ? 'CONGESTED'
+      : (delayMin >= APPROACH_SLOW_DELAY_MIN || mtnSt === 'SLOW')
+        ? 'SLOW'
+        : 'OPEN';
+
+  const appAttr = appRow.attr && typeof appRow.attr === 'object' ? appRow.attr : {};
+  const mtnAttr = mtnRow.attr && typeof mtnRow.attr === 'object' ? mtnRow.attr : {};
+  const attr = normalizeAttrFn({
+    t: Number(appAttr.t || 0) + Number(mtnAttr.t ?? mtnAttr.traffic ?? 0),
+    w: Number(mtnAttr.w ?? mtnAttr.weather ?? 0),
+    l: Number(appAttr.l || 0) + Number(mtnAttr.l ?? mtnAttr.live ?? 0),
+  });
+  const gwRoute = String(gwBlock.route || gwId);
+  const connShort = String(connector.short || '').trim();
+  const route = connShort ? `${connShort} -> ${gwRoute}` : gwRoute;
+  const routeShort = connShort ? `${connShort} -> ${shortRouteLabelFn(gwRoute)}` : shortRouteLabelFn(gwRoute);
+
+  const compositeFeederS = localS + appDurS;
+  const obs = resolveObservedActual({
+    dir,
+    hour: hr,
+    feederS: compositeFeederS,
+    row: departRow,
+    obsBins: gwBlock.obs_bins || null,
+    evalRows: goingUp ? evalRows : null,
+    feedNowMin,
+  });
+
+  return {
+    gateway: `${gwId}:${connector.id}`,
+    targetGateway: gwId,
+    connectorId: String(connector.id),
+    gatewayRoute: gwRoute,
+    compass: gwCompass,
+    route,
+    routeShort,
+    totalS,
+    durationHuman: formatDurationHumanFn(totalS),
+    loS,
+    hiS,
+    distMi: Number(((localM + Number(connector.dist_m || 0) + Number(gwBlock.dist_m || 0)) * METERS_TO_MILES).toFixed(1)),
+    delayMin,
+    status,
+    closed,
+    confidence: Math.min(
+      Number.isFinite(appRow.cf) ? appRow.cf : APPROACH_CONF_SHORT_RANGE_BASE,
+      Number.isFinite(mtnRow.cf) ? mtnRow.cf : 50,
+    ),
+    rel: worstRelTier(appRow.rel, mtnRow.rel),
+    attr,
+    snowMmH: mtnRow.sn ?? 0,
+    tempC: Number.isFinite(mtnRow.tc) ? mtnRow.tc : null,
+    reason: combineApproachAndMountainReason(appRow, mtnRow),
+    past: departPast,
+    actualS: obs.actualS,
+    actualState: obs.actualState,
+    actualCovPct: obs.actualCovPct,
+    actualMeanMph: obs.actualMeanMph,
+    actualClosed: obs.actualClosed,
+    actualScope: obs.actualScope,
+    actualSpurPct: obs.actualSpurPct,
+  };
+}
+
+/**
+ * Populate hourly door-to-door candidate map across all gateways, replacing any
+ * gateway that has >=1 surviving approach connector with its 2-stage composed
+ * candidate(s) and falling back cleanly to Phase A otherwise.
+ */
+export function buildGatewayHourCandidates({
+  dirRoutes,
+  routeDay,
+  dir,
+  feederMap,
+  approachConnectors,
+  feedNowMin,
+  shortRouteLabelFn,
+  normalizeAttrFn,
+  formatDurationHumanFn,
+}) {
+  const goingUp = isToMountain(dir);
+  const connectors = Array.isArray(approachConnectors) ? approachConnectors : [];
+  const dirApps = resolveDirKey(routeDay?.approaches, dir) || null;
+  const availableIds =
+    dirApps && typeof dirApps === 'object'
+      ? new Set(Object.entries(dirApps).filter(([, rows]) => Array.isArray(rows) && rows.length > 0).map(([k]) => k))
+      : null;
+
+  const byHour = new Map();
+  const pushCand = (h, cand) => {
+    if (!byHour.has(h)) byHour.set(h, []);
+    byHour.get(h).push(cand);
+  };
+
+  for (const gwId of Object.keys(dirRoutes)) {
+    const gwBlock = dirRoutes[gwId];
+    const f = feederMap[gwId];
+    if (!f || !Array.isArray(gwBlock?.hours)) continue;
+    const gwCompass =
+      typeof gwBlock.compass === 'string' && gwBlock.compass.trim() ? gwBlock.compass.trim().toLowerCase() : null;
+    const evalRows =
+      Array.isArray(gwBlock.tail_hours) && gwBlock.tail_hours.length > 0
+        ? [...gwBlock.hours, ...gwBlock.tail_hours]
+        : gwBlock.hours;
+
+    const selected =
+      connectors.length > 0 && availableIds && availableIds.size > 0
+        ? selectApproachConnectors(gwId, connectors, feederMap, availableIds)
+        : [];
+
+    for (const departRow of gwBlock.hours) {
+      const departPast = Boolean(departRow.past);
+      if (selected.length > 0) {
+        let addedComposed = false;
+        for (const conn of selected) {
+          const local = feederMap[conn.entry_id];
+          const appRows = dirApps[conn.id];
+          if (!local || !Array.isArray(appRows) || appRows.length === 0) continue;
+          const composed = composeTwoStageCandidate({
+            hr: departRow.h, departPast, goingUp, gwId, gwBlock, gwCompass, departRow,
+            connector: conn, appRows, localS: local.feederS, localM: local.feederM,
+            shortRouteLabelFn, normalizeAttrFn, formatDurationHumanFn, dir, evalRows, feedNowMin,
+          });
+          if (composed) {
+            pushCand(departRow.h, composed);
+            addedComposed = true;
+          }
+        }
+        if (addedComposed) continue;
+      }
+
+      const row = goingUp
+        ? sampleGatewayRowAtHour(gwBlock, departRow.h + f.feederS / SECONDS_PER_HOUR, departPast)
+        : departRow;
+      if (!row) continue;
+      const totalS = Math.round(f.feederS + row.m_s);
+      const obs = resolveObservedActual({
+        dir, hour: departRow.h, feederS: f.feederS, row: departRow,
+        obsBins: gwBlock.obs_bins || null, evalRows: goingUp ? evalRows : null, feedNowMin,
+      });
+      pushCand(departRow.h, {
+        gateway: gwId,
+        compass: gwCompass,
+        route: gwBlock.route,
+        routeShort: shortRouteLabelFn(gwBlock.route),
+        totalS,
+        durationHuman: formatDurationHumanFn(totalS),
+        loS: Math.round(f.feederS + row.lo_s),
+        hiS: Math.round(f.feederS + row.hi_s),
+        distMi: Number(((f.feederM + (gwBlock.dist_m || 0)) * METERS_TO_MILES).toFixed(1)),
+        delayMin: row.d_m ?? 0,
+        status: row.st || 'OPEN',
+        closed: Boolean(row.cl),
+        confidence: row.cf ?? 50,
+        rel: typeof row.rel === 'string' ? row.rel : null,
+        attr: normalizeAttrFn(row.attr),
+        snowMmH: row.sn ?? 0,
+        tempC: Number.isFinite(row.tc) ? row.tc : null,
+        reason: row.r || '',
+        past: departPast,
+        actualS: obs.actualS,
+        actualState: obs.actualState,
+        actualCovPct: obs.actualCovPct,
+        actualMeanMph: obs.actualMeanMph,
+        actualClosed: obs.actualClosed,
+        actualScope: obs.actualScope,
+        actualSpurPct: obs.actualSpurPct,
+      });
+    }
+  }
+  return byHour;
+}
