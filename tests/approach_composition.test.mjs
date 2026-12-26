@@ -350,3 +350,100 @@ test('cross-divide catchment_side filter blocks west-slope return leak to I-80 V
   });
   assert.ok(cmpSolved.hourly.every((pt) => pt.route === 'US-50 Placerville'), 'MCP Roseville -> Heavenly EB must never leak to NV-50');
 });
+
+test('in-basin local routing aligns Truckee 96161, SLT 96150, Tahoe City 96145, Incline 89451 across PWA & MCP without touching outer metros or CO', () => {
+  const caBounds = { lat_min: 38.78, lat_max: 39.38, lon_min: -120.38, lon_max: -119.84 };
+  const palMeta = {
+    name: 'Palisades Tahoe', corridor_id: 'SR-89', lift_open: '09:00', lift_close: '16:00',
+    has_evening_town: true, resort_type: 'destination_town',
+    routes: { g_i80_applegate: 'I-80 Applegate', g_i80_verdi: 'I-80 Verdi' },
+    in_basin: {
+      lat: 39.1969, lon: -120.2358, route: 'Local (SR-89)', ref_dist_m: 50500, ref_base_s: 2220,
+      is_spur: true, to_compass: 'sb', from_compass: 'nb', bounds: caBounds,
+      gw_dists: { g_i80_applegate: 109400, g_i80_verdi: 50500 },
+      anchors: [
+        { id: 'truckee', lat: 39.328, lon: -120.1833, dist_m: 16300, base_s: 960 },
+        { id: 'south-lake-tahoe', lat: 38.9399, lon: -119.9772, dist_m: 58000, base_s: 3360 },
+      ],
+    },
+  };
+  const hvnMeta = {
+    name: 'Heavenly', corridor_id: 'US-50', lift_open: '09:00', lift_close: '16:00',
+    has_evening_town: true, resort_type: 'destination_town',
+    routes: { g_us50_placerville: 'US-50 Placerville', g_nv50_carson: 'NV-50 / Kingsbury' },
+    in_basin: {
+      lat: 38.9353, lon: -119.94, route: 'Local (US-50)', ref_dist_m: 41800, ref_base_s: 2100,
+      is_spur: false, to_compass: 'eb', from_compass: 'wb', bounds: caBounds,
+      gw_dists: { g_us50_placerville: 105500, g_nv50_carson: 41800 },
+      anchors: [
+        { id: 'truckee', lat: 39.328, lon: -120.1833, dist_m: 67000, base_s: 3720 },
+        { id: 'south-lake-tahoe', lat: 38.9399, lon: -119.9772, dist_m: 4800, base_s: 540 },
+      ],
+    },
+  };
+  const palDay = {
+    date: '2026-12-27', day_label: 'Sun Dec 27', day_kind: 'weekend', horizon_days: 1, is_holiday: false,
+    wb: {
+      g_i80_applegate: { route: 'I-80 Applegate', dist_m: 109400, compass: 'eb', hours: makeMtnRows([6, 7, 8, 9, 10], () => 7800, () => ({ d_m: 62, st: 'CONGESTED', r: 'chain control check, heavy snow' })) },
+      g_i80_verdi: { route: 'I-80 Verdi', dist_m: 50500, compass: 'wb', hours: makeMtnRows([6, 7, 8, 9, 10], () => 5340, () => ({ d_m: 52, st: 'CONGESTED', r: 'chain control check, heavy snow' })) },
+    },
+    eb: {
+      g_i80_applegate: { route: 'I-80 Applegate', dist_m: 109400, compass: 'wb', hours: makeMtnRows([12, 13, 14, 15, 16], () => 7800, () => ({ d_m: 62, st: 'CONGESTED', r: 'heavy snow' })) },
+      g_i80_verdi: { route: 'I-80 Verdi', dist_m: 50500, compass: 'eb', hours: makeMtnRows([12, 13, 14, 15, 16], () => 3000, () => ({ d_m: 13, st: 'SLOW', r: 'heavy snow' })) },
+    },
+    local: {
+      wb: [6, 7, 8, 9, 10].map((h) => ({ h, d_s: 1200, lo_d_s: 600, hi_d_s: 1800, cl: false, st: 'SLOW', r: 'heavy snow', cf: 78, sn: 5.0, tc: -2.0, past: false })),
+      eb: [12, 13, 14, 15, 16].map((h) => ({ h, d_s: 1200, lo_d_s: 600, hi_d_s: 1800, cl: false, st: 'SLOW', r: 'heavy snow', cf: 78, sn: 5.0, tc: -2.0, past: false })),
+    },
+  };
+  const hvnCmpDay = { date: '2026-12-27', day_label: 'Sun Dec 27', day_kind: 'weekend', horizon_days: 1, is_holiday: false };
+  const hvnCmpRaw = {
+    wb: {
+      g_us50_placerville: [6, 7, 8, 9, 10].map((h) => [h, 8400, 7400, 9600, 62, 0, 78, 0]),
+      g_nv50_carson: [6, 7, 8, 9, 10].map((h) => [h, 6180, 5200, 7200, 68, 0, 78, 0]),
+    },
+    eb: {
+      g_us50_placerville: [12, 13, 14, 15, 16].map((h) => [h, 8400, 7400, 9600, 62, 0, 78, 0]),
+      g_nv50_carson: [12, 13, 14, 15, 16].map((h) => [h, 2800, 2400, 3400, 12, 0, 78, 0]),
+    },
+    local: {
+      wb: [6, 7, 8, 9, 10].map((h) => [h, 1080, 540, 1620, 0, 78, 0]),
+      eb: [12, 13, 14, 15, 16].map((h) => [h, 1080, 540, 1620, 0, 78, 0]),
+    },
+  };
+
+  const trkFeeders = {
+    g_i80_applegate: { feederS: 4400, feederM: 109500, catchmentSide: 'west_slope' },
+    g_i80_verdi: { feederS: 1800, feederM: 41700, catchmentSide: 'east_slope' },
+    g_us50_placerville: { feederS: 6300, feederM: 157000, catchmentSide: 'west_slope' },
+    g_nv50_carson: { feederS: 3000, feederM: 67800, catchmentSide: 'east_slope' },
+  };
+  Object.defineProperty(trkFeeders, '_origin', { value: { lat: 39.3503, lon: -120.2289 }, enumerable: false });
+
+  const palTrk = solveAdaptiveRouteDay(palDay, 'wb', trkFeeders, palMeta, '2026-12-26 14:00 PST');
+  assert.equal(palTrk.recommendedRoute, 'Local (SR-89)');
+  assert.equal(palTrk.altRoute, null);
+  const palBest = palTrk.hourly.find((h) => h.hour === palTrk.bestHour);
+  assert.ok(palBest.durationS >= 1200 && palBest.durationS <= 1500, `Expected ~22m Local (SR-89), got ${palBest.durationS}s`);
+
+  const hvnCmpTrk = solveCompareResortOnDay('heavenly', hvnMeta, hvnCmpDay, hvnCmpRaw, trkFeeders, '2026-12-26 14:00 PST', {
+    dir: 'wb', arriveByHour: null, confidenceLevel: 'typical', wbMaxHour: 14,
+  });
+  assert.equal(hvnCmpTrk.bestPt.route, 'Local (US-50)');
+  assert.ok(hvnCmpTrk.bestPt.durationS >= 4600 && hvnCmpTrk.bestPt.durationS <= 5000, `Expected ~80m Local (US-50), got ${hvnCmpTrk.bestPt.durationS}s`);
+
+  for (const [label, lat, lon] of [['Tahoe City 96145', 39.18, -120.152], ['Incline 89451', 39.2679, -119.9432]]) {
+    const fIn = { ...trkFeeders };
+    Object.defineProperty(fIn, '_origin', { value: { lat, lon }, enumerable: false });
+    const sol = solveAdaptiveRouteDay(palDay, 'wb', fIn, palMeta, '2026-12-26 14:00 PST');
+    assert.equal(sol.recommendedRoute, 'Local (SR-89)', `${label} must use Local (SR-89)`);
+  }
+
+  const renoFeeders = {
+    g_i80_applegate: { feederS: 6600, feederM: 156700, catchmentSide: 'west_slope' },
+    g_i80_verdi: { feederS: 1000, feederM: 20700, catchmentSide: 'east_slope' },
+  };
+  Object.defineProperty(renoFeeders, '_origin', { value: { lat: 39.5296, lon: -119.8138 }, enumerable: false });
+  const palReno = solveAdaptiveRouteDay(palDay, 'wb', renoFeeders, palMeta, '2026-12-26 14:00 PST');
+  assert.equal(palReno.recommendedRoute, 'I-80 Verdi');
+});

@@ -9,7 +9,9 @@
 
 import {
   CATCHMENT_CROSS_DIVIDE_MARGIN_M,
+  IN_BASIN_DIRECT_DETOUR_RATIO,
   buildGatewayHourCandidates,
+  buildInBasinLocalCandidates,
   classifyOriginCatchmentSide,
   combineApproachAndMountainReason,
   composeTwoStageCandidate,
@@ -34,7 +36,8 @@ import {
 } from './uncertainty.js';
 
 export {
-  CATCHMENT_CROSS_DIVIDE_MARGIN_M, classifyOriginCatchmentSide, combineApproachAndMountainReason,
+  CATCHMENT_CROSS_DIVIDE_MARGIN_M, IN_BASIN_DIRECT_DETOUR_RATIO, buildInBasinLocalCandidates,
+  classifyOriginCatchmentSide, combineApproachAndMountainReason,
   composeTwoStageCandidate, filterGatewayIdsByCatchmentSide, formatSpeed, computeAsymmetricUncertaintyBands,
   computeGoldenWindows, formatDurationHuman, formatHeroBounds, formatHourParts, isAlertActiveAtHour,
   resolveEffectiveLiftTiming, resolveGoldenWindowStatus, resolveMinDepartHour, resolveReliabilityTier,
@@ -190,6 +193,7 @@ export function interpFeeders(feeders, lat, lon) {
     }
     out[gws[j].id] = entry;
   }
+  Object.defineProperty(out, '_origin', { value: { lat, lon }, enumerable: false });
   return out;
 }
 
@@ -370,6 +374,7 @@ export function solveAdaptiveRouteDay(
   localTime = '',
   activeAlerts = null,
   approachConnectors = null,
+  originPt = null,
 ) {
   const dirRoutes = resolveDirKey(routeDay, dir);
   if (!dirRoutes || !feederMap) return null;
@@ -388,6 +393,8 @@ export function solveAdaptiveRouteDay(
     shortRouteLabelFn: shortRouteLabel,
     normalizeAttrFn: normalizeAttr,
     formatDurationHumanFn: formatDurationHuman,
+    resortMeta,
+    originPt: originPt || feederMap?._origin || null,
   });
 
   const hoursSorted = [...byHour.keys()].sort((a, b) => a - b);
@@ -402,7 +409,7 @@ export function solveAdaptiveRouteDay(
       deltaMin: idx === 0 ? 0 : Math.max(0, Math.round(c.totalS / 60) - winMin),
     }));
     const win = ranked[0];
-    const alt = ranked[1] || closedTail[0] || null;
+    const alt = win.gateway === 'in_basin_local' ? null : (ranked[1] || closedTail[0] || null);
     const parts = formatHourParts(hr);
 
     let obsCand = null;

@@ -188,6 +188,31 @@ function unpackCompareDirBlock(rawBlock, routesMap, wbMaxHour = null) {
   return Object.keys(out).length > 0 ? out : null;
 }
 
+function unpackCompareLocalDir(rawTuples) {
+  if (!Array.isArray(rawTuples) || rawTuples.length === 0) return null;
+  const out = [];
+  for (const t of rawTuples) {
+    if (!Array.isArray(t) || t.length < 4 || !Number.isFinite(t[0])) continue;
+    const row = {
+      h: Math.round(t[0]),
+      d_s: Math.round(Number(t[1] || 0)),
+      lo_d_s: Math.round(Number(t[2] || 0)),
+      hi_d_s: Math.round(Number(t[3] || 0)),
+      cl: Boolean(t[4]),
+      cf: Number.isFinite(t[5]) ? Number(t[5]) : 75,
+      past: Boolean(t[6]),
+    };
+    if (t.length >= 11 && Number.isFinite(t[7])) {
+      row.sp_d_s = Math.round(Number(t[7]));
+      row.sp_lo_d_s = Math.round(Number(t[8] || 0));
+      row.sp_hi_d_s = Math.round(Number(t[9] || 0));
+      row.sp_cl = Boolean(t[10]);
+    }
+    out.push(row);
+  }
+  return out.length > 0 ? out : null;
+}
+
 export function unpackCompareResortDay(
   dayObj,
   resortDayRaw,
@@ -214,6 +239,16 @@ export function unpackCompareResortDay(
   };
   if (resortDayRaw.to_mountain) unpacked.to_mountain = unpackCompareDirBlock(resortDayRaw.to_mountain, routesMap, effWbMax);
   if (resortDayRaw.from_mountain) unpacked.from_mountain = unpackCompareDirBlock(resortDayRaw.from_mountain, routesMap);
+  if (isPlainObject(resortDayRaw.local)) {
+    const rawWb = unpackCompareLocalDir(resolveDirKey(resortDayRaw.local, 'wb'));
+    const locWb = rawWb && Number.isFinite(effWbMax) ? rawWb.filter((r) => r.h <= effWbMax) : rawWb;
+    const locEb = unpackCompareLocalDir(resolveDirKey(resortDayRaw.local, 'eb'));
+    if ((locWb && locWb.length > 0) || locEb) {
+      unpacked.local = {};
+      if (locWb && locWb.length > 0) unpacked.local.wb = locWb;
+      if (locEb) unpacked.local.eb = locEb;
+    }
+  }
   if (Array.isArray(approachConnectors) && approachConnectors.length > 0 && isPlainObject(approachDay)) {
     const resortGws = new Set([
       ...Object.keys(unpacked.wb || {}),

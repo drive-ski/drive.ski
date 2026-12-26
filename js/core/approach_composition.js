@@ -8,6 +8,7 @@
  * - Replaces static unmodeled gateway candidate whenever >=1 connector survives
  */
 
+import { haversineKm } from '../geohash.js';
 import { resolveObservedActual, sampleGatewayRowAtHour } from './observed_actuals.js';
 import { isToMountain, resolveDirKey } from './region.js';
 
@@ -20,6 +21,14 @@ export const APPROACH_SLOW_DELAY_MIN = 10;
 export const APPROACH_REASON_MIN_DELAY_MIN = 10;
 export const APPROACH_CONF_SHORT_RANGE_BASE = 80;
 export const CATCHMENT_CROSS_DIVIDE_MARGIN_M = 80000;
+// Intentional +0.05 slack over SkiLLM's 0.70 OSRM override ratio so 1.38x haversine circuity
+// on unanchored northeast-shore basin ZIPs (e.g. Incline 89451 -> Heavenly ~0.737) qualifies,
+// while in_basin.bounds strictly fences out outer-catchment metros (Reno/Carson/Placerville).
+export const IN_BASIN_DIRECT_DETOUR_RATIO = 0.75;
+export const IN_BASIN_ROAD_CIRCUITY = 1.38;
+export const IN_BASIN_ROAD_SPEED_MPS = 17.1;
+export const IN_BASIN_MIN_BASE_S = 300;
+export const IN_BASIN_ANCHOR_SNAP_KM = 5.5;
 
 const GATEWAY_SHIFT_NEAREST_MIDPOINT = 0.5;
 const GATEWAY_SHIFT_REL_INTERIOR_LO = 0.15;
@@ -380,6 +389,151 @@ export function composeTwoStageCandidate({
   };
 }
 
+function resolveDirectCompass(originPt, inBasin, goingUp) {
+  const fbTo = typeof inBasin.to_compass === 'string' ? inBasin.to_compass.trim().toLowerCase() : null;
+  const fbFrom = typeof inBasin.from_compass === 'string' ? inBasin.from_compass.trim().toLowerCase() : null;
+  const oLat = Number(originPt?.lat);
+  const oLon = Number(originPt?.lon);
+  const rLat = Number(inBasin?.lat);
+  const rLon = Number(inBasin?.lon);
+  if (![oLat, oLon, rLat, rLon].every(Number.isFinite)) return goingUp ? fbTo : fbFrom;
+  const dlat = rLat - oLat;
+  const cosLat = Math.max(1e-6, Math.cos((((oLat + rLat) * 0.5) * Math.PI) / 180));
+  const dlon = (rLon - oLon) * cosLat;
+  if (Math.abs(dlat) < 1e-6 && Math.abs(dlon) < 1e-6) return goingUp ? fbTo : fbFrom;
+  const useEw = fbTo === 'eb' || fbTo === 'wb' ? true : fbTo === 'nb' || fbTo === 'sb' ? false : Math.abs(dlon) >= Math.abs(dlat);
+  const toC = useEw ? (dlon >= 0 ? 'eb' : 'wb') : (dlat >= 0 ? 'nb' : 'sb');
+  const fromC = useEw ? (dlon >= 0 ? 'wb' : 'eb') : (dlat >= 0 ? 'sb' : 'nb');
+  return goingUp ? toC : fromC;
+}
+
+/**
+ * Synthesize direct in-basin local-road candidates matching Python
+ * `build_in_basin_direct_candidate` when origin lies inside `resortMeta.in_basin.bounds`.
+ */
+export function buildInBasinLocalCandidates({
+  dirRoutes,
+  routeDay,
+  dir,
+  feederMap,
+  resortMeta,
+  originPt,
+  formatDurationHumanFn,
+}) {
+  const inBasin = resortMeta?.in_basin;
+  const localRows = resolveDirKey(routeDay?.local, dir);
+  if (!inBasin || !Array.isArray(localRows) || localRows.length === 0 || !originPt) return [];
+  const oLat = Number(originPt.lat);
+  const oLon = Number(originPt.lon);
+  const b = inBasin.bounds;
+  if (
+    !b ||
+    ![oLat, oLon, b.lat_min, b.lat_max, b.lon_min, b.lon_max, inBasin.lat, inBasin.lon].every((v) =>
+      Number.isFinite(Number(v)),
+    )
+  ) {
+    return [];
+  }
+  if (oLat < Number(b.lat_min) || oLat > Number(b.lat_max) || oLon < Number(b.lon_min) || oLon > Number(b.lon_max)) {
+    return [];
+  }
+
+  let directDistM = null;
+  let directBaseS = null;
+  const anchors = Array.isArray(inBasin.anchors) ? inBasin.anchors : [];
+  let bestAnchor = null;
+  for (const a of anchors) {
+    if (!a || ![a.lat, a.lon, a.dist_m, a.base_s].every((v) => Number.isFinite(Number(v)))) continue;
+    const dKm = haversineKm(oLat, oLon, Number(a.lat), Number(a.lon));
+    if (dKm <= IN_BASIN_ANCHOR_SNAP_KM && (!bestAnchor || dKm < bestAnchor.dKm)) {
+      bestAnchor = { dKm, distM: Number(a.dist_m), baseS: Number(a.base_s) };
+    }
+  }
+  if (bestAnchor && bestAnchor.distM > 0 && bestAnchor.baseS > 0) {
+    directDistM = bestAnchor.distM;
+    directBaseS = bestAnchor.baseS;
+  } else {
+    const hvM = haversineKm(oLat, oLon, Number(inBasin.lat), Number(inBasin.lon)) * 1000;
+    directDistM = Math.round(hvM * IN_BASIN_ROAD_CIRCUITY);
+    directBaseS = Math.max(IN_BASIN_MIN_BASE_S, Math.round(directDistM / IN_BASIN_ROAD_SPEED_MPS));
+  }
+  if (!Number.isFinite(directDistM) || directDistM < 0 || !Number.isFinite(directBaseS) || directBaseS <= 0) return [];
+
+  const refDistM = Number(inBasin.ref_dist_m || 0);
+  const refBaseS = Number(inBasin.ref_base_s || 0);
+  const gwTotals = [];
+  for (const [gwId, gwBlock] of Object.entries(dirRoutes || {})) {
+    const fm = feederMap?.[gwId]?.feederM;
+    const gd = Number(gwBlock?.dist_m) > 0 ? Number(gwBlock.dist_m) : Number(inBasin?.gw_dists?.[gwId] || 0);
+    if (Number.isFinite(fm) && gd > 0) gwTotals.push(fm + gd);
+  }
+  const insideLeg = refDistM > 0 && refBaseS > 0 && (directDistM < refDistM || directBaseS < refBaseS);
+  const insideRing = gwTotals.length > 0 && directDistM < IN_BASIN_DIRECT_DETOUR_RATIO * Math.min(...gwTotals);
+  if (!insideLeg && !insideRing) return [];
+
+  const goingUp = isToMountain(dir);
+  const compass = resolveDirectCompass(originPt, inBasin, goingUp);
+  const trunkCompass = goingUp
+    ? (typeof inBasin.to_compass === 'string' ? inBasin.to_compass.trim().toLowerCase() : null)
+    : (typeof inBasin.from_compass === 'string' ? inBasin.from_compass.trim().toLowerCase() : null);
+  const keepSpur = Boolean(inBasin.is_spur && (!compass || !trunkCompass || compass === trunkCompass));
+  const scale = refDistM > 0 ? Math.min(1.0, directDistM / refDistM) : 1.0;
+  const routeLbl = String(inBasin.route || 'Local Direct');
+  const distMi = Number((directDistM * METERS_TO_MILES).toFixed(1));
+
+  const out = [];
+  for (const lrow of localRows) {
+    if (!lrow || !Number.isFinite(lrow.h)) continue;
+    const useSpur = keepSpur && Number.isFinite(lrow.sp_d_s);
+    const unitDelayS = useSpur ? Number(lrow.sp_d_s) : Number(lrow.d_s || 0);
+    const unitLoDS = useSpur && Number.isFinite(lrow.sp_lo_d_s) ? Number(lrow.sp_lo_d_s) : Number(lrow.lo_d_s || 0);
+    const unitHiDS = useSpur && Number.isFinite(lrow.sp_hi_d_s) ? Number(lrow.sp_hi_d_s) : Number(lrow.hi_d_s ?? unitDelayS);
+    const closed = useSpur ? Boolean(lrow.sp_cl) : Boolean(lrow.cl);
+    const localDelayS = unitDelayS * scale;
+    const totalS = Math.round(directBaseS + localDelayS);
+    const loR = Number.isFinite(lrow.lo_r) && Number(lrow.lo_r) < 1 ? Number(lrow.lo_r) : 1;
+    const rawLoS = loR < 1 ? Math.round(directBaseS * loR) : Math.round(directBaseS + unitLoDS * scale);
+    const rawHiS = !keepSpur && Boolean(lrow.cl) ? totalS : Math.round(directBaseS + unitHiDS * scale);
+    const delayMin = Math.round(localDelayS / 60);
+    const status = useSpur
+      ? (lrow.sp_st || (closed ? 'CLOSED' : localDelayS >= 1800 ? 'CONGESTED' : localDelayS >= 300 ? 'SLOW' : 'OPEN'))
+      : (localDelayS >= 300 ? 'SLOW' : 'OPEN');
+    const reason = useSpur && typeof lrow.sp_r === 'string' ? lrow.sp_r : (typeof lrow.r === 'string' ? lrow.r : '');
+    out.push({
+      h: Math.round(lrow.h),
+      cand: {
+        gateway: 'in_basin_local',
+        compass,
+        route: routeLbl,
+        routeShort: routeLbl,
+        totalS,
+        durationHuman: formatDurationHumanFn(totalS),
+        loS: Math.min(totalS, rawLoS),
+        hiS: Math.max(totalS, rawHiS),
+        distMi,
+        delayMin,
+        status,
+        closed,
+        confidence: Number.isFinite(lrow.cf) ? Number(lrow.cf) : 75,
+        rel: null,
+        attr: null,
+        snowMmH: lrow.sn ?? 0,
+        tempC: Number.isFinite(lrow.tc) ? lrow.tc : null,
+        reason,
+        past: Boolean(lrow.past),
+        actualS: null,
+        actualState: null,
+        actualCovPct: null,
+        actualMeanMph: null,
+        actualClosed: false,
+        actualScope: null,
+        actualSpurPct: null,
+      },
+    });
+  }
+  return out;
+}
+
 /**
  * Populate hourly door-to-door candidate map across all gateways, replacing any
  * gateway that has >=1 surviving approach connector with its 2-stage composed
@@ -395,6 +549,8 @@ export function buildGatewayHourCandidates({
   shortRouteLabelFn,
   normalizeAttrFn,
   formatDurationHumanFn,
+  resortMeta = null,
+  originPt = null,
 }) {
   const goingUp = isToMountain(dir);
   const connectors = Array.isArray(approachConnectors) ? approachConnectors : [];
@@ -409,6 +565,15 @@ export function buildGatewayHourCandidates({
     if (!byHour.has(h)) byHour.set(h, []);
     byHour.get(h).push(cand);
   };
+
+  const effOrigin = originPt || feederMap?._origin || null;
+  if (effOrigin && resortMeta?.in_basin && routeDay?.local) {
+    for (const item of buildInBasinLocalCandidates({
+      dirRoutes, routeDay, dir, feederMap, resortMeta, originPt: effOrigin, formatDurationHumanFn,
+    })) {
+      pushCand(item.h, item.cand);
+    }
+  }
 
   const activeGwIds = filterGatewayIdsByCatchmentSide({
     gatewayIds: Object.keys(dirRoutes),
