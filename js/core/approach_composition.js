@@ -19,6 +19,7 @@ export const APPROACH_CONGESTED_DELAY_MIN = 30;
 export const APPROACH_SLOW_DELAY_MIN = 10;
 export const APPROACH_REASON_MIN_DELAY_MIN = 10;
 export const APPROACH_CONF_SHORT_RANGE_BASE = 80;
+export const CATCHMENT_CROSS_DIVIDE_MARGIN_M = 80000;
 
 const GATEWAY_SHIFT_NEAREST_MIDPOINT = 0.5;
 const GATEWAY_SHIFT_REL_INTERIOR_LO = 0.15;
@@ -91,6 +92,86 @@ export function selectApproachConnectors(gwId, connectors, feederMap, availableI
   }
 
   return [...bestByCorridor.keys()].sort().map((k) => bestByCorridor.get(k).conn);
+}
+
+function resolveGatewaySideMap(feederMap, gatewaySides = null) {
+  const sideMap = new Map();
+  if (feederMap && typeof feederMap === 'object') {
+    for (const [gwId, entry] of Object.entries(feederMap)) {
+      const raw = entry?.catchmentSide ?? entry?.catchment_side;
+      if (typeof raw === 'string' && raw.trim()) sideMap.set(gwId, raw.trim().toLowerCase());
+    }
+  }
+  if (gatewaySides && typeof gatewaySides === 'object') {
+    for (const [gwId, raw] of Object.entries(gatewaySides)) {
+      if (typeof raw === 'string' && raw.trim()) sideMap.set(gwId, raw.trim().toLowerCase());
+    }
+  }
+  return sideMap;
+}
+
+/**
+ * Exact JS twin of Python `classify_origin_catchment_side`.
+ * Classifies origin side from unambiguous surviving approach connectors or
+ * >= 80 km nearest-side advantage across gateways declaring `catchment_side`.
+ */
+export function classifyOriginCatchmentSide({
+  gatewayIds,
+  feederMap,
+  connectors = [],
+  availableIds = null,
+  gatewaySides = null,
+}) {
+  if (!feederMap || typeof feederMap !== 'object') return null;
+  const sideMap = resolveGatewaySideMap(feederMap, gatewaySides);
+  if (new Set(sideMap.values()).size < 2) return null;
+
+  if (Array.isArray(connectors) && connectors.length > 0 && availableIds && availableIds.size > 0) {
+    const connSides = new Set();
+    for (const gwId of gatewayIds || []) {
+      const side = sideMap.get(gwId);
+      if (side && selectApproachConnectors(gwId, connectors, feederMap, availableIds).length > 0) {
+        connSides.add(side);
+      }
+    }
+    if (connSides.size === 1) return [...connSides][0];
+  }
+
+  const minBySide = new Map();
+  for (const [gwId, side] of sideMap.entries()) {
+    const fm = feederMap[gwId]?.feederM;
+    if (!Number.isFinite(fm) || fm <= 0) continue;
+    const prev = minBySide.get(side);
+    if (prev === undefined || fm < prev) minBySide.set(side, fm);
+  }
+  if (minBySide.size >= 2) {
+    const ranked = [...minBySide.entries()].sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]));
+    if (ranked[0][1] + CATCHMENT_CROSS_DIVIDE_MARGIN_M < ranked[1][1]) {
+      return ranked[0][0];
+    }
+  }
+  return null;
+}
+
+/**
+ * Exact JS twin of Python `filter_gateways_by_catchment_side` (fail-safe non-empty).
+ */
+export function filterGatewayIdsByCatchmentSide({
+  gatewayIds,
+  feederMap,
+  connectors = [],
+  availableIds = null,
+  gatewaySides = null,
+}) {
+  const ids = Array.isArray(gatewayIds) ? [...gatewayIds] : [];
+  const originSide = classifyOriginCatchmentSide({ gatewayIds: ids, feederMap, connectors, availableIds, gatewaySides });
+  if (!originSide) return ids;
+  const sideMap = resolveGatewaySideMap(feederMap, gatewaySides);
+  const kept = ids.filter((gwId) => {
+    const side = sideMap.get(gwId);
+    return !side || side === originSide;
+  });
+  return kept.length > 0 ? kept : ids;
 }
 
 /**
@@ -329,7 +410,14 @@ export function buildGatewayHourCandidates({
     byHour.get(h).push(cand);
   };
 
-  for (const gwId of Object.keys(dirRoutes)) {
+  const activeGwIds = filterGatewayIdsByCatchmentSide({
+    gatewayIds: Object.keys(dirRoutes),
+    feederMap,
+    connectors,
+    availableIds,
+  });
+
+  for (const gwId of activeGwIds) {
     const gwBlock = dirRoutes[gwId];
     const f = feederMap[gwId];
     if (!f || !Array.isArray(gwBlock?.hours)) continue;

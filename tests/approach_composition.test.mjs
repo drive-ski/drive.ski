@@ -2,12 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  CATCHMENT_CROSS_DIVIDE_MARGIN_M,
+  classifyOriginCatchmentSide,
   combineApproachAndMountainReason,
+  filterGatewayIdsByCatchmentSide,
   sampleApproachRowAtHour,
   selectApproachConnectors,
 } from '../js/core/approach_composition.js';
 import { resolveExplicitRouteKey } from '../js/sheets/corridor_ribbon.js';
-import { solveAdaptiveRouteDay } from '../js/view_model.js';
+import { interpFeeders, solveAdaptiveRouteDay } from '../js/view_model.js';
 import { CORRIDOR_GUIDE_SLUGS } from '../mcp/args.mjs';
 import { solveCompareResortOnDay, unpackCompareResortDay } from '../mcp/compare.mjs';
 
@@ -240,4 +243,110 @@ test('selectApproachConnectors rejects Mill Valley Bay Bridge & Berkeley Oakland
   ]) {
     assert.equal(CORRIDOR_GUIDE_SLUGS[cid], slug);
   }
+});
+
+test('cross-divide catchment_side filter blocks west-slope return leak to I-80 Verdi / NV-50 and preserves Truckee/SLT & CO', () => {
+  assert.equal(CATCHMENT_CROSS_DIVIDE_MARGIN_M, 80000);
+
+  // 1. interpFeeders emits catchmentSide ONLY when gateway declares catchment_side (CO untouched)
+  const coGrid = {
+    bounds: { lat_min: 39.5, lat_max: 40.0, lon_min: -105.5, lon_max: -105.0, step_deg: 0.5, rows: 2, cols: 2 },
+    gateways: [{ id: 'g_i70_morrison' }, { id: 'g_us6_golden' }],
+    dur_min: [15, 18, 16, 19, 14, 17, 15, 18],
+    dist_km: [20, 24, 21, 25, 19, 23, 20, 24],
+  };
+  const coMap = interpFeeders(coGrid, 39.75, -105.25);
+  assert.equal('catchmentSide' in coMap.g_i70_morrison, false);
+  assert.equal(classifyOriginCatchmentSide({ gatewayIds: ['g_i70_morrison', 'g_us6_golden'], feederMap: coMap }), null);
+
+  const caGrid = {
+    bounds: { lat_min: 38.0, lat_max: 39.0, lon_min: -122.0, lon_max: -121.0, step_deg: 1.0, rows: 2, cols: 2 },
+    gateways: [
+      { id: 'g_i80_applegate', catchment_side: 'west_slope' },
+      { id: 'g_i80_verdi', catchment_side: 'east_slope' },
+    ],
+    dur_min: [90, 175, 90, 175, 90, 175, 90, 175],
+    dist_km: [190, 320, 190, 320, 190, 320, 190, 320],
+  };
+  const caMap = interpFeeders(caGrid, 38.5, -121.5);
+  assert.equal(caMap.g_i80_applegate.catchmentSide, 'west_slope');
+  assert.equal(caMap.g_i80_verdi.catchmentSide, 'east_slope');
+
+  // 2. Sat Dec 26 Donner storm return: g_i80_applegate carries +116m delay while g_i80_verdi has +11m.
+  // West-slope origins MUST stay on g_i80_applegate (never route home via I-80 Verdi).
+  const stormDay = {
+    date: '2026-12-26', day_label: 'Sat Dec 26', day_kind: 'weekend', horizon_days: 0, is_holiday: true,
+    wb: {
+      g_i80_applegate: { route: 'I-80 Applegate', dist_m: 108000, compass: 'eb', hours: makeMtnRows([5, 6, 7, 8, 9, 10], () => 11040, () => ({ d_m: 116, st: 'CONGESTED', r: 'heavy snow, chain control check' })) },
+      g_i80_verdi: { route: 'I-80 Verdi', dist_m: 44000, compass: 'wb', hours: makeMtnRows([5, 6, 7, 8, 9, 10], () => 2600, () => ({ d_m: 11, st: 'SLOW', r: 'snow showers' })) },
+    },
+    eb: {
+      g_i80_applegate: { route: 'I-80 Applegate', dist_m: 108000, compass: 'wb', hours: makeMtnRows([12, 13, 14, 15, 16, 17, 18, 19], () => 11040, () => ({ d_m: 116, st: 'CONGESTED', r: 'heavy snow, chain control check' })) },
+      g_i80_verdi: { route: 'I-80 Verdi', dist_m: 44000, compass: 'eb', hours: makeMtnRows([12, 13, 14, 15, 16, 17, 18, 19], () => 2600, () => ({ d_m: 11, st: 'SLOW', r: 'snow showers' })) },
+    },
+    approaches: {
+      wb: { c_sf_i80: makeAppRows([4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18], 6812, () => 0), c_rsvl_i80: makeAppRows([4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18], 1315, () => 0), c_rich_i80: makeAppRows([4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18], 6152, () => 0) },
+      eb: { c_sf_i80: makeAppRows([12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23], 6812, () => 0), c_rsvl_i80: makeAppRows([12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23], 1315, () => 0), c_rich_i80: makeAppRows([12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23], 6152, () => 0) },
+    },
+  };
+  const meta = { lift_open: '09:00', lift_close: '16:00', has_evening_town: true, resort_type: 'destination_town', routes: { g_i80_applegate: 'I-80 Applegate', g_i80_verdi: 'I-80 Verdi' } };
+  const westCases = [
+    ['SF', { g_i80_applegate: { feederS: 8300, feederM: 207500, catchmentSide: 'west_slope' }, g_us50_placerville: { feederS: 8400, feederM: 206500, catchmentSide: 'west_slope' }, g_i80_verdi: { feederS: 12900, feederM: 336500, catchmentSide: 'east_slope' }, g_nv50_carson: { feederS: 14400, feederM: 344500, catchmentSide: 'east_slope' }, e_sf_bay_bridge: { feederS: 480, feederM: 6000 } }],
+    ['Roseville', { g_i80_applegate: { feederS: 2193, feederM: 42200, catchmentSide: 'west_slope' }, g_us50_placerville: { feederS: 2800, feederM: 56400, catchmentSide: 'west_slope' }, g_i80_verdi: { feederS: 7200, feederM: 171500, catchmentSide: 'east_slope' }, g_nv50_carson: { feederS: 9200, feederM: 201200, catchmentSide: 'east_slope' }, e_roseville_i80: { feederS: 600, feederM: 10000 } }],
+    ['Mill Valley 94941', { g_i80_applegate: { feederS: 8400, feederM: 209300, catchmentSide: 'west_slope' }, g_us50_placerville: { feederS: 8500, feederM: 208400, catchmentSide: 'west_slope' }, g_i80_verdi: { feederS: 13000, feederM: 338400, catchmentSide: 'east_slope' }, e_richmond_i80: { feederS: 1680, feederM: 31500 } }],
+    ['Auburn (no connector)', { g_i80_applegate: { feederS: 900, feederM: 20400, catchmentSide: 'west_slope' }, g_i80_verdi: { feederS: 6200, feederM: 149400, catchmentSide: 'east_slope' } }],
+  ];
+  for (const [label, fMap] of westCases) {
+    for (const dir of ['wb', 'eb']) {
+      const solved = solveAdaptiveRouteDay(stormDay, dir, fMap, meta, '2026-12-26 06:00 PST', null, CA_CONNECTORS);
+      assert.ok(solved.hourly.length > 0, `${label} ${dir} must produce hourly curve`);
+      for (const pt of solved.hourly) {
+        assert.ok(!pt.route.includes('Verdi'), `${label} ${dir} h=${pt.hour} leaked to east-slope: ${pt.route}`);
+        assert.equal(pt.delayMin, 116, `${label} ${dir} h=${pt.hour} must carry Donner storm delay`);
+      }
+    }
+  }
+
+  // 3. East-slope (Reno) MUST exclude west-slope gateways even when Verdi has +116m delay and Applegate is clear
+  const renoFeeders = {
+    g_i80_applegate: { feederS: 6600, feederM: 156700, catchmentSide: 'west_slope' },
+    g_i80_verdi: { feederS: 1000, feederM: 20700, catchmentSide: 'east_slope' },
+    g_nv431_reno: { feederS: 1300, feederM: 27200, catchmentSide: 'east_slope' },
+  };
+  assert.equal(classifyOriginCatchmentSide({ gatewayIds: ['g_i80_applegate', 'g_i80_verdi'], feederMap: renoFeeders }), 'east_slope');
+  assert.deepEqual(filterGatewayIdsByCatchmentSide({ gatewayIds: ['g_i80_applegate', 'g_i80_verdi'], feederMap: renoFeeders }), ['g_i80_verdi']);
+
+  // 4. In-basin hubs (Truckee 67.8 km diff, South Lake Tahoe 58.2 km diff) remain neutral and keep all gateways
+  const truckeeFeeders = {
+    g_i80_applegate: { feederS: 4400, feederM: 109500, catchmentSide: 'west_slope' },
+    g_us50_placerville: { feederS: 6300, feederM: 157000, catchmentSide: 'west_slope' },
+    g_i80_verdi: { feederS: 1800, feederM: 41700, catchmentSide: 'east_slope' },
+    g_nv50_carson: { feederS: 3000, feederM: 67800, catchmentSide: 'east_slope' },
+  };
+  const sltFeeders = {
+    g_i80_applegate: { feederS: 6400, feederM: 151100, catchmentSide: 'west_slope' },
+    g_us50_placerville: { feederS: 4500, feederM: 100800, catchmentSide: 'west_slope' },
+    g_i80_verdi: { feederS: 4800, feederM: 115000, catchmentSide: 'east_slope' },
+    g_nv50_carson: { feederS: 2000, feederM: 42600, catchmentSide: 'east_slope' },
+  };
+  assert.equal(classifyOriginCatchmentSide({ gatewayIds: ['g_i80_applegate', 'g_i80_verdi'], feederMap: truckeeFeeders }), null);
+  assert.equal(classifyOriginCatchmentSide({ gatewayIds: ['g_us50_placerville', 'g_nv50_carson'], feederMap: sltFeeders }), null);
+
+  // 5. MCP compare.mjs solver inherits exact catchment_side filtering (Roseville -> Heavenly return never picks NV-50)
+  const cmpDay = { date: '2026-12-26', day_label: 'Sat Dec 26', day_kind: 'weekend', horizon_days: 0, is_holiday: true };
+  const cmpRaw = {
+    wb: {
+      g_us50_placerville: [5, 6, 7, 8, 9, 10].map((h) => [h, 11400, 10200, 12600, 110, 0, 80, 0]),
+      g_nv50_carson: [5, 6, 7, 8, 9, 10].map((h) => [h, 2400, 2100, 2700, 15, 0, 80, 0]),
+    },
+    eb: {
+      g_us50_placerville: [12, 13, 14, 15, 16, 17].map((h) => [h, 11400, 10200, 12600, 110, 0, 80, 0]),
+      g_nv50_carson: [12, 13, 14, 15, 16, 17].map((h) => [h, 2400, 2100, 2700, 15, 0, 80, 0]),
+    },
+  };
+  const hvnMeta = { ...meta, name: 'Heavenly', corridor_id: 'US-50', routes: { g_us50_placerville: 'US-50 Placerville', g_nv50_carson: 'NV-50 / Kingsbury' } };
+  const cmpSolved = solveCompareResortOnDay('heavenly', hvnMeta, cmpDay, cmpRaw, westCases[1][1], '2026-12-26 06:00 PST', {
+    dir: 'eb', arriveByHour: null, confidenceLevel: 'typical', wbMaxHour: 14,
+  });
+  assert.ok(cmpSolved.hourly.every((pt) => pt.route === 'US-50 Placerville'), 'MCP Roseville -> Heavenly EB must never leak to NV-50');
 });

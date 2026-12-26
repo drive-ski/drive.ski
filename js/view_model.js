@@ -8,9 +8,12 @@
  */
 
 import {
+  CATCHMENT_CROSS_DIVIDE_MARGIN_M,
   buildGatewayHourCandidates,
+  classifyOriginCatchmentSide,
   combineApproachAndMountainReason,
   composeTwoStageCandidate,
+  filterGatewayIdsByCatchmentSide,
   sampleApproachRowAtHour,
   selectApproachConnectors,
 } from './core/approach_composition.js';
@@ -31,7 +34,8 @@ import {
 } from './uncertainty.js';
 
 export {
-  combineApproachAndMountainReason, composeTwoStageCandidate, formatSpeed, computeAsymmetricUncertaintyBands,
+  CATCHMENT_CROSS_DIVIDE_MARGIN_M, classifyOriginCatchmentSide, combineApproachAndMountainReason,
+  composeTwoStageCandidate, filterGatewayIdsByCatchmentSide, formatSpeed, computeAsymmetricUncertaintyBands,
   computeGoldenWindows, formatDurationHuman, formatHeroBounds, formatHourParts, isAlertActiveAtHour,
   resolveEffectiveLiftTiming, resolveGoldenWindowStatus, resolveMinDepartHour, resolveReliabilityTier,
   sampleApproachRowAtHour, sampleGatewayRowAtHour, selectApproachConnectors,
@@ -177,10 +181,14 @@ export function interpFeeders(feeders, lat, lon) {
       at(r1, c0, feeders.dist_km) * dr * (1 - dc) +
       at(r0, c1, feeders.dist_km) * (1 - dr) * dc +
       at(r1, c1, feeders.dist_km) * dr * dc;
-    out[gws[j].id] = {
+    const entry = {
       feederS: Math.round(dMin * 60) + extraS,
       feederM: Math.round(dKm * 1000) + extraM,
     };
+    if (typeof gws[j].catchment_side === 'string' && gws[j].catchment_side.trim()) {
+      entry.catchmentSide = gws[j].catchment_side.trim().toLowerCase();
+    }
+    out[gws[j].id] = entry;
   }
   return out;
 }
