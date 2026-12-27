@@ -385,6 +385,7 @@ export function selectSkiDayWindow(
     liftOpen,
     liftClose,
     hasEveningTown,
+    hasNightSkiing = false,
     isToday,
     parkToLiftMin = GOLDEN_DEFAULT_PARK_TO_LIFT_MIN,
     liftToCarMin = null,
@@ -443,14 +444,19 @@ export function selectSkiDayWindow(
     if (viable.length === 0) return { best: null, pastWindow: Boolean(isToday), options: [] };
     const openPool = viable.filter((e) => !e.closed);
     const pool = openPool.length > 0 ? openPool : viable;
+    const effDepHr = (e) => (
+      isToday && Number.isFinite(minDepartHr) && e.hour < minDepartHr - 1e-6 ? minDepartHr : e.hour
+    );
     const best = pool.reduce((a, b) => {
-      const pa = p2lHFor(a);
-      const pb = p2lHFor(b);
-      const ca = wbCost(a, openHr, pa);
-      const cb = wbCost(b, openHr, pb);
+      const depA = effDepHr(a);
+      const depB = effDepHr(b);
+      const pa = p2lHFor(a, depA);
+      const pb = p2lHFor(b, depB);
+      const ca = wbCost({ ...a, hour: depA }, openHr, pa);
+      const cb = wbCost({ ...b, hour: depB }, openHr, pb);
       if (Math.abs(cb - ca) <= 1e-6) {
-        const da = Math.abs((a.hour + a.durationS / 3600 + pa) - openHr);
-        const db = Math.abs((b.hour + b.durationS / 3600 + pb) - openHr);
+        const da = Math.abs((depA + a.durationS / 3600 + pa) - openHr);
+        const db = Math.abs((depB + b.durationS / 3600 + pb) - openHr);
         if (Math.abs(db - da) <= 1e-6) return b.hour > a.hour ? b : a;
         return db < da ? b : a;
       }
@@ -476,9 +482,16 @@ export function selectSkiDayWindow(
     return { best, pastWindow: false, options };
   }
 
-  let primary = upcoming.filter((e) => e.hour >= 13 && e.hour <= 17);
-  if (primary.length === 0 && isToday && hasEveningTown) {
-    primary = upcoming.filter((e) => e.hour === 18 || e.hour === 19);
+  let maxPrimary = 17;
+  if (hasNightSkiing || closeHr > 16.0) {
+    const effClose = hasNightSkiing ? Math.max(closeHr, 21.0) : closeHr;
+    maxPrimary = Math.min(23, Math.max(17, Math.ceil(effClose) + (effClose < 22.0 ? 1 : 0)));
+  }
+  const apresHours = [maxPrimary + 1, maxPrimary + 2].filter((h) => h <= 23);
+
+  let primary = upcoming.filter((e) => e.hour >= 13 && e.hour <= maxPrimary);
+  if (primary.length === 0 && isToday && hasEveningTown && apresHours.length > 0) {
+    primary = upcoming.filter((e) => apresHours.includes(e.hour));
   }
   if (primary.length === 0) return { best: null, pastWindow: isToday, options: [] };
 
@@ -489,13 +502,19 @@ export function selectSkiDayWindow(
     const ca = ebCost(a, closeHr, l2cH);
     const cb = ebCost(b, closeHr, l2cH);
     if (Math.abs(cb - ca) <= 1e-6) {
-      return Math.abs(b.hour - targetDepartHr) < Math.abs(a.hour - targetDepartHr) ? b : a;
+      const da = Math.abs(a.hour - targetDepartHr);
+      const db = Math.abs(b.hour - targetDepartHr);
+      if (Math.abs(db - da) <= 1e-6) {
+        if (b.durationS !== a.durationS) return b.durationS < a.durationS ? b : a;
+        return b.hour < a.hour ? b : a;
+      }
+      return db < da ? b : a;
     }
     return cb < ca ? b : a;
   });
 
   const options = [];
-  const closeSlotHr = Math.min(17, Math.max(15, Math.round(targetDepartHr)));
+  const closeSlotHr = Math.min(maxPrimary, Math.max(15, Math.floor(targetDepartHr + 0.5)));
   const afterClose = pool.find((e) => e.hour === closeSlotHr) || null;
   if (afterClose) options.push(makeOption('after_last_chair', afterClose));
 
@@ -506,8 +525,8 @@ export function selectSkiDayWindow(
       options.push(makeOption('beat_the_rush', beat));
     }
   }
-  if (hasEveningTown && afterClose) {
-    const apresPool = upcoming.filter((e) => (e.hour === 18 || e.hour === 19) && !e.closed);
+  if (hasEveningTown && afterClose && apresHours.length > 0) {
+    const apresPool = upcoming.filter((e) => apresHours.includes(e.hour) && !e.closed);
     if (apresPool.length > 0) {
       const apres = apresPool.reduce((a, b) => (b.durationS < a.durationS ? b : a));
       if (afterClose.durationS - apres.durationS >= 1200) {

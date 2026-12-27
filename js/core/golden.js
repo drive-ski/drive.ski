@@ -325,6 +325,7 @@ export function computeGoldenWindows(
     liftOpen = '08:30',
     liftClose = '16:00',
     hasEveningTown = false,
+    hasNightSkiing = false,
     parkToLiftMin = GOLDEN_DEFAULT_PARK_TO_LIFT_MIN,
     liftToCarMin = null,
     demandTier = 'quiet_weekday',
@@ -665,7 +666,7 @@ export function computeGoldenWindows(
       Math.max(closeDelay, peakDelay) - s.delayMin >= GOLDEN_EB_MIN_SAVINGS_MIN &&
       s.delayMin <= GOLDEN_EB_MAX_WINDOW_DELAY_MIN,
   );
-  const eveningViable = postPool.length > 0 && (hasEveningTown || postPool.some((s) => s.t <= targetExitH + 1.0));
+  const eveningViable = postPool.length > 0 && (hasEveningTown || hasNightSkiing || postPool.some((s) => s.t <= targetExitH + 1.0));
   if (eveningViable) {
     const lateBand = buildContiguousBand(
       postPool,
@@ -703,6 +704,7 @@ export function resolveGoldenWindowStatus(vm) {
         liftOpen: vm.resort?.liftOpen,
         liftClose: vm.resort?.liftClose,
         hasEveningTown: Boolean(vm.resort?.hasEveningTown),
+        hasNightSkiing: Boolean(vm.resort?.hasNightSkiing),
         parkToLiftMin: vm.resort?.parkToLiftMin,
         liftToCarMin: vm.resort?.liftToCarMin,
         demandTier: vm.resort?.demandTier,

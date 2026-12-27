@@ -29,6 +29,7 @@ export const IN_BASIN_ROAD_CIRCUITY = 1.38;
 export const IN_BASIN_ROAD_SPEED_MPS = 17.1;
 export const IN_BASIN_MIN_BASE_S = 300;
 export const IN_BASIN_ANCHOR_SNAP_KM = 5.5;
+export const ORIGIN_OVERRIDE_SNAP_KM = 5.5;
 
 const GATEWAY_SHIFT_NEAREST_MIDPOINT = 0.5;
 const GATEWAY_SHIFT_REL_INTERIOR_LO = 0.15;
@@ -535,6 +536,41 @@ export function buildInBasinLocalCandidates({
 }
 
 /**
+ * Apply exported outer-catchment `resortMeta.origin_overrides` when origin snaps
+ * within ORIGIN_OVERRIDE_SNAP_KM of a configured override hub (exact JS twin of
+ * SkiLLM `apply_direct_origin_overrides`, e.g. Reno -> Mt. Rose, Boulder -> Eldora).
+ */
+export function applyOriginOverrides(feederMap, resortMeta, originPt) {
+  const overrides = Array.isArray(resortMeta?.origin_overrides) ? resortMeta.origin_overrides : null;
+  if (!overrides || overrides.length === 0 || !feederMap || !originPt) return feederMap;
+  const oLat = Number(originPt.lat);
+  const oLon = Number(originPt.lon);
+  if (!Number.isFinite(oLat) || !Number.isFinite(oLon)) return feederMap;
+  let best = null;
+  for (const ov of overrides) {
+    if (!ov || typeof ov.gw !== 'string' || !feederMap[ov.gw]) continue;
+    const lat = Number(ov.lat);
+    const lon = Number(ov.lon);
+    const fS = Number(ov.f_s);
+    const fM = Number(ov.f_m);
+    if (![lat, lon, fS, fM].every(Number.isFinite) || fS < 0 || fM < 0) continue;
+    const dKm = haversineKm(oLat, oLon, lat, lon);
+    if (dKm <= ORIGIN_OVERRIDE_SNAP_KM && (!best || dKm < best.dKm)) {
+      best = { dKm, gw: ov.gw, fS, fM };
+    }
+  }
+  if (!best) return feederMap;
+  return {
+    ...feederMap,
+    [best.gw]: {
+      ...feederMap[best.gw],
+      feederS: best.fS,
+      feederM: best.fM,
+    },
+  };
+}
+
+/**
  * Populate hourly door-to-door candidate map across all gateways, replacing any
  * gateway that has >=1 surviving approach connector with its 2-stage composed
  * candidate(s) and falling back cleanly to Phase A otherwise.
@@ -567,6 +603,7 @@ export function buildGatewayHourCandidates({
   };
 
   const effOrigin = originPt || feederMap?._origin || null;
+  const effFeederMap = applyOriginOverrides(feederMap, resortMeta, effOrigin);
   if (effOrigin && resortMeta?.in_basin && routeDay?.local) {
     for (const item of buildInBasinLocalCandidates({
       dirRoutes, routeDay, dir, feederMap, resortMeta, originPt: effOrigin, formatDurationHumanFn,
@@ -584,7 +621,7 @@ export function buildGatewayHourCandidates({
 
   for (const gwId of activeGwIds) {
     const gwBlock = dirRoutes[gwId];
-    const f = feederMap[gwId];
+    const f = effFeederMap[gwId];
     if (!f || !Array.isArray(gwBlock?.hours)) continue;
     const gwCompass =
       typeof gwBlock.compass === 'string' && gwBlock.compass.trim() ? gwBlock.compass.trim().toLowerCase() : null;
@@ -595,7 +632,7 @@ export function buildGatewayHourCandidates({
 
     const selected =
       connectors.length > 0 && availableIds && availableIds.size > 0
-        ? selectApproachConnectors(gwId, connectors, feederMap, availableIds)
+        ? selectApproachConnectors(gwId, connectors, effFeederMap, availableIds)
         : [];
 
     for (const departRow of gwBlock.hours) {
@@ -603,7 +640,7 @@ export function buildGatewayHourCandidates({
       if (selected.length > 0) {
         let addedComposed = false;
         for (const conn of selected) {
-          const local = feederMap[conn.entry_id];
+          const local = effFeederMap[conn.entry_id];
           const appRows = dirApps[conn.id];
           if (!local || !Array.isArray(appRows) || appRows.length === 0) continue;
           const composed = composeTwoStageCandidate({

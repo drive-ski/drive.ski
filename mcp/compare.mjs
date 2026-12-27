@@ -138,11 +138,12 @@ function unpackApproachSeries(tuples, startHour, conn, { horizonDays, dayKind, i
   return out;
 }
 
-function tupleToHourRow(row) {
+function tupleToHourRow(row, heavySnowHrs = null) {
+  const h = Math.round(row[0]);
   const dMin = Number.isFinite(row[4]) ? row[4] : 0;
   const closed = Boolean(row[5]);
   return {
-    h: Math.round(row[0]),
+    h,
     m_s: row[1],
     lo_s: Number.isFinite(row[2]) ? row[2] : row[1],
     hi_s: Number.isFinite(row[3]) ? row[3] : row[1],
@@ -150,11 +151,12 @@ function tupleToHourRow(row) {
     st: closed ? 'CLOSED' : dMin >= 30 ? 'CONGESTED' : dMin >= 10 ? 'SLOW' : 'OPEN',
     cl: closed,
     cf: Number.isFinite(row[6]) ? row[6] : 50,
+    ...(heavySnowHrs?.has(h) ? { sn: 2.0 } : {}),
     past: Boolean(row[7]),
   };
 }
 
-function unpackCompareDirBlock(rawBlock, routesMap, wbMaxHour = null) {
+function unpackCompareDirBlock(rawBlock, routesMap, wbMaxHour = null, routeDistsMap = null, dirCompassMap = null, heavySnowHrs = null) {
   if (!isPlainObject(rawBlock)) return null;
   const splitTail = Number.isFinite(wbMaxHour);
   const out = {};
@@ -166,15 +168,24 @@ function unpackCompareDirBlock(rawBlock, routesMap, wbMaxHour = null) {
         (!Array.isArray(gwVal) && (gwVal?.r || gwVal?.route)) ||
         gwId,
     );
-    const distM = !Array.isArray(gwVal) && Number.isFinite(gwVal?.dist_m) ? gwVal.dist_m : 0;
-    const compass = !Array.isArray(gwVal) && typeof gwVal?.compass === 'string' ? gwVal.compass.trim().toLowerCase() : null;
+    const distM =
+      !Array.isArray(gwVal) && Number.isFinite(gwVal?.dist_m)
+        ? gwVal.dist_m
+        : (isPlainObject(routeDistsMap) && Number.isFinite(Number(routeDistsMap[gwId]))
+          ? Number(routeDistsMap[gwId])
+          : 0);
+    const rawCompass =
+      !Array.isArray(gwVal) && typeof gwVal?.compass === 'string'
+        ? gwVal.compass
+        : (isPlainObject(dirCompassMap) && typeof dirCompassMap[gwId] === 'string' ? dirCompassMap[gwId] : null);
+    const compass = rawCompass ? rawCompass.trim().toLowerCase() : null;
     const hours = [];
     const tailHours = [];
     for (const tuple of rawTuples) {
       if (!Array.isArray(tuple) || tuple.length < 4 || !Number.isFinite(tuple[0]) || !Number.isFinite(tuple[1])) {
         continue;
       }
-      const row = tupleToHourRow(tuple);
+      const row = tupleToHourRow(tuple, heavySnowHrs);
       if (splitTail && row.h > wbMaxHour) tailHours.push(row);
       else hours.push(row);
     }
@@ -188,18 +199,20 @@ function unpackCompareDirBlock(rawBlock, routesMap, wbMaxHour = null) {
   return Object.keys(out).length > 0 ? out : null;
 }
 
-function unpackCompareLocalDir(rawTuples) {
+function unpackCompareLocalDir(rawTuples, heavySnowHrs = null) {
   if (!Array.isArray(rawTuples) || rawTuples.length === 0) return null;
   const out = [];
   for (const t of rawTuples) {
     if (!Array.isArray(t) || t.length < 4 || !Number.isFinite(t[0])) continue;
+    const h = Math.round(t[0]);
     const row = {
-      h: Math.round(t[0]),
+      h,
       d_s: Math.round(Number(t[1] || 0)),
       lo_d_s: Math.round(Number(t[2] || 0)),
       hi_d_s: Math.round(Number(t[3] || 0)),
       cl: Boolean(t[4]),
       cf: Number.isFinite(t[5]) ? Number(t[5]) : 75,
+      ...(heavySnowHrs?.has(h) ? { sn: 2.0 } : {}),
       past: Boolean(t[6]),
     };
     if (t.length >= 11 && Number.isFinite(t[7])) {
@@ -221,6 +234,10 @@ export function unpackCompareResortDay(
 ) {
   if (!isPlainObject(resortDayRaw)) return null;
   const routesMap = resortMeta?.routes || {};
+  const routeDistsMap = resortMeta?.route_dists || resortMeta?.in_basin?.gw_dists || null;
+  const routeCompassMap = isPlainObject(resortMeta?.route_compass) ? resortMeta.route_compass : null;
+  const wbCompassMap = routeCompassMap?.wb || null;
+  const ebCompassMap = routeCompassMap?.eb || null;
   const effWbMax = Number.isFinite(resortMeta?.wb_max_hour)
     ? Number(resortMeta.wb_max_hour)
     : Number.isFinite(wbMaxHour)
@@ -228,21 +245,24 @@ export function unpackCompareResortDay(
       : Number.isFinite(dayObj?.wb_max_hour)
         ? Number(dayObj.wb_max_hour)
         : DEFAULT_WB_MAX_HOUR;
+  const heavySnowHrs = Array.isArray(resortDayRaw.heavy_snow_h) && resortDayRaw.heavy_snow_h.length > 0
+    ? new Set(resortDayRaw.heavy_snow_h.map((h) => Math.round(Number(h))))
+    : null;
   const unpacked = {
     date: dayObj.date,
     day_label: dayObj.day_label,
     day_kind: dayObj.day_kind,
     horizon_days: dayObj.horizon_days ?? 0,
     is_holiday: Boolean(dayObj.is_holiday),
-    wb: unpackCompareDirBlock(resortDayRaw.wb, routesMap, effWbMax),
-    eb: unpackCompareDirBlock(resortDayRaw.eb, routesMap),
+    wb: unpackCompareDirBlock(resortDayRaw.wb, routesMap, effWbMax, routeDistsMap, wbCompassMap, heavySnowHrs),
+    eb: unpackCompareDirBlock(resortDayRaw.eb, routesMap, null, routeDistsMap, ebCompassMap, heavySnowHrs),
   };
-  if (resortDayRaw.to_mountain) unpacked.to_mountain = unpackCompareDirBlock(resortDayRaw.to_mountain, routesMap, effWbMax);
-  if (resortDayRaw.from_mountain) unpacked.from_mountain = unpackCompareDirBlock(resortDayRaw.from_mountain, routesMap);
+  if (resortDayRaw.to_mountain) unpacked.to_mountain = unpackCompareDirBlock(resortDayRaw.to_mountain, routesMap, effWbMax, routeDistsMap, wbCompassMap, heavySnowHrs);
+  if (resortDayRaw.from_mountain) unpacked.from_mountain = unpackCompareDirBlock(resortDayRaw.from_mountain, routesMap, null, routeDistsMap, ebCompassMap, heavySnowHrs);
   if (isPlainObject(resortDayRaw.local)) {
-    const rawWb = unpackCompareLocalDir(resolveDirKey(resortDayRaw.local, 'wb'));
+    const rawWb = unpackCompareLocalDir(resolveDirKey(resortDayRaw.local, 'wb'), heavySnowHrs);
     const locWb = rawWb && Number.isFinite(effWbMax) ? rawWb.filter((r) => r.h <= effWbMax) : rawWb;
-    const locEb = unpackCompareLocalDir(resolveDirKey(resortDayRaw.local, 'eb'));
+    const locEb = unpackCompareLocalDir(resolveDirKey(resortDayRaw.local, 'eb'), heavySnowHrs);
     if ((locWb && locWb.length > 0) || locEb) {
       unpacked.local = {};
       if (locWb && locWb.length > 0) unpacked.local.wb = locWb;
@@ -343,6 +363,7 @@ export function solveCompareResortOnDay(
         liftOpen: liftTiming.liftOpen,
         liftClose: meta.lift_close,
         hasEveningTown: Boolean(meta.has_evening_town),
+        hasNightSkiing: Boolean(meta.has_night_skiing),
         parkToLiftMin: liftTiming.parkToLiftMin,
         liftToCarMin: liftTiming.liftToCarMin,
         demandTier: liftTiming.demandTier,
@@ -371,6 +392,7 @@ export function solveCompareResortOnDay(
       liftOpen: liftTiming.liftOpen,
       liftClose: meta.lift_close,
       hasEveningTown: Boolean(meta.has_evening_town),
+      hasNightSkiing: Boolean(meta.has_night_skiing),
       parkToLiftMin: liftTiming.parkToLiftMin,
       liftToCarMin: liftTiming.liftToCarMin,
       demandTier: liftTiming.demandTier,
