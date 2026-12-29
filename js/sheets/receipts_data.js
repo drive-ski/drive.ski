@@ -4,7 +4,7 @@
  */
 
 import { normalizeActualScope } from '../core/observed_actuals.js';
-import { getRegionCorridorMeta, resolveDirectionSemantics } from '../core/region.js';
+import { getRegionConfig, getRegionCorridorMeta, resolveDirectionSemantics } from '../core/region.js';
 
 export const RANGE_META = {
   today: { label: 'Today', days: 1 },
@@ -224,6 +224,58 @@ export function summarizeReceiptsScope(receipts) {
   };
 }
 
+const CO_RECEIPT_SLUG_ALIASES = [
+  ['breck', /(?<![a-z0-9])(?:breckenridge|breck)(?![a-z0-9])/i],
+  ['vail', /(?<![a-z0-9])vail(?![a-z0-9])/i],
+  ['keystone', /(?<![a-z0-9])keystone(?![a-z0-9])/i],
+  ['copper', /(?<![a-z0-9])copper(?:\s+mountain)?(?![a-z0-9])/i],
+  ['bc', /(?<![a-z0-9])beaver\s+creek(?![a-z0-9])/i],
+  ['abasin', /(?<![a-z0-9])(?:arapahoe\s+basin|a-basin)(?![a-z0-9])/i],
+  ['loveland', /(?<![a-z0-9])loveland(?![a-z0-9])/i],
+  ['wp', /(?<![a-z0-9])winter\s+park(?![a-z0-9])/i],
+  ['eldora', /(?<![a-z0-9])eldora(?![a-z0-9])/i],
+];
+
+function escapeRegex(str) {
+  return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export function resolveReceiptSlug(row) {
+  const direct = String(row?.slug || '').trim().toLowerCase();
+  if (direct) return direct;
+  const label = String(row?.label || '').trim();
+  if (!label) return null;
+  const cfgResorts = getRegionConfig()?.resorts;
+  if (Array.isArray(cfgResorts)) {
+    for (const r of cfgResorts) {
+      const slug = String(r?.slug || '').trim().toLowerCase();
+      if (!slug) continue;
+      for (const cand of [r.name, r.short, slug]) {
+        const clean = String(cand || '').trim();
+        if (!clean) continue;
+        const re = new RegExp(`(?<![a-z0-9])${escapeRegex(clean)}(?![a-z0-9])`, 'i');
+        if (re.test(label)) return slug;
+      }
+    }
+  }
+  for (const [slug, re] of CO_RECEIPT_SLUG_ALIASES) {
+    if (re.test(label)) return slug;
+  }
+  return null;
+}
+
+export function resolveReceiptDirKind(label, direction = null) {
+  return isGoingHomeReceipt(label, direction) ? 'from_mountain' : 'to_mountain';
+}
+
+export function scopeReceiptItems(items, resortSlug) {
+  const normSlug = String(resortSlug || '').trim().toLowerCase();
+  if (!normSlug) return { scope: 'global', items, allItems: items };
+  const matched = items.filter((it) => it.slug === normSlug);
+  if (matched.length > 0) return { scope: 'resort', items: matched, allItems: items };
+  return { scope: 'all_resorts', items, allItems: items };
+}
+
 /**
  * Extract clean, deduplicated user-facing observations from receipts.json.
  * Tags each row with `isCurrentBuild` so the UI never blends pre-fix archive
@@ -250,6 +302,8 @@ export function normalizeReceiptItems(receipts) {
       const gDir = g.direction || g.dir || null;
       dedupGraded.set(key, {
         targetDate: String(g.target_date || ''),
+        slug: resolveReceiptSlug(g),
+        dirKind: resolveReceiptDirKind(g.label, gDir),
         label: String(g.label || ''),
         groupLabel: shortCorridorGroup(g.label, gDir),
         title: shortTripTitle(g.label, g.best_window, gDir),
@@ -272,20 +326,25 @@ export function normalizeReceiptItems(receipts) {
 
   for (const h of hourlyRaw) {
     if (!Number.isFinite(h?.error_min)) continue;
+    const hasExplicitScope = typeof h.is_current_build === 'boolean' || Boolean(h.build_scope);
     const isCurrentBuild =
       typeof h.is_current_build === 'boolean'
         ? h.is_current_build
         : h.build_scope
           ? h.build_scope === 'current_build'
           : Boolean(currentRev && h.model_rev === currentRev);
-    if (!isCurrentBuild) continue;
+    const isExplicitArchive = h.build_scope === 'pre_fix_archive' || h.is_current_build === false;
+    if (!isCurrentBuild && !(hasExplicitScope && isExplicitArchive)) continue;
     const hDir = h.direction || h.dir || null;
     const title = shortTripTitle(h.label || h.slug, h.hour_label || '', hDir);
-    const key = `cur|${h.target_date || ''}|${title}`;
+    const scopePrefix = isCurrentBuild ? 'cur' : 'arc';
+    const key = `${scopePrefix}|${h.target_date || ''}|${title}`;
     if (seenKeys.has(key)) continue;
     seenKeys.add(key);
     items.push({
       targetDate: String(h.target_date || ''),
+      slug: resolveReceiptSlug(h),
+      dirKind: resolveReceiptDirKind(h.label || h.slug, hDir),
       label: String(h.label || h.slug || ''),
       groupLabel: shortCorridorGroup(h.label || h.slug, hDir),
       title,
@@ -294,8 +353,8 @@ export function normalizeReceiptItems(receipts) {
       errorMin: Number(h.error_min),
       within15: Math.abs(Number(h.error_min)) <= TARGET_TOLERANCE_MIN,
       modelRev: String(h.model_rev || ''),
-      isCurrentBuild: true,
-      buildScope: 'current_build',
+      isCurrentBuild,
+      buildScope: isCurrentBuild ? 'current_build' : 'pre_fix_archive',
       actScope: normalizeActualScope(h.act_scope),
       freezeTag: '',
       kind: 'hourly',

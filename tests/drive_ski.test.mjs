@@ -4179,3 +4179,100 @@ test('Goldfish optimizations: full resort closure DONT_GO (to_mountain only), de
   const bdIdx = bodyEl.innerHTML.indexOf('Drive Breakdown');
   assert.ok(opsIdx > 0 && bdIdx > 0 && opsIdx < bdIdx, 'Disrupted Mountain & Parking must hoist above Drive Breakdown');
 });
+
+test('Receipts sheet scopes to active resort specifics first and falls back to all-resorts blend without leaking unrelated resorts', () => {
+  const sampleReceipts = {
+    local_time: '2026-12-29 10:15 MST',
+    summary: {
+      model_rev: 'rev-new',
+      metrics_scope: 'awaiting_current_build',
+      current_build_count: 0,
+      archive_count: 6,
+      archive_within_15m_pct: 100,
+      archive_mae_min: 5,
+      archive_false_closure_count: 0,
+    },
+    current_build: { model_rev: 'rev-new', count: 0, false_closure_count: 0, by_horizon: {} },
+    pre_fix_archive: {
+      count: 6,
+      within_15m_pct: 100,
+      mae_min: 5,
+      false_closure_count: 0,
+      by_horizon: {
+        night_before: { count: 2, within_15m_pct: 100, mae_min: 4 },
+        morning_of: { count: 4, within_15m_pct: 100, mae_min: 6 },
+      },
+    },
+    pending_calls: [
+      { target_date: '2026-12-29', slug: 'breck', direction: 'eb', label: 'Breckenridge -> I-70 EB', best_window: '4:00 PM - 5:00 PM', predicted_trunk_human: '57m', is_current_build: true },
+      { target_date: '2026-12-29', slug: 'vail', direction: 'eb', label: 'Vail -> I-70 EB', best_window: '4:00 PM - 5:00 PM', predicted_trunk_human: '1h09m', is_current_build: true },
+    ],
+    graded_receipts: [
+      { target_date: '2026-12-29', slug: 'breck', direction: 'wb', label: 'I-70 WB -> Breckenridge', freeze_tag: 'd0_am', best_window: '7:00 AM - 8:00 AM', predicted_trunk_human: '56m', actual_trunk_human: '55m', error_min: -1, is_current_build: false, build_scope: 'pre_fix_archive' },
+      { target_date: '2026-12-29', slug: 'vail', direction: 'wb', label: 'I-70 WB -> Vail', freeze_tag: 'd0_am', best_window: '7:00 AM - 8:00 AM', predicted_trunk_human: '1h09m', actual_trunk_human: '1h06m', error_min: -3, is_current_build: false, build_scope: 'pre_fix_archive' },
+      { target_date: '2026-12-28', slug: 'breck', direction: 'eb', label: 'Breckenridge -> I-70 EB', freeze_tag: 'd0_am', best_window: '4:00 PM - 5:00 PM', predicted_trunk_human: '57m', actual_trunk_human: '1h02m', error_min: 5, is_current_build: false, build_scope: 'pre_fix_archive' },
+    ],
+    hourly_postmortems: [
+      { target_date: '2026-12-29', slug: 'keystone', direction: 'WB', label: 'I-70 WB -> Keystone', hour_label: '8:00 AM', predicted_human: '1h04m', actual_human: '1h13m', error_min: 9.4, model_rev: 'rev-old', is_current_build: false, build_scope: 'pre_fix_archive' },
+      { target_date: '2026-12-28', slug: 'keystone', direction: 'WB', label: 'I-70 WB -> Keystone', hour_label: '9:00 AM', predicted_human: '1h08m', actual_human: '1h21m', error_min: 12.8, model_rev: 'rev-old', is_current_build: false, build_scope: 'pre_fix_archive' },
+      { target_date: '2026-12-28', slug: 'keystone', direction: 'EB', label: 'Keystone -> I-70 EB', hour_label: '4:00 PM', predicted_human: '1h05m', actual_human: '1h16m', error_min: 10.6, model_rev: 'rev-old', is_current_build: false, build_scope: 'pre_fix_archive' },
+    ],
+  };
+
+  const makeEls = () => ({
+    rangeBtn: { textContent: '', setAttribute: () => {}, onclick: null },
+    subEl: { textContent: '' },
+    bodyEl: { innerHTML: '', querySelectorAll: () => [] },
+  });
+
+  // (a) Keystone: Keystone hourly archive specifics + blended pending (zero Breck/Vail leaks on Today or Week)
+  const kToday = makeEls();
+  renderReceiptsSheetContent({ ...kToday, receipts: sampleReceipts, rangeKey: 'today', resortSlug: 'keystone', resortName: 'Keystone' });
+  assert.doesNotMatch(kToday.subEl.textContent, /Breck|Vail/i);
+  assert.doesNotMatch(kToday.bodyEl.innerHTML, /Breck|Vail/i);
+  assert.match(kToday.bodyEl.innerHTML, /All resorts · Dec 29/);
+  assert.match(kToday.bodyEl.innerHTML, /All resorts · Going Home · 4 PM/);
+  assert.match(kToday.bodyEl.innerHTML, /Keystone grades hourly as departures settle\./);
+  assert.match(kToday.bodyEl.innerHTML, /Prior model · Keystone \(3\)/);
+  assert.match(kToday.bodyEl.innerHTML, /Keystone · 8 AM/);
+
+  const kWeek = makeEls();
+  renderReceiptsSheetContent({ ...kWeek, receipts: sampleReceipts, rangeKey: 'week', resortSlug: 'keystone', resortName: 'Keystone' });
+  assert.doesNotMatch(kWeek.subEl.textContent, /Breck|Vail/i);
+  assert.doesNotMatch(kWeek.bodyEl.innerHTML, /Breck|Vail/i);
+  assert.match(kWeek.bodyEl.innerHTML, /To Keystone/);
+  assert.match(kWeek.bodyEl.innerHTML, /Keystone → Home/);
+  assert.match(kWeek.bodyEl.innerHTML, />All resorts</);
+
+  // (b) Copper: zero Copper items -> pure all-resorts blend fallback (zero Breck/Vail leaks on Today or Week)
+  const cToday = makeEls();
+  renderReceiptsSheetContent({ ...cToday, receipts: sampleReceipts, rangeKey: 'today', resortSlug: 'copper', resortName: 'Copper' });
+  assert.doesNotMatch(cToday.subEl.textContent, /Breck|Vail/i);
+  assert.doesNotMatch(cToday.bodyEl.innerHTML, /Breck|Vail/i);
+  assert.match(cToday.bodyEl.innerHTML, /Prior model · All resorts \(6\)/);
+  assert.match(cToday.bodyEl.innerHTML, /Going Up/);
+  assert.match(cToday.bodyEl.innerHTML, /Going Home/);
+  assert.match(cToday.bodyEl.innerHTML, /Copper grades hourly as departures settle\./);
+
+  const cWeek = makeEls();
+  renderReceiptsSheetContent({ ...cWeek, receipts: sampleReceipts, rangeKey: 'week', resortSlug: 'copper', resortName: 'Copper' });
+  assert.doesNotMatch(cWeek.subEl.textContent, /Breck|Vail/i);
+  assert.doesNotMatch(cWeek.bodyEl.innerHTML, /Breck|Vail/i);
+  assert.match(cWeek.bodyEl.innerHTML, /Going Up/);
+  assert.match(cWeek.bodyEl.innerHTML, /Going Home/);
+
+  // (c) Breck: Breck pending & graded specifics only (zero Vail leaks)
+  const bToday = makeEls();
+  renderReceiptsSheetContent({ ...bToday, receipts: sampleReceipts, rangeKey: 'today', resortSlug: 'breck', resortName: 'Breck' });
+  assert.doesNotMatch(bToday.bodyEl.innerHTML, /Vail/i);
+  assert.match(bToday.bodyEl.innerHTML, /Locked for Dec 29/);
+  assert.match(bToday.bodyEl.innerHTML, /Breck → Home · 4 PM/);
+  assert.match(bToday.bodyEl.innerHTML, /Prior model · Breck \(2\)/);
+
+  const bWeek = makeEls();
+  renderReceiptsSheetContent({ ...bWeek, receipts: sampleReceipts, rangeKey: 'week', resortSlug: 'breck', resortName: 'Breck' });
+  assert.doesNotMatch(bWeek.bodyEl.innerHTML, /Vail/i);
+  assert.match(bWeek.bodyEl.innerHTML, /To Breck/);
+  assert.match(bWeek.bodyEl.innerHTML, /Breck → Home/);
+  assert.match(bWeek.bodyEl.innerHTML, />All resorts</);
+});

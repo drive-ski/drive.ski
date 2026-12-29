@@ -447,7 +447,7 @@ async function renderReceiptsSheet() {
     rangeBtn: document.getElementById('ds-receipts-range'),
     subEl: document.getElementById('ds-receipts-sub'),
     bodyEl: body,
-    receipts,
+    receipts, resortSlug: state.resort, resortName: state.vm?.resort?.short || state.vm?.resort?.name || '',
     rangeKey: state.receiptsRange,
     showPicker: state.receiptsPickerOpen,
     onTogglePicker: () => {
