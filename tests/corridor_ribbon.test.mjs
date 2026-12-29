@@ -120,4 +120,26 @@ test('corridor ribbon filters outlier stations and renders inferred speeds, stil
   });
   assert.equal(us40StillNoStatus.ribbon[0].status, 'STOPPED');
   assert.equal(us40StillNoStatus.highlights[0].speedText, 'Stopped queue visible');
+
+  // 6. Plow-only + inferred SLOW never pairs a green ribbon or fast plow speed with "slow" text
+  const us40PlowSlowInferred = buildCorridorSegments(null, wpResort, 'eb', {
+    activePt: { gateway: 'g_us40_berthoud', route: 'US-40 Berthoud' },
+    liveRoutes: {
+      corridor_us40: {
+        measured: true,
+        status: 'SLOW',
+        mean_mph: 47,
+        inferred_mph: 34.5,
+        source: 'plow_probe+still_cam_cv+inferred',
+        source_tiers: ['plow_probe', 'still_cam_cv', 'inferred'],
+        freshness_s: 780,
+        stations: [{ label: 'CDOT Plow (EB)', mp: 243.0, mph: 47, status: 'FLOWING' }],
+      },
+    },
+  });
+  assert.equal(us40PlowSlowInferred.ribbon[0].status, 'SLOW');
+  assert.equal(us40PlowSlowInferred.ribbon[0].meanMph, 35);
+  assert.equal(us40PlowSlowInferred.highlights[0].status, 'SLOW');
+  assert.equal(us40PlowSlowInferred.highlights[0].speedText, '~35 mph est. slow');
+  assert.doesNotMatch(us40PlowSlowInferred.highlights[0].speedText, /47 mph slow/i);
 });

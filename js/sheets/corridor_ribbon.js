@@ -513,24 +513,36 @@ function buildStandaloneRouteSegments(liveRoute, routeKey, resort, dir, fallback
     const stations = filterDisplayStations(liveRoute.stations);
     const routeStatus = liveRoute.has_closure ? 'CLOSED' : normalizeStatus(liveRoute.status);
     const tiers = Array.isArray(liveRoute.source_tiers) ? liveRoute.source_tiers : [];
-    const plowOnlyFlowing = (
-      routeStatus === 'FLOWING'
-      && tiers.includes('plow_probe')
+    const isPlowOnlyTiers = (
+      tiers.includes('plow_probe')
       && tiers.every((t) => t === 'plow_probe' || t === 'still_cam_cv' || t === 'inferred')
+    );
+    const hasBadStation = stations.some((s) => {
+      const st = normalizeStatus(s.status);
+      return st === 'CLOSED' || st === 'STOPPED';
+    });
+    const plowOnlyInferred = (
+      routeStatus !== 'CLOSED'
+      && !hasBadStation
+      && isPlowOnlyTiers
       && Number.isFinite(liveRoute.inferred_mph)
     );
+    const inferredStateWord = routeStatus === 'STOPPED' ? 'standstill' : (routeStatus === 'SLOW' ? 'slow' : 'flowing');
 
     let ribbon;
     if (stations.length > 0) {
       const segLen = Number((10 / stations.length).toFixed(2));
       const anyStationClosed = stations.some((s) => normalizeStatus(s.status) === 'CLOSED');
+      const alignAllSlow = routeStatus === 'SLOW' && !hasBadStation && stations.every((s) => normalizeStatus(s.status) === 'FLOWING');
       ribbon = stations.map((s) => ({
-        status: liveRoute.has_closure && !anyStationClosed ? 'CLOSED' : normalizeStatus(s.status),
+        status: liveRoute.has_closure && !anyStationClosed
+          ? 'CLOSED'
+          : (plowOnlyInferred || alignAllSlow ? routeStatus : normalizeStatus(s.status)),
         lenMi: segLen,
         label: s.label,
         mp: s.mp,
-        meanMph: plowOnlyFlowing ? Math.round(liveRoute.inferred_mph) : (Number.isFinite(s.mph) ? Math.round(s.mph) : null),
-        minMph: plowOnlyFlowing ? Math.round(liveRoute.inferred_mph) : (Number.isFinite(s.mph) ? Math.round(s.mph) : null),
+        meanMph: plowOnlyInferred ? Math.round(liveRoute.inferred_mph) : (Number.isFinite(s.mph) ? Math.round(s.mph) : null),
+        minMph: plowOnlyInferred ? Math.round(liveRoute.inferred_mph) : (Number.isFinite(s.mph) ? Math.round(s.mph) : null),
       }));
     } else {
       ribbon = [{
@@ -552,12 +564,12 @@ function buildStandaloneRouteSegments(liveRoute, routeKey, resort, dir, fallback
       .sort((a, b) => (a.mph ?? 99) - (b.mph ?? 99));
     const flow = stations.filter((s) => normalizeStatus(s.status) === 'FLOWING');
 
-    if (plowOnlyFlowing) {
+    if (plowOnlyInferred) {
       highlights.push({
         label: routeLabel,
         mpRange: goingUp ? `${fromLbl} → ${toLbl}` : `${toLbl} → ${fromLbl}`,
-        status: 'FLOWING',
-        speedText: `~${formatSpeed(liveRoute.inferred_mph)} est. flowing`,
+        status: routeStatus,
+        speedText: `~${formatSpeed(liveRoute.inferred_mph)} est. ${inferredStateWord}`,
       });
     } else if (bad.length > 0 || slow.length > 0) {
       if (bad.length > 0) {
@@ -598,11 +610,18 @@ function buildStandaloneRouteSegments(liveRoute, routeKey, resort, dir, fallback
         });
       }
     } else {
+      const inferredSlowFallback = (
+        routeStatus === 'SLOW'
+        && tiers.includes('inferred')
+        && Number.isFinite(liveRoute.inferred_mph)
+      );
       highlights.push({
         label: routeLabel,
         mpRange: goingUp ? `${fromLbl} → ${toLbl}` : `${toLbl} → ${fromLbl}`,
         status: routeStatus,
-        speedText: formatRouteSpeedText(routeStatus, liveRoute.mean_mph, liveRoute.min_mph),
+        speedText: inferredSlowFallback
+          ? `~${formatSpeed(liveRoute.inferred_mph)} est. slow`
+          : formatRouteSpeedText(routeStatus, liveRoute.mean_mph, liveRoute.min_mph),
       });
     }
 
