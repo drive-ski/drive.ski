@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  buildObservedActualStatParts,
   formatActualScopeNote,
   formatActualScopeSuffix,
   lookupObservedBin,
@@ -192,9 +193,10 @@ test('WB obs_bins separates Denver settled from Boulder inflight at 06:57 MST an
   assert.equal(bldH5.actualMeanMph, 51);
   assert.equal(bldH5.actualCovPct, 75); // conservative min of bracketing bins
 
-  // Curve renders en route label + hollow dot when default and hollow ring when scrubbed
+  // Curve renders hollow dot when default and hollow ring when scrubbed with zero inline observed text clutter
   const defaultSvg = buildWaveCurveSvg({ vm: boulderVm, activePt: boulderVm.hourly[1], isScrubbed: false }).svg;
-  assert.match(defaultSvg, /en route</);
+  assert.match(defaultSvg, /<circle class="ds-key-obs"[^>]*fill="#faf9f6" stroke="#475569"/);
+  assert.doesNotMatch(defaultSvg, /en route</);
   assert.doesNotMatch(defaultSvg, /actual</);
   const scrubbedSvg = buildWaveCurveSvg({ vm: boulderVm, activePt: bldH5, isScrubbed: true }).svg;
   assert.match(scrubbedSvg, /r="6\.8" fill="#faf9f6" stroke="#475569" stroke-width="2\.6"/);
@@ -354,12 +356,33 @@ test('act_scope qualifies partial-spur, transit, and camera actuals honestly whi
   assert.equal(formatActualScopeSuffix('i70_trunk', 'settled'), 'I-70 actual');
   assert.equal(formatActualScopeSuffix('i70_trunk', 'inflight'), 'I-70 en route');
   assert.equal(formatActualScopeSuffix('transit', 'settled'), 'transit actual');
-  assert.equal(formatActualScopeSuffix('cv_cam', 'settled'), 'I-70 + cam actual');
+  assert.equal(formatActualScopeSuffix('cv_cam', 'settled'), 'actual');
+  assert.equal(formatActualScopeSuffix('cv_cam', 'inflight', 'US-40'), 'en route');
   assert.equal(formatActualScopeNote('full'), '');
   assert.equal(formatActualScopeNote(null), '');
   assert.equal(formatActualScopeNote('i70_trunk'), 'I-70 + spur est.');
   assert.equal(formatActualScopeNote('transit'), 'transit GPS');
-  assert.equal(formatActualScopeNote('cv_cam'), 'I-70 + cam');
+  assert.equal(formatActualScopeNote('cv_cam'), 'I-70 radar + cameras');
+  assert.equal(formatActualScopeNote('cv_cam', null, 'US-40'), 'US-40 radar + cameras');
+  assert.doesNotMatch(formatActualScopeSuffix('cv_cam', 'settled'), /\bcam\b/i);
+  assert.doesNotMatch(formatActualScopeSuffix('cv_cam', 'inflight', 'US-40'), /\bcam\b/i);
+  assert.doesNotMatch(formatActualScopeNote('cv_cam', null, 'US-40'), /\bcam\b/i);
+
+  // buildObservedActualStatParts avoids double-highway concatenation when scopeTag already names a corridor
+  const statParts = buildObservedActualStatParts({
+    actualState: 'inflight',
+    actualHuman: '1h47m',
+    actualTag: 'US-40 en route',
+    actualMatchesWin: false,
+    actualRoute: 'I-70',
+    actualForecastHuman: '1h49m',
+    actualForecastRoute: 'US-6',
+    durationHuman: '1h49m',
+    actualDeltaMin: -2,
+  });
+  assert.equal(statParts.actualTxt, '~1h47m US-40 en route');
+  assert.doesNotMatch(statParts.actualTxt, /I-70 US-40/);
+  assert.doesNotMatch(statParts.actualTxt, /\bcam\b/i);
 
   // Partial-spur I-70 trunk (e.g. Breckenridge): bin `sc: 'i70_trunk'` propagates through VM, meter, curve, Why?, and MCP
   const feeders = makeFrontRangeFeeders();
@@ -386,9 +409,11 @@ test('act_scope qualifies partial-spur, transit, and camera actuals honestly whi
   assert.equal(meter.text, 'Measured 77% · I-70 + 20% spur est.');
 
   const { svg } = buildWaveCurveSvg({ vm, activePt: vm.hourly[1], isScrubbed: false });
-  assert.match(svg, /I-70 actual</);
+  assert.doesNotMatch(svg, /I-70 actual</);
+  assert.doesNotMatch(svg, /\bactual\b|\ben route\b|\bcam\b/i);
+  assert.match(svg, /<circle class="ds-key-obs"[^>]*fill="#334155"/);
 
-  // Dynamic SVG boundary clamp: wide cv_cam en route label at left edge (x=24) must never clip below x=0
+  // Single inflight cv_cam point renders hollow inflight dot and smeared forecast key with zero cryptic cam text
   const camBins = {
     step_m: 10,
     entries: {
@@ -404,12 +429,9 @@ test('act_scope qualifies partial-spur, transit, and camera actuals honestly whi
     feeders,
   });
   const camSvg = buildWaveCurveSvg({ vm: camVm, activePt: camVm.hourly[1], isScrubbed: false }).svg;
-  const camMatch = camSvg.match(/<text x="([0-9.]+)"[^>]*>([^<]*I-70 \+ cam en route)<\/text>/);
-  assert.ok(camMatch, 'cv_cam inflight anchor label must render');
-  const camX = Number(camMatch[1]);
-  const camHalfW = (camMatch[2].length * 10.5 * 0.64) / 2 + 4;
-  assert.ok(camX - camHalfW >= 0, `cv_cam label clipped left edge: x=${camX}, halfW=${camHalfW}`);
-  assert.ok(camX + camHalfW <= 412, `cv_cam label clipped right edge: x=${camX}, halfW=${camHalfW}`);
+  assert.match(camSvg, /<circle class="ds-key-obs"[^>]*fill="#faf9f6" stroke="#475569"/);
+  assert.match(camSvg, /class="ds-key-forecast-smear"/);
+  assert.doesNotMatch(camSvg, /\bcam\b|\ben route\b|\bactual\b/i);
 
   const whyMiss = buildPastMissExplanation(vm, h5);
   assert.match(whyMiss, /I-70 radar; local spur estimated/);

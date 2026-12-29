@@ -174,10 +174,10 @@ export function getActualScopeMeta(scope, trunkLabel = null) {
   if (scope === 'cv_cam') {
     const trunk = resolveTrunkLabel(scope, trunkLabel);
     return {
-      settledSuffix: `${trunk} + cam actual`,
-      inflightSuffix: `${trunk} + cam en route`,
-      note: `${trunk} + cam`,
-      receiptTag: ` · ${trunk} + cam`,
+      settledSuffix: 'actual',
+      inflightSuffix: 'en route',
+      note: `${trunk} radar + cameras`,
+      receiptTag: ` · ${trunk} radar + cameras`,
       whyDetail: `${trunk} radar + cameras`,
     };
   }
@@ -533,7 +533,8 @@ export function resolveObservedActual({ dir, hour, feederS, row, obsBins = null,
 export function buildObservedActualStatParts(displayPt) {
   const isInflight = displayPt.actualState === 'inflight';
   const scopeTag = displayPt.actualTag || (isInflight ? 'en route' : 'actual');
-  const routeTag = !displayPt.actualMatchesWin && displayPt.actualRoute && !scopeTag.startsWith(displayPt.actualRoute)
+  const scopeHasRoute = /^(I-|US-|CO-|SR-|CA-|NV-|UT-|WY-|MT-|ID-|OR-|WA-)/i.test(scopeTag);
+  const routeTag = !displayPt.actualMatchesWin && displayPt.actualRoute && !scopeTag.startsWith(displayPt.actualRoute) && !scopeHasRoute
     ? ` ${displayPt.actualRoute}`
     : '';
   const actualTxt = `${isInflight ? '~' : ''}${displayPt.actualHuman}${routeTag} ${scopeTag}`;

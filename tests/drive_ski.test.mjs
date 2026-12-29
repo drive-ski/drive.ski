@@ -863,8 +863,12 @@ test('observed actuals resolve door-to-door per geohash and render Option 3 soli
   assert.match(defRes.svg, /stroke-dasharray="4 3\.5"/);
   assert.match(defRes.svg, />Observed</);
   assert.match(defRes.svg, />Forecast</);
+  assert.match(defRes.svg, /class="ds-key-forecast-smear"/);
+  const defFcKeyLine = defRes.svg.match(/<line class="ds-key-forecast-line"[^>]*>/);
+  assert.ok(defFcKeyLine, 'forecast key line must render');
+  assert.doesNotMatch(defFcKeyLine[0], /stroke-dasharray/);
   assert.match(defRes.svg, /text-anchor="start"[^>]*>Free flow /);
-  assert.match(defRes.svg, new RegExp(`${formatDurationHuman(h5.actualS)} actual`));
+  assert.doesNotMatch(defRes.svg, /actual</);
   assert.doesNotMatch(defRes.svg, />Now</); // suppressed because selector sits on 8a boundary!
 
   // Proportional Y-axis: a ~30-min gap on a ~2h drive must NOT fill >65% of the plot height
@@ -3218,7 +3222,8 @@ test('multi-region hydration supports California Tahoe two-sided basin, ascendin
 
     // Observed actuals scope uses I-80 (never I-70!) and respects to_mountain causality
     assert.equal(formatActualScopeSuffix('trunk', 'settled'), 'I-80 actual');
-    assert.equal(formatActualScopeSuffix('cv_cam', 'settled'), 'I-80 + cam actual');
+    assert.equal(formatActualScopeSuffix('cv_cam', 'settled'), 'actual');
+    assert.equal(formatActualScopeNote('cv_cam'), 'I-80 radar + cameras');
     assert.equal(formatActualScopeNote('trunk', 15), 'I-80 + 15% spur est.');
     const preGw = resolveObservedActual({
       dir: 'to_mountain',

@@ -38,20 +38,58 @@ function pointColor(pt) {
   return { stroke: '#0f766e', fill: '#10b981', op: '0.22' };
 }
 
+function monotoneTangent(pts, i) {
+  const n = pts.length;
+  if (n < 2) return 0;
+  const secant = (a, b) => {
+    const dx = b.x - a.x;
+    const h = Math.abs(dx);
+    return { h, d: h > 1e-9 ? (b.y - a.y) / dx : 0 };
+  };
+  if (i === 0) {
+    const s0 = secant(pts[0], pts[1]);
+    if (n === 2 || s0.h <= 1e-9) return s0.d;
+    const s1 = secant(pts[1], pts[2]);
+    let m = ((2 * s0.h + s1.h) * s0.d - s0.h * s1.d) / (s0.h + s1.h);
+    if (m * s0.d <= 0) m = 0;
+    else if (Math.abs(m) > 3 * Math.abs(s0.d)) m = Math.sign(s0.d) * 3 * Math.abs(s0.d);
+    return m;
+  }
+  if (i === n - 1) {
+    const sLast = secant(pts[n - 2], pts[n - 1]);
+    if (n === 2 || sLast.h <= 1e-9) return sLast.d;
+    const sPrev = secant(pts[n - 3], pts[n - 2]);
+    let m = ((2 * sLast.h + sPrev.h) * sLast.d - sLast.h * sPrev.d) / (sLast.h + sPrev.h);
+    if (m * sLast.d <= 0) m = 0;
+    else if (Math.abs(m) > 3 * Math.abs(sLast.d)) m = Math.sign(sLast.d) * 3 * Math.abs(sLast.d);
+    return m;
+  }
+  const sPrev = secant(pts[i - 1], pts[i]);
+  const sNext = secant(pts[i], pts[i + 1]);
+  if (sPrev.h <= 1e-9 || sNext.h <= 1e-9 || sPrev.d * sNext.d <= 0) return 0;
+  const w1 = 2 * sNext.h + sPrev.h;
+  const w2 = sNext.h + 2 * sPrev.h;
+  const m = (w1 + w2) / (w1 / sPrev.d + w2 / sNext.d);
+  const maxSlope = 3 * Math.min(Math.abs(sPrev.d), Math.abs(sNext.d));
+  return Math.max(-maxSlope, Math.min(maxSlope, m));
+}
+
 function segmentControlPoints(pts, idx, yTop, yBot) {
-  const clampY = (y) => Math.max(yTop - 2, Math.min(yBot + 2, y));
-  const p0 = pts[Math.max(0, idx - 1)];
   const p1 = pts[idx];
   const p2 = pts[idx + 1];
-  const p3 = pts[Math.min(pts.length - 1, idx + 2)];
-  const t = 0.22;
+  const dx = p2.x - p1.x;
+  const m1 = monotoneTangent(pts, idx);
+  const m2 = monotoneTangent(pts, idx + 1);
+  const loY = Math.max(yTop - 2, Math.min(p1.y, p2.y));
+  const hiY = Math.min(yBot + 2, Math.max(p1.y, p2.y));
+  const clampSegY = (y) => Math.max(loY, Math.min(hiY, y));
   return {
     p1,
     p2,
-    cp1x: p1.x + (p2.x - p0.x) * t,
-    cp1y: clampY(p1.y + (p2.y - p0.y) * t),
-    cp2x: p2.x - (p3.x - p1.x) * t,
-    cp2y: clampY(p2.y - (p3.y - p1.y) * t),
+    cp1x: p1.x + dx / 3,
+    cp1y: clampSegY(p1.y + (m1 * dx) / 3),
+    cp2x: p2.x - dx / 3,
+    cp2y: clampSegY(p2.y - (m2 * dx) / 3),
   };
 }
 
@@ -389,44 +427,6 @@ export function buildWaveCurveSvg({ vm, activePt, isScrubbed }) {
   const showNowDivider = Boolean(hasObserved && firstFutureIdx >= 0 && (!selPt || Math.abs(selPt.x - splitX) > 24));
   const nowBox = showNowDivider ? estimateTextBox('Now', splitX, 28, 9.5, 'middle', 4, 2) : null;
 
-  let obsLabelMarkup = '';
-  let obsBox = null;
-  if (hasObserved) {
-    const settledPts = obsPts.filter((p) => p.actualState !== 'inflight');
-    const anchorPt = settledPts.length > 0 ? settledPts[settledPts.length - 1] : obsPts[obsPts.length - 1];
-    if (anchorPt && !(selIsPastObs && selPt && selPt.hour === anchorPt.hour)) {
-      const ancIdx = obsPts.indexOf(anchorPt);
-      const prevObs = ancIdx > 0 ? obsPts[ancIdx - 1] : null;
-      const nextObs = ancIdx >= 0 && ancIdx < obsPts.length - 1 ? obsPts[ancIdx + 1] : null;
-      const slowerThanForecast = anchorPt.actY < anchorPt.y;
-      const risingIntoAnchor = Boolean(prevObs && prevObs.actY > anchorPt.actY + 6 && !nextObs);
-      const roomAboveUnderForecast = anchorPt.actY - anchorPt.y >= 24 && anchorPt.actY >= 46;
-      const placeAbove = slowerThanForecast || (risingIntoAnchor && roomAboveUnderForecast);
-
-      const nudgeLeft = slowerThanForecast && nextObs && nextObs.actY < anchorPt.actY;
-      const suffix = ` ${anchorPt.actualTag || formatActualScopeSuffix(anchorPt.actualScope, anchorPt.actualState)}`;
-      const obsText = anchorPt.actualHuman + suffix;
-      const measureBox = estimateTextBox(obsText, 0, 0, 10.5, 'middle', 4, 3);
-      const halfW = Math.max(54, (measureBox.right - measureBox.left) / 2);
-      const lblX = Math.max(halfW, Math.min(W - halfW, nudgeLeft ? anchorPt.x - 10 : anchorPt.x));
-      let lblY = placeAbove
-        ? Math.max(32, anchorPt.actY - (slowerThanForecast ? 13 : 11))
-        : Math.min(yBase - 2, anchorPt.actY + 15.5);
-      obsBox = estimateTextBox(obsText, lblX, lblY, 10.5, 'middle', 4, 3);
-      if (!placeAbove && boxesOverlap(obsBox, ffBox)) {
-        const aboveY = Math.max(32, Math.min(anchorPt.actY, anchorPt.y) - 11);
-        const aboveBox = estimateTextBox(obsText, lblX, aboveY, 10.5, 'middle', 4, 3);
-        if (!boxesOverlap(aboveBox, nowBox)) {
-          lblY = aboveY;
-          obsBox = aboveBox;
-        }
-      }
-      obsLabelMarkup =
-        `<text x="${lblX.toFixed(1)}" y="${lblY.toFixed(1)}" text-anchor="middle" fill="#334155" ` +
-        `font-size="10.5" font-weight="600" paint-order="stroke" stroke="#faf9f6" stroke-width="3.5" stroke-linejoin="round">${esc(obsText)}</text>`;
-    }
-  }
-
   let peakMarkup = '';
   let peakBox = null;
   const forecastRange = Math.max(...pts.map((p) => p.plotForecastS)) - Math.min(...pts.map((p) => p.plotForecastS));
@@ -445,7 +445,7 @@ export function buildWaveCurveSvg({ vm, activePt, isScrubbed }) {
       return { pt, px, py, label, box: estimateTextBox(label, px, py, 11.5, 'middle', 5, 3) };
     };
     const peakCollides = (cand) => {
-      if (boxesOverlap(cand.box, obsBox) || boxesOverlap(cand.box, nowBox) || boxesOverlap(cand.box, ffBox)) {
+      if (boxesOverlap(cand.box, nowBox) || boxesOverlap(cand.box, ffBox)) {
         return true;
       }
       if (!hasObserved) return false;
@@ -463,20 +463,16 @@ export function buildWaveCurveSvg({ vm, activePt, isScrubbed }) {
       const fallbacks = [];
       if (hasObserved && futurePts.length > 0) {
         const futPeakPt = futurePts.reduce((best, p) => (p.plotForecastS > best.plotForecastS ? p : best), futurePts[0]);
-        fallbacks.push(
-          makePeakCandidate(futPeakPt, 18, 0),
-          makePeakCandidate(futPeakPt, 0, 0),
-          makePeakCandidate(futPeakPt, -18, 0),
-          makePeakCandidate(futPeakPt, 0, 14),
-        );
-      }
-      if (obsBox) {
-        const halfW = (chosen.box.right - chosen.box.left) / 2;
-        const shiftRightX = Math.max(44, Math.min(W - 44, obsBox.right + halfW + 4));
-        fallbacks.push(
-          makePeakCandidate(allPeakPt, shiftRightX - allPeakPt.x, 0),
-          makePeakCandidate(allPeakPt, 0, Math.max(14, chosen.py - (obsBox.top - 5))),
-        );
+        const futRange = Math.max(...futurePts.map((p) => p.plotForecastS)) - Math.min(...futurePts.map((p) => p.plotForecastS));
+        const futPeakDelayMin = Number.isFinite(futPeakPt.curveDelayMin) ? futPeakPt.curveDelayMin : (Number(futPeakPt.delayMin) || 0);
+        if (futRange >= 300 || futPeakDelayMin >= 10) {
+          fallbacks.push(
+            makePeakCandidate(futPeakPt, 18, 0),
+            makePeakCandidate(futPeakPt, 0, 0),
+            makePeakCandidate(futPeakPt, -18, 0),
+            makePeakCandidate(futPeakPt, 0, 14),
+          );
+        }
       }
       fallbacks.push(makePeakCandidate(allPeakPt, 0, 14));
       chosen = fallbacks.find((c) => !peakCollides(c)) || null;
@@ -496,7 +492,7 @@ export function buildWaveCurveSvg({ vm, activePt, isScrubbed }) {
     W,
     goldTopY: hasObserved ? 34 : 18,
     yBase,
-    avoidBoxes: [nowBox, peakBox, obsBox],
+    avoidBoxes: [nowBox, peakBox],
   });
 
   const bandMarkup = buildAsymmetricBandMarkup(pts, yTop, yBot);
@@ -547,10 +543,7 @@ export function buildWaveCurveSvg({ vm, activePt, isScrubbed }) {
       }
     }
 
-    // 3. Quiet inline value label on latest settled (or latest observed) point, placed on open side of curve
-    layers += obsLabelMarkup;
-
-    // 4. Vivid colored forecast + asymmetric Tufte uncertainty bloom from Now forward
+    // 3. Vivid colored forecast + asymmetric Tufte uncertainty bloom from Now forward
     if (firstFutureIdx >= 0) {
       layers +=
         `<g clip-path="url(#dsClipFuture)">` +
@@ -568,13 +561,43 @@ export function buildWaveCurveSvg({ vm, activePt, isScrubbed }) {
       }
     }
 
-    // 5. Borderless top-left micro-key tucked cleanly in the upper band (y=11)
+    // 4. Borderless top-left micro-key tucked cleanly in the upper band (y=11)
+    const hasObservedLine = runs.some((r) => r.length >= 2);
+    const allObsInflight = obsPts.length > 0 && obsPts.every((o) => o.actualState === 'inflight');
+    const obsKeySwatch = hasObservedLine
+      ? `<line class="ds-key-obs" x1="26" y1="11" x2="38" y2="11" stroke="#334155" stroke-width="2.5" stroke-linecap="round"/>`
+      : allObsInflight
+        ? `<circle class="ds-key-obs" cx="32" cy="11" r="3.4" fill="#faf9f6" stroke="#475569" stroke-width="1.8"/>`
+        : `<circle class="ds-key-obs" cx="32" cy="11" r="3.5" fill="#334155" stroke="#faf9f6" stroke-width="1.4"/>`;
+
+    let forecastKeyMarkup = '';
+    if (firstFutureIdx >= 0) {
+      const futureColorPts = pts.slice(firstFutureIdx);
+      const fcKeyColor = futureColorPts.some((p) => pointColor(p).stroke === '#0f766e') ? '#0f766e' : pointColor(futureColorPts[0]).stroke;
+      defsExtra +=
+        `<linearGradient id="dsKeySmear" x1="0" y1="0" x2="0" y2="1">` +
+        `<stop offset="0%" stop-color="${fcKeyColor}" stop-opacity="0.02"/>` +
+        `<stop offset="28%" stop-color="${fcKeyColor}" stop-opacity="0.22"/>` +
+        `<stop offset="50%" stop-color="${fcKeyColor}" stop-opacity="0.30"/>` +
+        `<stop offset="72%" stop-color="${fcKeyColor}" stop-opacity="0.22"/>` +
+        `<stop offset="100%" stop-color="${fcKeyColor}" stop-opacity="0.02"/>` +
+        `</linearGradient>`;
+      forecastKeyMarkup =
+        `<rect class="ds-key-forecast-smear" x="103" y="4.5" width="18" height="13" rx="3" fill="url(#dsKeySmear)"/>` +
+        `<line class="ds-key-forecast-line" x1="104" y1="11" x2="120" y2="11" stroke="${fcKeyColor}" stroke-width="2.4" stroke-linecap="round"/>` +
+        `<text x="126" y="14.5">Forecast</text>`;
+    } else {
+      const fcKeyColor = pts.some((p) => pointColor(p).stroke === '#0f766e') ? '#0f766e' : pointColor(pts[0]).stroke;
+      forecastKeyMarkup =
+        `<line class="ds-key-forecast-line" x1="103" y1="11" x2="117" y2="11" stroke="${fcKeyColor}" stroke-width="1.8" stroke-dasharray="3.5 3" stroke-linecap="round" opacity="0.58"/>` +
+        `<text x="122" y="14.5">Forecast</text>`;
+    }
+
     layers +=
-      `<g opacity="0.82" font-size="10.5" font-weight="500" fill="#6b7280">` +
-      `<line x1="26" y1="11" x2="38" y2="11" stroke="#334155" stroke-width="2.5" stroke-linecap="round"/>` +
+      `<g class="ds-curve-key" font-size="10.5" font-weight="500" fill="#626773">` +
+      obsKeySwatch +
       `<text x="43" y="14.5">Observed</text>` +
-      `<line x1="103" y1="11" x2="115" y2="11" stroke="#d97706" stroke-width="1.8" stroke-dasharray="3 2.5"/>` +
-      `<text x="120" y="14.5">Forecast</text>` +
+      forecastKeyMarkup +
       `</g>`;
 
     bodyMarkup = layers + peakMarkup;
