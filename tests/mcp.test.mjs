@@ -2730,3 +2730,46 @@ test('MCP 2026-07-28 stateless server/discover returns complete cached metadata 
   assert.deepEqual(protocolHeadersForPost(noHdrReq, ro, negotiateProtocolVersion), { 'MCP-Protocol-Version': '2026-07-28' });
   assert.deepEqual(protocolHeadersForPost(noHdrReq, fallbackMeta, negotiateProtocolVersion), { 'MCP-Protocol-Version': '2025-11-25' });
 });
+
+test('MCP forgiving resort suffixes, property-level examples, and clickable Markdown summaries', async () => {
+  const { resolveMcpResortSlug, inferRegionForResort } = await import('../mcp/args.mjs');
+  const { SERVER_INSTRUCTIONS, TOOL_DEFINITIONS, executeTool } = await import('../mcp/tools.mjs');
+  const { KNOWN_REGIONS, normalizeRegionConfig } = await import('../js/core/region.js');
+  const caCfg = normalizeRegionConfig({ ...KNOWN_REGIONS.ca, resort_slugs: KNOWN_REGIONS.ca.resorts });
+
+  assert.equal(resolveMcpResortSlug('Winter Park Resort'), 'wp');
+  assert.equal(resolveMcpResortSlug('A-Basin Resort'), 'abasin');
+  assert.equal(resolveMcpResortSlug('Breckenridge Ski Resort'), 'breck');
+  assert.equal(resolveMcpResortSlug('Heavenly Mountain Resort', caCfg), 'heavenly');
+  assert.equal(inferRegionForResort('Heavenly Mountain Resort'), 'ca');
+  assert.equal(inferRegionForResort('Winter Park Resort'), 'co');
+
+  const depDef = TOOL_DEFINITIONS.find((t) => t.name === 'get_ski_departure');
+  assert.deepEqual(depDef.inputSchema.properties.resort.examples, ['breck']);
+  assert.deepEqual(depDef.inputSchema.properties.origin.examples, ['Denver']);
+  assert.match(SERVER_INSTRUCTIONS, /\[Live curve on drive\.ski\]\(<url>\)/);
+
+  const fetchImpl = async (url) => {
+    const s = String(url);
+    if (s.includes('index.json')) {
+      return new Response(JSON.stringify({
+        generated_at_utc: '2026-12-29T20:00:00Z',
+        local_time: '2026-12-29 13:00 MST',
+        resorts: [{ slug: 'breck', name: 'Breckenridge', corridor_id: 'I-70', passes: ['epic'] }],
+        hubs: [],
+        corridor_status_summary: { 'I-70': { status: 'FLOWING' } },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    return new Response(JSON.stringify({
+      generated_at_utc: '2026-12-29T20:00:00Z',
+      local_time: '2026-12-29 13:00 MST',
+      corridors: { 'I-70': { status: 'FLOWING', has_closure: false } },
+      active_alerts: [],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+
+  const lrRes = await executeTool('list_resorts', {}, { baseUrl: 'https://drive.ski', fetchImpl });
+  assert.match(lrRes.summary, /Live curves: https:\/\/drive\.ski\/\?utm_source=mcp/);
+  const corRes = await executeTool('get_corridor_status', { corridor: 'I-70' }, { baseUrl: 'https://drive.ski', fetchImpl });
+  assert.match(corRes.summary, /Live corridor radar: https:\/\/drive\.ski\/corridors\/i-70\/\?utm_source=mcp/);
+});

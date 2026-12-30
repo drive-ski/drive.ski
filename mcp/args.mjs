@@ -39,6 +39,7 @@ const CORRIDOR_INPUT_RE = /^(I|US|CO|CA|SR|NV|UT|WA|OR|WY|MT)[\s-]?(\d+)$/;
 const MCP_RESORT_ALIASES = {
   'breck-ski-resort': 'breck',
   'breckenridge-resort': 'breck',
+  'breckenridge-ski-resort': 'breck',
   'breckenridge-ski-area': 'breck',
   'breckenridge-mountain': 'breck',
   'keystone-resort': 'keystone',
@@ -59,6 +60,8 @@ const MCP_RESORT_ALIASES = {
   'bc-resort': 'bc',
   'arapahoe': 'abasin',
   'a-basin': 'abasin',
+  'a-basin-resort': 'abasin',
+  'abasin-resort': 'abasin',
   'arapahoe-basin-ski-area': 'abasin',
   'arapahoe-basin-ski-resort': 'abasin',
   'a-basin-ski-resort': 'abasin',
@@ -68,6 +71,7 @@ const MCP_RESORT_ALIASES = {
   'loveland-pass-ski-area': 'loveland',
   'loveland-basin': 'loveland',
   'winterpark': 'wp',
+  'winter-park-resort': 'wp',
   'winter-park-ski-resort': 'wp',
   'mary-jane': 'wp',
   'eldora-mountain': 'eldora',
@@ -75,6 +79,8 @@ const MCP_RESORT_ALIASES = {
   'eldora-ski-resort': 'eldora',
   'eldora-ski-area': 'eldora',
 };
+
+const TRAILING_RESORT_NOUN_RE = /\s+(?:ski\s+resort|ski\s+area|mountain\s+resort|ski\s+mountain|resort|mountain|mtn)$/i;
 
 const MCP_TO_MOUNTAIN_ALIASES = new Set([
   'going-up', 'going_up', 'going up', 'to-resort', 'to_resort', 'morning',
@@ -246,6 +252,17 @@ export function resolveMcpResortSlug(raw, region = null) {
     const legacy = MCP_RESORT_ALIASES[slugKey];
     if (legacy) return normalizeResortSlug(legacy, null, region);
   }
+  const nounStripped = stripped.replace(TRAILING_RESORT_NOUN_RE, '').trim();
+  if (nounStripped && nounStripped !== stripped) {
+    const directNoNoun = normalizeResortSlug(nounStripped, null, region);
+    if (directNoNoun) return directNoNoun;
+    const nounKey = nounStripped.toLowerCase().replace(/[\s_]+/g, '-').replace(/-+/g, '-');
+    if (regAliases[nounKey]) return normalizeResortSlug(regAliases[nounKey], null, region);
+    if (!region || region.region_id === 'co') {
+      const legacyNoNoun = MCP_RESORT_ALIASES[nounKey];
+      if (legacyNoNoun) return normalizeResortSlug(legacyNoNoun, null, region);
+    }
+  }
   return null;
 }
 
@@ -301,7 +318,16 @@ export function inferRegionForResort(raw) {
     if (!slugKey) continue;
     const slugSet = new Set(reg.resorts);
     const mapped = reg.resort_aliases?.[slugKey] || (reg.region_id === 'co' ? MCP_RESORT_ALIASES[slugKey] : null) || slugKey;
-    if (slugSet.has(mapped)) matches.add(reg.region_id);
+    if (slugSet.has(mapped)) {
+      matches.add(reg.region_id);
+      continue;
+    }
+    const nounStripped = cleaned.replace(TRAILING_RESORT_NOUN_RE, '').trim();
+    if (nounStripped && nounStripped !== cleaned) {
+      const nounKey = nounStripped.toLowerCase().replace(/[\s_]+/g, '-').replace(/-+/g, '-');
+      const mappedNoNoun = reg.resort_aliases?.[nounKey] || (reg.region_id === 'co' ? MCP_RESORT_ALIASES[nounKey] : null) || nounKey;
+      if (slugSet.has(mappedNoNoun)) matches.add(reg.region_id);
+    }
   }
   return matches.size === 1 ? [...matches][0] : null;
 }

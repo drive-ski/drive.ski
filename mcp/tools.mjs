@@ -64,11 +64,8 @@ import {
 import { executeCompareResorts } from './compare.mjs';
 import { DEFAULT_UPSTREAM_TIMEOUT_MS, fetchJson } from './http.mjs';
 import {
-  buildDepartureSummaryMcp,
-  buildDriveBreakdownMcp,
-  buildMcpResortOpsPayload,
-  buildPastMissExplanationMcp,
-  fitDeparturePayloadBudget,
+  buildCorridorStatusSummaryMcp, buildDepartureSummaryMcp, buildDriveBreakdownMcp,
+  buildListResortsSummaryMcp, buildMcpResortOpsPayload, buildPastMissExplanationMcp, fitDeparturePayloadBudget,
 } from './summary.mjs';
 import manifest from './manifest.json' with { type: 'json' };
 
@@ -193,10 +190,10 @@ async function loadRegionContextIfNeeded({ baseUrl, regionId, fetchImpl, timeout
 async function executeListResorts({ baseUrl, publicBaseUrl, fetchImpl, timeoutMs }) {
   const idx = await fetchJson(baseUrl, 'api/v1/index.json', fetchImpl, { timeoutMs, cacheTtlS: 120 });
   const rawResorts = Array.isArray(idx?.resorts) ? idx.resorts : [];
+  const canonicalUrl = `${publicBaseUrl.replace(/\/+$/, '')}/?utm_source=mcp`;
   return {
-    generated_at_utc: idx?.generated_at_utc ?? null,
-    local_time: idx?.local_time ?? null,
-    url: `${publicBaseUrl.replace(/\/+$/, '')}/?utm_source=mcp`,
+    generated_at_utc: idx?.generated_at_utc ?? null, local_time: idx?.local_time ?? null,
+    url: canonicalUrl, summary: buildListResortsSummaryMcp(rawResorts, canonicalUrl),
     live_endpoint: idx?.endpoints?.live ?? `${publicBaseUrl}/api/v1/live.json`,
     compare_endpoint: idx?.endpoints?.compare ?? `${publicBaseUrl}/api/v1/compare.json`,
     resorts: rawResorts.map((r) => ({
@@ -232,9 +229,8 @@ async function executeCorridorStatus(safeArgs, { baseUrl, publicBaseUrl = 'https
   const guideSlug = filter ? CORRIDOR_GUIDE_SLUGS[filter] : null;
   const canonicalUrl = guideSlug ? `${cleanRoot}/corridors/${guideSlug}/?utm_source=mcp` : `${cleanRoot}/?utm_source=mcp`;
   return {
-    generated_at_utc: live?.generated_at_utc ?? null,
-    local_time: live?.local_time ?? null,
-    url: canonicalUrl,
+    generated_at_utc: live?.generated_at_utc ?? null, local_time: live?.local_time ?? null,
+    url: canonicalUrl, summary: buildCorridorStatusSummaryMcp(corridors, canonicalUrl),
     corridor_filter: filter,
     corridors,
     active_alerts: Array.isArray(live?.active_alerts) ? live.active_alerts : [],

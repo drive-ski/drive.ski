@@ -316,6 +316,25 @@ export function buildCompareSummaryMcp({ originLabel, dayLabel, dir, passFilter,
   return `Top ${scope}options ${dirPhrase} (${dayLabel || 'today'}): ${top.join('; ')}.${linkTail}`;
 }
 
+/**
+ * Build a concise 1-sentence summary with clickable URL for `list_resorts`.
+ */
+export function buildListResortsSummaryMcp(rawResorts, canonicalUrl) {
+  const names = (rawResorts || []).slice(0, 5).map((r) => String(r?.name || r?.slug || '')).filter(Boolean).join(', ');
+  return `Covering ${rawResorts.length} ski resorts${names ? ` (${names}${rawResorts.length > 5 ? ', ...' : ''})` : ''}. Live curves: ${canonicalUrl}`;
+}
+
+/**
+ * Build a concise 1-sentence summary with clickable URL for `get_corridor_status`.
+ */
+export function buildCorridorStatusSummaryMcp(corridors, canonicalUrl) {
+  const corBits = Object.keys(corridors || {}).slice(0, 4).map((k) => {
+    const c = corridors[k];
+    return `${k}: ${c?.status || (c?.has_closure ? 'CLOSED' : 'OPEN')}`;
+  });
+  return `${corBits.length ? `${corBits.join('; ')}. ` : ''}Live corridor radar: ${canonicalUrl}`;
+}
+
 const DEP_UTF8 = new TextEncoder();
 const DEPARTURE_MAX_BYTES = 8192;
 
