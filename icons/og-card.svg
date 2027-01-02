@@ -1,0 +1,135 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-labelledby="og-title og-desc">
+  <title id="og-title">drive.ski | One clear departure time for Colorado ski traffic</title>
+  <desc id="og-desc">Minimal Colorado mountain corridor drive-time wave curve highlighting an early morning clear window before the peak rush, backed by CDOT Wavetronix radar and NOAA/NWS forecasts.</desc>
+  <defs>
+    <!-- Exact site curve.js + styles/app.css palette: #0f766e clear -> #d97706 slow -> #b91c1c peak -> #4b5563/#111318 ink -->
+    <linearGradient id="waveStroke" x1="76" y1="0" x2="1124" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0f766e"/>
+      <stop offset="20%" stop-color="#0f766e"/>
+      <stop offset="32%" stop-color="#d97706"/>
+      <stop offset="44%" stop-color="#b91c1c"/>
+      <stop offset="56%" stop-color="#d97706"/>
+      <stop offset="76%" stop-color="#4b5563"/>
+      <stop offset="100%" stop-color="#111318"/>
+    </linearGradient>
+
+    <linearGradient id="waveFillHoriz" x1="76" y1="0" x2="1124" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#10b981" stop-opacity="0.18"/>
+      <stop offset="20%" stop-color="#10b981" stop-opacity="0.14"/>
+      <stop offset="34%" stop-color="#d97706" stop-opacity="0.18"/>
+      <stop offset="46%" stop-color="#b91c1c" stop-opacity="0.18"/>
+      <stop offset="60%" stop-color="#d97706" stop-opacity="0.12"/>
+      <stop offset="78%" stop-color="#4b5563" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#111318" stop-opacity="0.02"/>
+    </linearGradient>
+
+    <linearGradient id="verticalFadeGrad" x1="0" y1="330" x2="0" y2="478" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="1"/>
+      <stop offset="68%" stop-color="#ffffff" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+
+    <mask id="waveVerticalFade">
+      <rect x="76" y="320" width="1048" height="160" fill="url(#verticalFadeGrad)"/>
+    </mask>
+
+    <linearGradient id="uncertaintyBand" x1="250" y1="0" x2="860" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#d97706" stop-opacity="0.0"/>
+      <stop offset="30%" stop-color="#b91c1c" stop-opacity="0.10"/>
+      <stop offset="60%" stop-color="#d97706" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#d97706" stop-opacity="0.0"/>
+    </linearGradient>
+
+    <!-- Subtle golden departure-window wash matching live curve.js golden band -->
+    <linearGradient id="goldenWindowWash" x1="0" y1="350" x2="0" y2="478" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#c8963e" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#c8963e" stop-opacity="0.02"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Warm Literary Editorial Parchment Canvas (#faf9f6) -->
+  <rect width="1200" height="630" fill="#faf9f6"/>
+
+  <!-- Subtle Editorial Inset Frame (#ece8df) -->
+  <rect x="28" y="28" width="1144" height="574" rx="18" fill="none" stroke="#ece8df" stroke-width="1.5"/>
+
+  <!-- Top Masthead: V1 Optical Switchback Mark + drive.ski Wordmark + Kicker -->
+  <g transform="translate(76, 68)">
+    <!-- Bare V1 Switchback Mark sized optically to wordmark cap-height (27x28px) -->
+    <svg x="0" y="2" width="27" height="28" viewBox="100 96 312 326">
+      <path d="M 196 108 L 368 108 L 351 154 L 196 154 A 41 41 0 0 0 196 236 L 214 236 L 197 282 A 87 87 0 0 1 196 108 Z" fill="#111318"/>
+      <polygon points="234,236 294,236 277,282 217,282" fill="#c8963e"/>
+      <path d="M 316 236 A 87 87 0 0 1 316 410 L 144 410 L 161 364 L 316 364 A 41 41 0 0 0 316 282 L 298 282 Z" fill="#0f766e"/>
+    </svg>
+    <text x="38" y="28" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Noto Sans', 'Helvetica Neue', Arial, sans-serif" font-size="33" font-weight="700" letter-spacing="-0.8" fill="#111318">drive<tspan fill="#c8963e">.</tspan>ski</text>
+  </g>
+
+  <text x="1124" y="92" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Noto Sans', Arial, sans-serif" font-size="13.5" font-weight="700" letter-spacing="2.1" fill="#b45309">COLORADO MOUNTAIN CORRIDORS</text>
+
+  <!-- Editorial Site Gold Rule (#c8963e) -->
+  <rect x="76" y="130" width="58" height="4" rx="2" fill="#c8963e"/>
+
+  <!-- Primary Editorial Headline (#111318) -->
+  <text x="76" y="200" font-family="'Noto Serif', Georgia, 'Times New Roman', serif" font-size="62" font-weight="700" letter-spacing="-1.0" fill="#111318">One clear departure time</text>
+  <text x="76" y="272" font-family="'Noto Serif', Georgia, 'Times New Roman', serif" font-size="62" font-weight="700" letter-spacing="-1.0" fill="#111318">for Colorado ski traffic</text>
+
+  <!-- Minimal Corridor Wave Curve Graphic -->
+  <g>
+    <!-- Golden Departure Band Wash -->
+    <rect x="132" y="396" width="154" height="82" rx="6" fill="url(#goldenWindowWash)"/>
+    <line x1="138" y1="396" x2="280" y2="396" stroke="#c8963e" stroke-width="1.5" stroke-linecap="round" opacity="0.55"/>
+
+    <!-- Dashed Free-Flow Baseline -->
+    <line x1="76" y1="454" x2="1124" y2="454" stroke="#cfc6b4" stroke-width="1.5" stroke-dasharray="5 6"/>
+    <text x="1124" y="443" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Noto Sans', Arial, sans-serif" font-size="13.5" font-weight="600" fill="#626773">Free flow</text>
+
+    <!-- Translucent Uncertainty Envelope around Rush Peak -->
+    <path d="M 240 444 C 315 426, 405 316, 515 318 C 618 320, 718 398, 845 432 L 845 450 C 722 426, 616 372, 515 366 C 410 360, 320 448, 240 452 Z" fill="url(#uncertaintyBand)"/>
+
+    <!-- Seamless Horizontal + Vertical Faded Area Fill under Curve -->
+    <path d="M 76 452 C 138 451, 178 450, 218 446 C 292 438, 355 392, 420 360 C 460 340, 488 336, 518 337 C 572 339, 630 366, 702 399 C 772 430, 848 444, 945 449 C 1015 452, 1072 452, 1124 452 L 1124 478 L 76 478 Z" fill="url(#waveFillHoriz)" mask="url(#waveVerticalFade)"/>
+
+    <!-- Primary Corridor Drive-Time Wave Stroke -->
+    <path d="M 76 452 C 138 451, 178 450, 218 446 C 292 438, 355 392, 420 360 C 460 340, 488 336, 518 337 C 572 339, 630 366, 702 399 C 772 430, 848 444, 945 449 C 1015 452, 1072 452, 1124 452" fill="none" stroke="url(#waveStroke)" stroke-width="4.5" stroke-linecap="round"/>
+
+    <!-- Optimal Early Departure Window Callout (Site Teal #0f766e + #ecfdf5) -->
+    <line x1="210" y1="392" x2="210" y2="435" stroke="#0f766e" stroke-width="1.5" stroke-dasharray="3 3" opacity="0.75"/>
+    <circle cx="210" cy="447" r="15" fill="#10b981" fill-opacity="0.18"/>
+    <circle cx="210" cy="447" r="7" fill="#0f766e" stroke="#faf9f6" stroke-width="3"/>
+    <rect x="120" y="352" width="180" height="36" rx="18" fill="#ecfdf5" stroke="#0f766e" stroke-width="1.4"/>
+    <text x="210" y="375" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Noto Sans', Arial, sans-serif" font-size="15.5" font-weight="700" fill="#0f766e">Clear window</text>
+
+    <!-- Peak Rush Crest Marker & Label (Site Crimson #b91c1c) -->
+    <circle cx="515" cy="337" r="13" fill="#b91c1c" fill-opacity="0.14"/>
+    <circle cx="515" cy="337" r="6" fill="#b91c1c" stroke="#faf9f6" stroke-width="2.5"/>
+    <text x="538" y="324" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Noto Sans', Arial, sans-serif" font-size="15.5" font-weight="700" fill="#b91c1c">Peak corridor rush</text>
+
+    <!-- Clean Minimalist Hour Axis + Ticks -->
+    <line x1="76" y1="478" x2="1124" y2="478" stroke="#ddd6c7" stroke-width="1.2"/>
+    <g stroke="#c5bdb0" stroke-width="1.2">
+      <line x1="76" y1="478" x2="76" y2="484"/>
+      <line x1="226" y1="478" x2="226" y2="484"/>
+      <line x1="375" y1="478" x2="375" y2="484"/>
+      <line x1="525" y1="478" x2="525" y2="484"/>
+      <line x1="675" y1="478" x2="675" y2="484"/>
+      <line x1="824" y1="478" x2="824" y2="484"/>
+      <line x1="974" y1="478" x2="974" y2="484"/>
+      <line x1="1124" y1="478" x2="1124" y2="484"/>
+    </g>
+    <g font-family="-apple-system, BlinkMacSystemFont, 'Noto Sans', Arial, sans-serif" font-size="14" font-weight="600" fill="#626773">
+      <text x="76" y="503" text-anchor="start">5a</text>
+      <text x="226" y="503" text-anchor="middle">6a</text>
+      <text x="375" y="503" text-anchor="middle">7a</text>
+      <text x="525" y="503" text-anchor="middle">8a</text>
+      <text x="675" y="503" text-anchor="middle">9a</text>
+      <text x="824" y="503" text-anchor="middle">10a</text>
+      <text x="974" y="503" text-anchor="middle">11a</text>
+      <text x="1124" y="503" text-anchor="end">12p</text>
+    </g>
+  </g>
+
+  <!-- Honest Attribution & Coverage Footer -->
+  <line x1="76" y1="530" x2="1124" y2="530" stroke="#ece8df" stroke-width="1.2"/>
+  <text x="76" y="567" font-family="-apple-system, BlinkMacSystemFont, 'Noto Sans', Arial, sans-serif" font-size="16.5" font-weight="500" fill="#4b5563">CDOT Wavetronix Radar · OpenTMS Closures · NOAA / NWS Forecasts</text>
+  <text x="1124" y="567" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Noto Sans', Arial, sans-serif" font-size="16.5" font-weight="700" fill="#111318">9 Colorado Resorts · Zero Cookies</text>
+</svg>

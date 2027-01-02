@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#faf9f6" />
+  <meta name="robots" content="noindex" />
+  <meta name="description" content="One clear departure time for 9 Colorado ski resorts and going home. Live CDOT radar speeds, OpenTMS closures, and NOAA/NWS forecasts with anonymous neighborhood links." />
+  <title>drive.ski | Colorado Ski Traffic &amp; Departure Timing</title>
+  <link rel="canonical" href="https://drive.ski/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="drive.ski" />
+  <meta property="og:locale" content="en_US" />
+  <meta property="og:url" content="https://drive.ski/" />
+  <meta property="og:title" content="drive.ski | One clear departure time for Colorado ski traffic" />
+  <meta property="og:description" content="One clear departure time for 9 Colorado ski resorts and going home. Live CDOT radar speeds, OpenTMS closures, and NOAA/NWS forecasts with anonymous neighborhood links." />
+  <meta property="og:image" content="https://drive.ski/icons/og-card.png" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="drive.ski corridor departure wave card showing an early morning clear window before the peak rush, powered by CDOT Wavetronix radar and NOAA/NWS forecasts." />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="drive.ski | One clear departure time for Colorado ski traffic" />
+  <meta name="twitter:description" content="One clear departure time for 9 Colorado ski resorts and going home. Live CDOT radar speeds, OpenTMS closures, and NOAA/NWS forecasts." />
+  <meta name="twitter:image" content="https://drive.ski/icons/og-card.png" />
+  <meta name="twitter:image:alt" content="drive.ski corridor departure wave card showing an early morning clear window before the peak rush, powered by CDOT Wavetronix radar and NOAA/NWS forecasts." />
+  <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebSite",
+    "name": "drive.ski",
+    "url": "https://drive.ski/",
+    "description": "One clear departure time for 9 Colorado ski resorts and going home, backed by CDOT Wavetronix radar speeds, OpenTMS closures, and NOAA/NWS forecasts.",
+    "inLanguage": "en-US"
+  }
+  </script>
+  <style>
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      background: #faf9f6;
+      color: #1c2430;
+      font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Helvetica Neue', Arial, sans-serif;
+    }
+    main { max-width: 440px; }
+    .rule { width: 44px; height: 3px; border-radius: 2px; background: #c85a3b; margin-bottom: 16px; }
+    h1 { margin: 0 0 10px; font-size: 26px; letter-spacing: -0.03em; }
+    p { margin: 0 0 18px; color: #4b5563; line-height: 1.55; font-size: 15px; }
+    nav { display: flex; gap: 16px; flex-wrap: wrap; font-size: 15px; font-weight: 600; }
+    a { color: #0f766e; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+  </style>
+  <script>
+    (function () {
+      var clean = window.location.pathname.replace(/^\/+|\/+$/g, '');
+      var parts = clean.toLowerCase().split('/');
+      var resorts = /^(breck|breckenridge|breckenridge-ski-resort|keystone|keystone-resort|copper|copper-mountain|vail|vail-mountain|vail-resort|bc|beaver-creek|beavercreek|abasin|arapahoe-basin|a-basin|a-basin-ski-area|loveland|loveland-ski-area|wp|winter-park|winter-park-resort|winterpark|eldora|eldora-mountain|eldora-mountain-resort)$/;
+      if (parts.length >= 1 && parts.length <= 4 && resorts.test(parts[0])) {
+        var extra = window.location.search ? '&' + window.location.search.replace(/^\?/, '') : '';
+        window.location.replace('/?' + clean + extra + window.location.hash);
+      }
+    })();
+  </script>
+</head>
+<body>
+  <main>
+    <div class="rule" aria-hidden="true"></div>
+    <h1>Page not found</h1>
+    <p>That drive.ski page does not exist. Head back to the live Colorado ski departure forecast or inspect our privacy and developer docs.</p>
+    <nav aria-label="Primary">
+      <a href="/">Return to drive.ski</a>
+      <a href="/about.html">About &amp; Privacy</a>
+      <a href="/agents.html">For Agents</a>
+    </nav>
+  </main>
+</body>
+</html>

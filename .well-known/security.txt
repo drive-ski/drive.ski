@@ -1,0 +1,6 @@
+Contact: https://github.com/drive-ski/drive.ski/security/advisories/new
+Contact: mailto:dan@drive.ski
+Expires: 2027-12-07T00:00:00.000Z
+Preferred-Languages: en
+Canonical: https://drive.ski/.well-known/security.txt
+Policy: https://github.com/drive-ski/drive.ski/blob/main/SECURITY.md
